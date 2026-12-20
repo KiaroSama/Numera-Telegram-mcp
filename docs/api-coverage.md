@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-20, v3.10.2)
+
+- Retry transient non-5xx update-stream RPC errors (`TIMEOUT`, `RPC_CALL_FAIL`, bounded `FLOOD_PREMIUM_WAIT <= 86_400`) in `src/backend/updates.rs` and classify non-retryable update-stream RPC stops with static allowlisted `operation = "update_stream_rpc_*"` labels.
+
 ### Upstream sync (2026-12-20, v3.10.1)
 
 - Bump `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.1`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.1) (`3891d31fffec5863ee82d045687c322a4633eeef`).

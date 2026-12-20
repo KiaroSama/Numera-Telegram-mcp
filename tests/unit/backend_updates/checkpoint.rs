@@ -200,10 +200,44 @@ async fn non_auth_update_stream_error_stops_updates_without_retiring_authorized_
         error_kind(&InvocationError::Dropped("private reason")),
         ("Dropped", 0, "")
     );
+    let rpc_with_value = |code, name: &str, value| {
+        InvocationError::Rpc(grammers_mtsender::RpcError {
+            code,
+            name: name.to_owned(),
+            value,
+            caused_by: None,
+        })
+    };
+    assert_eq!(
+        retry_delay(&rpc(400, "TIMEOUT"), 0),
+        Some(Duration::from_millis(250))
+    );
+    assert_eq!(
+        retry_delay(&rpc(400, "RPC_CALL_FAIL"), 0),
+        Some(Duration::from_millis(250))
+    );
+    assert_eq!(
+        retry_delay(&rpc_with_value(420, "FLOOD_PREMIUM_WAIT", Some(7)), 0),
+        Some(Duration::from_secs(7))
+    );
+    assert_eq!(
+        retry_delay(&rpc_with_value(420, "FLOOD_PREMIUM_WAIT", Some(86_401)), 0),
+        None
+    );
     for error in [
         channel,
+        rpc(400, "CHANNEL_PUBLIC_GROUP_NA"),
         rpc(403, "CHAT_ADMIN_REQUIRED"),
+        rpc(400, "PERSISTENT_TIMESTAMP_EMPTY"),
+        rpc(400, "PERSISTENT_TIMESTAMP_INVALID"),
+        rpc(400, "PERSISTENT_TIMESTAMP_OUTDATED"),
+        rpc(400, "BAD_REQUEST"),
+        rpc_with_value(420, "FLOOD_WAIT", Some(90_000)),
+        rpc(400, "UNKNOWN_BAD_REQUEST"),
+        rpc(403, "UNKNOWN_FORBIDDEN"),
         rpc(406, "OTHER"),
+        rpc(420, "UNKNOWN_FLOOD"),
+        rpc(418, "UNKNOWN_TEAPOT"),
         InvocationError::Deserialize(
             grammers_mtproto::mtp::DeserializeError::MessageBufferTooSmall,
         ),
