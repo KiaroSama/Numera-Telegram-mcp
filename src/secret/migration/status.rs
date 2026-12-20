@@ -1,4 +1,4 @@
-use grammers_secret_chat::error::Error as SecretError;
+use numera_grammers_secret_chat::error::Error as SecretError;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ impl CustodyUpgrade {
             Self::Fresh => ("fresh", "none", None),
             Self::Blocked(reason) => ("blocked", "none", Some(reason.code())),
         };
-        json!({"backend_crate":"grammers-secret-chat","backend_version":grammers_secret_chat::VERSION,"state":state,"snapshot":snapshot,"reason":reason})
+        json!({"backend_crate":"numera-grammers-secret-chat","backend_version":numera_grammers_secret_chat::VERSION,"state":state,"snapshot":snapshot,"reason":reason})
     }
 }
 

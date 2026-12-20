@@ -44,7 +44,7 @@ fn custody_upgrade_status_contains_only_redacted_contract_fields() {
         assert_eq!(
             upgrade.json(),
             json!({
-                "backend_crate":"grammers-secret-chat", "backend_version":grammers_secret_chat::VERSION,
+                "backend_crate":"numera-grammers-secret-chat", "backend_version":numera_grammers_secret_chat::VERSION,
                 "state":state, "snapshot":snapshot, "reason":reason,
             })
         );
@@ -311,10 +311,10 @@ fn configured_custody_migrates_only_for_the_bound_account() {
 
     use grammers_client::Client;
     use grammers_mtsender::SenderPool;
-    use grammers_secret_chat::{
+    use grammers_session::storages::MemorySession;
+    use numera_grammers_secret_chat::{
         manager::SecretChatManager, storage::MemoryStorage, transport::GrammersTransport,
     };
-    use grammers_session::storages::MemorySession;
     use numera_telegram_mcp::secret::HISTORY_HANDLER_LABEL;
 
     let pool = SenderPool::new(Arc::new(MemorySession::from(session)), 1);

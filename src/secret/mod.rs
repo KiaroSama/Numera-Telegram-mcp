@@ -148,7 +148,7 @@ fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grammers_secret_chat::{
+    use numera_grammers_secret_chat::{
         enums::DecryptedMessageAction,
         files::FileKey,
         manager::{Event, MessageReceived},
@@ -189,9 +189,11 @@ mod tests {
     }
     fn received_media(
         id: i64,
-        media: grammers_secret_chat::enums::DecryptedMessageMedia,
+        media: numera_grammers_secret_chat::enums::DecryptedMessageMedia,
     ) -> MessageReceived {
-        let key = grammers_secret_chat::media::file_parts(&media).unwrap().key;
+        let key = numera_grammers_secret_chat::media::file_parts(&media)
+            .unwrap()
+            .key;
         let file = grammers_tl_types::types::EncryptedFile {
             id: 501,
             access_hash: 999,
@@ -227,7 +229,7 @@ mod tests {
 
         for (id, body) in [(101, ""), (102, "separate message body")] {
             let key = FileKey::generate().unwrap();
-            let media = grammers_secret_chat::types::DecryptedMessageMediaPhoto {
+            let media = numera_grammers_secret_chat::types::DecryptedMessageMediaPhoto {
                 thumb: Vec::new(),
                 thumb_w: 0,
                 thumb_h: 0,

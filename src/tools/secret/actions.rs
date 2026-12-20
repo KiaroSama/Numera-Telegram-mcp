@@ -10,6 +10,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "delete_secret_message",
     "clear_secret_history",
     "mark_secret_read",
+    "send_secret_screenshot_notification",
     "send_secret_typing",
     "search_secret_messages",
     "copy_into_secret_chat",
@@ -59,6 +60,25 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             "chat_id": chat_id(args, "chat_id")?,
             "message_id": optional_integer(args, "message_id")?,
         }),
+        "send_secret_screenshot_notification" => {
+            let mut ids = Vec::new();
+            if let Some(raw) = args.get("message_ids").filter(|value| !value.is_null()) {
+                let items = raw
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("message_ids must be an array of integers"))?;
+                ensure!(
+                    items.len() <= 200,
+                    "message_ids must contain at most 200 items"
+                );
+                for item in items {
+                    let id = item
+                        .as_i64()
+                        .ok_or_else(|| anyhow::anyhow!("message_ids entries must be integers"))?;
+                    ids.push(id);
+                }
+            }
+            json!({"chat_id": chat_id(args, "chat_id")?, "message_ids": ids})
+        }
         "send_secret_typing" => {
             let action = optional_text(args, "action")?
                 .unwrap_or("typing")
@@ -133,6 +153,44 @@ mod tests {
             payload(
                 "send_secret_typing",
                 &json!({"chat_id":7,"action":"offline"})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn screenshot_notification_validates_message_ids_bounds_and_types() {
+        assert_eq!(
+            payload("send_secret_screenshot_notification", &json!({"chat_id":7})).ok(),
+            Some(json!({"chat_id":7,"message_ids":[]}))
+        );
+        assert_eq!(
+            payload(
+                "send_secret_screenshot_notification",
+                &json!({"chat_id":7,"message_ids":[10, -5]})
+            )
+            .ok(),
+            Some(json!({"chat_id":7,"message_ids":[10, -5]}))
+        );
+        assert!(
+            payload(
+                "send_secret_screenshot_notification",
+                &json!({"chat_id":7,"message_ids":"10"})
+            )
+            .is_err()
+        );
+        assert!(
+            payload(
+                "send_secret_screenshot_notification",
+                &json!({"chat_id":7,"message_ids":["bad"]})
+            )
+            .is_err()
+        );
+        let too_many: Vec<i64> = (0..201).collect();
+        assert!(
+            payload(
+                "send_secret_screenshot_notification",
+                &json!({"chat_id":7,"message_ids":too_many})
             )
             .is_err()
         );

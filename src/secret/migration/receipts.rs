@@ -71,7 +71,7 @@ use crate::secret::{
     history::message_id,
     receipts::{eligible, retain_history},
 };
-use grammers_secret_chat::media::MediaReference;
+use numera_grammers_secret_chat::media::MediaReference;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -487,7 +487,7 @@ pub(super) fn apply_upgrade(
 mod tests {
     use super::*;
     use crate::secret::SecretHistory;
-    use grammers_secret_chat::storage::FileStorage;
+    use numera_grammers_secret_chat::storage::FileStorage;
 
     #[test]
     fn consumer_upgrade_reloads_native_history_after_preflight() {

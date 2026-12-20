@@ -1,6 +1,6 @@
 # Native API coverage
 
-The native catalogue has 406 tools: 371 cloud tools and 35 secret-chat tools.
+The native catalogue has 410 tools: 371 cloud tools and 39 secret-chat tools.
 Before startup, the server checks that every advertised tool has a native dispatch
 route. The Rust tests exercise requests, responses and failures. The route check
 alone does not establish parity.
@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Grammers Secret Chat](https://github.com/KiaroSama/Grammers-Secret-Chat) (`grammers-secret-chat` v0.8.2) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.0) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,11 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Upstream sync (2026-12-20, v3.10.0)
+
+- Migrate secret-chat backend dependency and vendored `grammers` crates to [`Numera Grammers Secret Chat v0.9.0`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.0) (`1ae14382cdd5e062f0727d0cd78963b0542839cd`, package `numera-grammers-secret-chat`).
+- Add four new native secret-chat MCP tools (`rekey_secret_chat`, `retry_pending_secret_messages`, `send_secret_screenshot_notification`, `set_secret_accepting_requests`) bringing total native tools to `410` (`371` cloud + `39` secret-chat), and expose `suspended` in `secret_chat_status` and pause status responses.
 
 ### Upstream sync (2026-12-17, v3.9.3)
 

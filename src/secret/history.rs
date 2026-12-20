@@ -4,7 +4,7 @@ use super::{MAX_BYTES, metadata, read_private, write_atomic};
 use crate::state::{FileAccess, State};
 use crate::time::PersistedDate;
 use anyhow::{Context, Result, ensure};
-use grammers_secret_chat::{
+use numera_grammers_secret_chat::{
     enums::{DecryptedMessageAction, DecryptedMessageMedia, DocumentAttribute},
     manager::{Event, MessageReceived},
     media::MediaReference,

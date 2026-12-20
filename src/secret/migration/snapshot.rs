@@ -10,8 +10,8 @@ use crate::{
     state::storage::{ensure_independent_regular_file, restrict, sync_directory},
 };
 use anyhow::{Context, ensure};
-use grammers_secret_chat::binding::AuthorizationBinding;
 use hmac::{Hmac, KeyInit, Mac};
+use numera_grammers_secret_chat::binding::AuthorizationBinding;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::{collections::BTreeMap, fs, io::Read, path::Path};

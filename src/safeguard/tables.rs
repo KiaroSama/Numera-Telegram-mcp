@@ -91,7 +91,10 @@ pub const GATED: &[&str] = &[
     "export_secret_chat",
     "pause_secret_chat",
     "receive_secret_media",
+    "rekey_secret_chat",
     "resume_secret_chat",
+    "retry_pending_secret_messages",
+    "set_secret_accepting_requests",
     "start_secret_auto_save",
     "stop_secret_auto_save",
 ];
@@ -101,6 +104,7 @@ pub const SEEN_SIGNAL: &[&str] = &[
     "mark_secret_read",
     "mark_topic_as_read",
     "resolve_business_chat_link",
+    "send_secret_screenshot_notification",
     "send_secret_typing",
     "send_typing",
 ];
@@ -276,7 +280,11 @@ mod tests {
 
     #[test]
     fn ordinary_and_secret_typing_are_seen_signals() {
-        for tool in ["send_typing", "send_secret_typing"] {
+        for tool in [
+            "send_typing",
+            "send_secret_typing",
+            "send_secret_screenshot_notification",
+        ] {
             assert!(SEEN_SIGNAL.contains(&tool));
             assert_eq!(categorize(tool, false, false), Category::SeenSignal);
             let facts = Facts {

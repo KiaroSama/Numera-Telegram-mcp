@@ -7,6 +7,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "accept_secret_chat",
     "create_secret_chat",
     "list_secret_chats",
+    "rekey_secret_chat",
     "set_secret_chat_timer",
     "close_secret_chat",
     "forget_secret_chat",
@@ -61,6 +62,7 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             json!({"user_id": user})
         }
         "list_secret_chats" => json!({}),
+        "rekey_secret_chat" => json!({"chat_id": chat_id(args, "chat_id")?}),
         "set_secret_chat_timer" => {
             let chat_id = chat_id(args, "chat_id")?;
             let seconds = required_integer(args, "seconds")?;
@@ -154,5 +156,19 @@ mod tests {
             assert!(payload("secret_chat_status", &json!({"chat_id":id})).is_err());
         }
         assert!(payload("close_secret_chat", &json!({"chat_id":17})).is_err());
+    }
+
+    #[test]
+    fn rekey_secret_chat_validates_chat_id_and_preserves_account() {
+        assert_eq!(
+            payload(
+                "rekey_secret_chat",
+                &json!({"chat_id": 17, "account": "acct"})
+            )
+            .ok(),
+            Some(json!({"chat_id": 17, "account": "acct"}))
+        );
+        assert!(payload("rekey_secret_chat", &json!({"chat_id": 0})).is_err());
+        assert!(payload("rekey_secret_chat", &json!({})).is_err());
     }
 }

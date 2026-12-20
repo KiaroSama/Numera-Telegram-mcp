@@ -115,7 +115,7 @@ fn gift_result_projection_preserves_opaque_offsets_and_sanitizes_titles() {
 fn all_catalogue_tools_have_native_implementations() {
     let tools = catalogue().unwrap();
     let actual: std::collections::BTreeSet<_> = tools.iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(actual.len(), 406);
+    assert_eq!(actual.len(), 410);
     assert_eq!(actual.len() - crate::tools::secret::TOOL_NAMES.len(), 371);
     assert_eq!(actual.len(), tools.len());
     assert!(actual.contains("send_message"));

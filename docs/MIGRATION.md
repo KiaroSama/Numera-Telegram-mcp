@@ -16,8 +16,8 @@ The native secret-chat integration for `v3.1.0` has since merged into `main`.
 - Build Windows and Linux releases for x64 and arm64 and report checks against the
   exact commit. Build success alone does not establish runtime behavior.
 - Review upstream changes and dependency documentation.
-- Use the [locked `grammers-secret-chat` backend](../Cargo.lock) for native MTProto 2.0 secret chats, without the legacy
-  Python runtime. The native server exposes 406 tools: 371 cloud tools and all
+- Use the [locked `numera-grammers-secret-chat` backend](../Cargo.lock) for native MTProto 2.0 secret chats, without the legacy
+  Python runtime. The native server exposes 410 tools: 371 cloud tools and all
   35 [secret-chat tools](COMMANDS.md#secret-chat-tools), including `accept_secret_chat`
   and automatic incoming `ChatRequested` acceptance.
 
@@ -188,8 +188,8 @@ establish that instrumentation works on a new target.
 
 ## Secret-chat store migration
 
-[Grammers Secret Chat](https://github.com/KiaroSama/Grammers-Secret-Chat) provides
-native MTProto 2.0 secret chats through the `grammers-secret-chat` crate. Ordinary and secret chats share one connection
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) provides
+native MTProto 2.0 secret chats through the `numera-grammers-secret-chat` crate. Ordinary and secret chats share one connection
 per authorization key. The server commits incoming encrypted updates to durable
 storage before acknowledging them.
 
@@ -407,7 +407,7 @@ features, permissions, network routing and server responses remain untested.
 
 - [grammers source and README](https://codeberg.org/Lonami/grammers)
 - [Locked dependency versions and exact grammers and secret-chat revisions](../Cargo.lock)
-- [Grammers Secret Chat source](https://github.com/KiaroSama/Grammers-Secret-Chat)
+- [Numera Grammers Secret Chat source](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat)
 - [Official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
 - [Current upstream Numera Telegram mcp](https://github.com/chigwell/telegram-mcp)
 - [CodeQL Rust build-mode support](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages#building-rust)

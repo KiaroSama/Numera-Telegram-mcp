@@ -1,5 +1,6 @@
 use super::*;
-use grammers_secret_chat::{
+use grammers_tl_types::Serializable;
+use numera_grammers_secret_chat::{
     binding_migration::LegacyAuthorizationBinding,
     chat::{Chat, ChatState, Envelope},
     crypto::SharedKey,
@@ -7,7 +8,6 @@ use grammers_secret_chat::{
     storage::{FileStorage, SecretRecord, State, StoreMode},
     types::{DecryptedMessageLayer, DecryptedMessageService},
 };
-use grammers_tl_types::Serializable;
 
 #[test]
 fn version_one_snapshots_and_unchanged_preparations_remain_recoverable() {

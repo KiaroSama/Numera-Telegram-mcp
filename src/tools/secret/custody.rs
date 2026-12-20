@@ -9,6 +9,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "get_secret_pause_status",
     "check_secret_custody",
     "resume_secret_chat",
+    "retry_pending_secret_messages",
+    "set_secret_accepting_requests",
     "list_secret_deliveries",
     "acknowledge_secret_delivery",
     "receive_secret_media",
@@ -31,6 +33,12 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         .context("Tool arguments must be an object")?;
     match name {
         "configure_secret_backend" => validate_config(args)?,
+        "set_secret_accepting_requests" => {
+            ensure!(
+                args.get("enabled").and_then(Value::as_bool).is_some(),
+                "enabled must be a boolean"
+            );
+        }
         "get_secret_backend_status" | "check_secret_custody" => {}
         _ => {
             let id = super::secret_id(args, "secret_chat_id")?;
@@ -109,4 +117,40 @@ fn validate_config(args: &Value) -> Result<()> {
         _ => bail!("mode must be normal or bounded"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::payload;
+    use serde_json::json;
+
+    #[test]
+    fn set_secret_accepting_requests_requires_boolean_enabled() {
+        assert_eq!(
+            payload("set_secret_accepting_requests", &json!({"enabled": true})).ok(),
+            Some(json!({"enabled": true}))
+        );
+        assert!(payload("set_secret_accepting_requests", &json!({})).is_err());
+        assert!(payload("set_secret_accepting_requests", &json!({"enabled": "yes"})).is_err());
+    }
+
+    #[test]
+    fn retry_pending_secret_messages_requires_valid_secret_chat_id() {
+        assert_eq!(
+            payload(
+                "retry_pending_secret_messages",
+                &json!({"secret_chat_id": 42})
+            )
+            .ok(),
+            Some(json!({"secret_chat_id": 42, "chat_id": 42}))
+        );
+        assert!(payload("retry_pending_secret_messages", &json!({})).is_err());
+        assert!(
+            payload(
+                "retry_pending_secret_messages",
+                &json!({"secret_chat_id": 0})
+            )
+            .is_err()
+        );
+    }
 }

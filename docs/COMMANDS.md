@@ -1,6 +1,6 @@
 # Native tool catalogue
 
-The catalogue lists 406 native tools: 371 cloud tools and 35 [secret-chat tools](#secret-chat-tools).
+The catalogue lists 410 native tools: 371 cloud tools and 39 [secret-chat tools](#secret-chat-tools).
 MCP `tools/list` returns the schema for tools available to the client after exposure filters.
 Use that schema for optional fields and defaults. Account access, owner approvals,
 Telegram permissions and file-root restrictions apply regardless of tool annotations.
@@ -461,7 +461,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 
 ### Secret-chat tools
 
-[Grammers Secret Chat](https://github.com/KiaroSama/Grammers-Secret-Chat) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) handles
 native MTProto 2.0 secret chats on the existing account connection. On first open,
 the server makes a read-only backup and migrates supported legacy stores losslessly
 before connecting. See [secret-chat store migration](MIGRATION.md#secret-chat-store-migration).
@@ -485,6 +485,7 @@ stay within configured roots.
 | `set_secret_chat_timer` | `chat_id`, `seconds` | No |
 | `close_secret_chat` | `secret_chat_id` | No |
 | `forget_secret_chat` | `secret_chat_id` | No |
+| `rekey_secret_chat` | `chat_id` | No |
 
 #### Messaging and media (5)
 
@@ -513,6 +514,7 @@ stay within configured roots.
 | `send_secret_typing` | `chat_id` | No |
 | `search_secret_messages` | `query` | Yes |
 | `copy_into_secret_chat` | `from_chat_id`, `message_id`, `to_secret_chat_id` | No |
+| `send_secret_screenshot_notification` | `chat_id` (`message_ids` optional) | No |
 
 #### Auto-save, deletion and export (6)
 
@@ -535,6 +537,8 @@ stay within configured roots.
 | `get_secret_pause_status` | `chat_id` | Yes |
 | `check_secret_custody` | None | Yes |
 | `resume_secret_chat` | `chat_id` | No |
+| `retry_pending_secret_messages` | `secret_chat_id` | No |
+| `set_secret_accepting_requests` | `enabled` | No |
 | `list_secret_deliveries` | `chat_id` | Yes |
 | `acknowledge_secret_delivery` | `chat_id`, `seq_no` | No |
 | `receive_secret_media` | `chat_id`, `message_id` | No |

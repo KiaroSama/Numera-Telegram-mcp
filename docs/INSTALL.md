@@ -17,7 +17,7 @@ Each release includes a `.sha256` checksum and a detached `.sig` for each archiv
 
 Each archive has one executable: `bin/Numera-Telegram-mcp.exe` on Windows or `bin/Numera-Telegram-mcp` on Linux. All helpers and supervisors are subcommands of that binary: `emoji-studio`, `operator-plugin`, `manage`, and `supervise`. The Windows archive includes the thin PowerShell 7 shim `Manage-Accounts.ps1`, and the Linux archive includes the matching POSIX shell shim `manage-accounts.sh`. If extraction drops Linux executable permissions, run `chmod +x bin/Numera-Telegram-mcp manage-accounts.sh`.
 
-When upgrading, preserve your private configuration and state and keep the previous verified archive for rollback. Run `.\bin\Numera-Telegram-mcp.exe --version` in PowerShell or `./bin/Numera-Telegram-mcp --version` on Linux and compare the result with the signed release tag (for example, `v3.9.3` reports `Numera-Telegram-mcp 3.9.3`). Confirm that your client can connect before retiring the rollback archive. The executable archive does not include the skill source; see [Numera Telegram Operator setup](operator-plugin.md) for the matching source revision.
+When upgrading, preserve your private configuration and state and keep the previous verified archive for rollback. Run `.\bin\Numera-Telegram-mcp.exe --version` in PowerShell or `./bin/Numera-Telegram-mcp --version` on Linux and compare the result with the signed release tag (for example, `v3.10.0` reports `Numera-Telegram-mcp 3.10.0`). Confirm that your client can connect before retiring the rollback archive. The executable archive does not include the skill source; see [Numera Telegram Operator setup](operator-plugin.md) for the matching source revision.
 
 For the commands below, add the `bin/` directory to `PATH` or use the full path to the executable. The server does not require Python. The launchers use `bin/` by default; to use a different executable, set `NUMERA_TELEGRAM_MCP_BINARY` to its full path. See [CONTRIBUTING.md](../CONTRIBUTING.md) for hosted build and test details.
 
@@ -53,7 +53,7 @@ permission state belongs to another. Login prompts are interactive. Keep the pho
 login code and two-factor password in the genuine local terminal; do not give them to
 an MCP client or paste them into chat.
 
-The server uses a native grammers session store. Secret chats are handled by the separate `Grammers-Secret-Chat` project and can be disabled with `TELEGRAM_SECRET_CHAT_ENABLED=false` (default `true`); secret-chat startup or runtime failures never block standard Telegram tools. If you configure a legacy SQLite
+The server uses a native grammers session store. Secret chats are handled by the separate `Numera-Grammers-Secret-Chat` project and can be disabled with `TELEGRAM_SECRET_CHAT_ENABLED=false` (default `true`); secret-chat startup or runtime failures never block standard Telegram tools. If you configure a legacy SQLite
 session (schema 7 or 8) or a StringSession value, the server validates it and imports
 the authorization into its private store. It opens SQLite input read-only and leaves
 the original file unchanged. Import stops if another process owns the session, the

@@ -24568,5 +24568,164 @@
     },
     "module": "messages_read",
     "deferred": false
+  },
+  {
+    "name": "rekey_secret_chat",
+    "description": "Start an explicit MTProto 2.0 Diffie-Hellman rekey (PFS key exchange) on an active secret chat.\n\nInitiating a rekey returns `rekey_started: true` with the current chat state; completion follows subsequent peer updates.\n\nArgs:\n    chat_id: From `list_secret_chats`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "integer"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "chat_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Rekey Secret Chat",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true,
+      "idempotentHint": false
+    },
+    "module": "secret_chats",
+    "deferred": false
+  },
+  {
+    "name": "retry_pending_secret_messages",
+    "description": "Retry retained uncertain outgoing secret-chat sends using their original random IDs and exact stored ciphertext.\n\nArgs:\n    secret_chat_id: From `list_secret_chats`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "secret_chat_id": {
+          "type": "integer"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "secret_chat_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Retry Pending Secret Messages",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true,
+      "idempotentHint": true
+    },
+    "module": "secret_custody",
+    "deferred": false
+  },
+  {
+    "name": "send_secret_screenshot_notification",
+    "description": "Send a secret-chat screenshot notification (`decryptedMessageActionScreenshotMessages`) to the peer.\n\nArgs:\n    chat_id: From `list_secret_chats`.\n    message_ids: Optional list of up to 200 message random IDs included in the screenshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "integer"
+        },
+        "message_ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 200
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "chat_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Send Secret Screenshot Notification",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true,
+      "idempotentHint": false
+    },
+    "module": "secret_actions",
+    "deferred": false
+  },
+  {
+    "name": "set_secret_accepting_requests",
+    "description": "Enable or pause acceptance of new incoming and outgoing secret-chat requests on an account while existing conversations continue.\n\nArgs:\n    enabled: `true` to accept new secret-chat requests, `false` to refuse them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "title": "Set Secret Accepting Requests",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false,
+      "idempotentHint": true
+    },
+    "module": "secret_custody",
+    "deferred": false
   }
 ]

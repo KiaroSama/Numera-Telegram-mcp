@@ -13,7 +13,8 @@ pub(super) fn format_message(
     };
     for entity in &entities {
         ensure!(
-            grammers_secret_chat::enums::MessageEntity::from_bytes(&entity.to_bytes()).is_ok(),
+            numera_grammers_secret_chat::enums::MessageEntity::from_bytes(&entity.to_bytes())
+                .is_ok(),
             "The secret-chat layer does not support one of the message entities"
         );
     }

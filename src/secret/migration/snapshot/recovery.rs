@@ -1,6 +1,6 @@
 use super::*;
 use crate::secret::{private_directory, write_atomic};
-use grammers_secret_chat::{
+use numera_grammers_secret_chat::{
     ingress::EncryptedIngressStorage,
     storage::{FileStorage, Storage},
 };

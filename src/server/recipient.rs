@@ -40,11 +40,13 @@ pub(super) fn secret_chat_fields(name: &str) -> &'static [&'static str] {
         | "delete_secret_message"
         | "mark_secret_read"
         | "read_secret_messages"
+        | "rekey_secret_chat"
         | "save_secret_media"
         | "search_secret_messages"
         | "secret_chat_status"
         | "send_secret_media"
         | "send_secret_message"
+        | "send_secret_screenshot_notification"
         | "send_secret_typing"
         | "send_timed_secret_media"
         | "send_timed_secret_message"
@@ -60,7 +62,8 @@ pub(super) fn secret_chat_fields(name: &str) -> &'static [&'static str] {
         | "list_secret_deliveries"
         | "pause_secret_chat"
         | "receive_secret_media"
-        | "resume_secret_chat" => &["secret_chat_id"],
+        | "resume_secret_chat"
+        | "retry_pending_secret_messages" => &["secret_chat_id"],
         _ => &[],
     }
 }

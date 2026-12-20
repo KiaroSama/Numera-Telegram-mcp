@@ -42,7 +42,7 @@ fn custody(f: &Fixture) -> std::path::PathBuf {
 }
 
 fn native_custody(f: &Fixture, key: u8) -> std::path::PathBuf {
-    use grammers_secret_chat::{
+    use numera_grammers_secret_chat::{
         binding::AuthorizationBinding,
         chat::{Chat, ChatState},
         crypto::SharedKey,

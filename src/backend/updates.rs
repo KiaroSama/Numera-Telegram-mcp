@@ -541,7 +541,7 @@ pub(super) async fn publish_recovered_cloud(
     state: &Arc<State>,
     session: &Arc<PersistentSession>,
     account: &str,
-    batches: &[grammers_secret_chat::ingress::IngressBatch],
+    batches: &[numera_grammers_secret_chat::ingress::IngressBatch],
 ) -> Result<()> {
     if batches.is_empty() {
         return Ok(());
@@ -632,7 +632,7 @@ pub(super) async fn run_with_secret(
             if let Some(active) = secret.active_runtime()
                 && let Err(error) = active.manager().drain_ingress().await
             {
-                use grammers_secret_chat::error::Error;
+                use numera_grammers_secret_chat::error::Error;
                 let cause = match &error {
                     Error::Context(context) => context.refusal(),
                     error => error,

@@ -15,7 +15,13 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use grammers_client::Client;
 use grammers_mtsender::SenderPoolFatHandle;
-use grammers_secret_chat::{
+use grammers_session::{
+    Session,
+    types::{PeerId, PeerInfo},
+    updates::MessageBoxes,
+};
+use grammers_tl_types as tl;
+use numera_grammers_secret_chat::{
     binding::AuthorizationBinding,
     binding_migration::LegacyAuthorizationBinding,
     chat::{ChatSnapshot, ChatState},
@@ -28,12 +34,6 @@ use grammers_secret_chat::{
     storage::Storage,
     transport::GrammersTransport,
 };
-use grammers_session::{
-    Session,
-    types::{PeerId, PeerInfo},
-    updates::MessageBoxes,
-};
-use grammers_tl_types as tl;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::{
@@ -397,11 +397,11 @@ impl SecretRuntime {
 }
 
 fn delivery_snapshot(
-    delivery: &grammers_secret_chat::custody::RelayDelivery,
+    delivery: &numera_grammers_secret_chat::custody::RelayDelivery,
 ) -> Result<Option<(Value, Option<MediaReference>)>> {
-    use grammers_secret_chat::enums::DecryptedMessage as Message;
     use grammers_tl_types::Deserializable;
-    let message = grammers_secret_chat::framing::unwrap(&delivery.message.body)?.message;
+    use numera_grammers_secret_chat::enums::DecryptedMessage as Message;
+    let message = numera_grammers_secret_chat::framing::unwrap(&delivery.message.body)?.message;
     let (id, text, ttl, media) = match message {
         Message::Message(m) => (m.random_id, m.message, m.ttl, m.media),
         Message::Legacy36b091de(m) => (m.random_id, m.message, m.ttl, m.media),
@@ -410,7 +410,9 @@ fn delivery_snapshot(
         _ => return Ok(None),
     };
     let reference = match (media.as_ref(), delivery.message.file.as_deref()) {
-        (Some(media), Some(file)) if grammers_secret_chat::media::file_parts(media).is_ok() => {
+        (Some(media), Some(file))
+            if numera_grammers_secret_chat::media::file_parts(media).is_ok() =>
+        {
             match tl::enums::EncryptedFile::from_bytes(file).map_err(|_| SecretError::Media)? {
                 tl::enums::EncryptedFile::File(file) => {
                     Some(MediaReference::new(delivery.chat_id, &file, media)?)
@@ -457,7 +459,7 @@ impl Prepared {
         on_recovered: F,
     ) -> Result<Arc<SecretRuntime>>
     where
-        F: FnOnce(Vec<grammers_secret_chat::ingress::IngressBatch>) -> Fut,
+        F: FnOnce(Vec<numera_grammers_secret_chat::ingress::IngressBatch>) -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
         let initialize = |error| startup_error("verify and initialize ingress", error);
@@ -589,14 +591,14 @@ impl Prepared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use grammers_secret_chat::{
+    use grammers_tl_types::Serializable;
+    use numera_grammers_secret_chat::{
         chat::Envelope,
         custody::RelayDelivery,
         files::FileKey,
         media::{DocumentMediaInput, MediaKind, Metadata, document_media},
         types::DecryptedMessage,
     };
-    use grammers_tl_types::Serializable;
 
     #[test]
     fn delivery_snapshot_preserves_media_caption_and_kind() {
@@ -636,7 +638,7 @@ mod tests {
             chat_id: 10,
             seq_no: 1,
             message: Envelope {
-                body: grammers_secret_chat::framing::wrap(message.into(), 143, 0, 1)
+                body: numera_grammers_secret_chat::framing::wrap(message.into(), 143, 0, 1)
                     .unwrap()
                     .to_bytes(),
                 file: Some(file.to_bytes()),

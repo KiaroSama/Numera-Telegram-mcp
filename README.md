@@ -6,30 +6,30 @@
 
 **Use your own Telegram account from an MCP client.**
 
-[![CI status on main](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Telegram-mcp/tests.yml?branch=main&style=flat-square&label=CI)](https://github.com/KiaroSama/Numera-Telegram-mcp/actions/workflows/tests.yml)
+[![Rust CI](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Telegram-mcp/tests.yml?branch=main&style=flat-square&color=16a34a&label=CI)](https://github.com/KiaroSama/Numera-Telegram-mcp/actions/workflows/tests.yml)
 [![CI coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Telegram-mcp/coverage-badge.json&style=flat-square)](https://github.com/KiaroSama/Numera-Telegram-mcp/actions/workflows/tests.yml)
 [![Gitleaks secret scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Telegram-mcp/gitleaks.yml?branch=main&style=flat-square&label=Gitleaks)](https://github.com/KiaroSama/Numera-Telegram-mcp/actions/workflows/gitleaks.yml)
-[![GPL-3.0-or-later license](https://img.shields.io/github/license/KiaroSama/Numera-Telegram-mcp?style=flat-square&color=2563eb)](LICENSE)<br>
+[![GPL-3.0-or-later license](https://img.shields.io/github/license/KiaroSama/Numera-Telegram-mcp?style=flat-square&color=2563eb)](LICENSE)
 [![Latest release tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Telegram-mcp?sort=semver&style=flat-square&color=ea580c&label=tag)](https://github.com/KiaroSama/Numera-Telegram-mcp/tags)
 [![Built with Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
-[![Supported platforms: Windows and Linux 64-bit](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%2064--bit-0891b2?style=flat-square)](.github/workflows/release.yml)
-[![Install from GitHub Releases](https://img.shields.io/badge/install-signed%20release-4f46e5?style=flat-square)](docs/INSTALL.md)<br>
+[![Supported platforms: Linux and Windows 64-bit](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%2064--bit-0891b2?style=flat-square)](.github/workflows/release.yml)
+[![Install from GitHub Releases](https://img.shields.io/badge/install-signed%20release-4f46e5?style=flat-square)](docs/INSTALL.md)
 [![Command and migration documentation](https://img.shields.io/badge/docs-commands%20%7C%20migration-0284c7?style=flat-square)](docs/COMMANDS.md)
 [![Repository size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Telegram-mcp?style=flat-square&color=ca8a04&label=size)](https://github.com/KiaroSama/Numera-Telegram-mcp)
 [![MCP Badge](https://badge.mcpx.dev)](https://modelcontextprotocol.io)
-[![M8ven Score](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)<br>
+[![M8ven Score](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
 [![M8ven Agent Verified](https://m8ven.ai/api/agent-verify/badge?score=75)](https://m8ven.ai/verified/verify?id=6bf8a0d29e8c8bae)
 [![M8ven Verified](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp?variant=verified)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
-[![406 native MCP tools](https://img.shields.io/badge/tools-406%20native-7c3aed?style=flat-square)](docs/api-coverage.md)
+[![410 native MCP tools](https://img.shields.io/badge/tools-410%20native-7c3aed?style=flat-square)](docs/api-coverage.md)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
 
-Numera Telegram mcp reads and searches chats, sends messages, handles media, and manages groups and channels within your account's Telegram permissions. It uses [`grammers`](https://codeberg.org/Lonami/grammers) for Telegram API layer 237, [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) for MCP, and [`grammers-secret-chat`](https://github.com/KiaroSama/Grammers-Secret-Chat) for native MTProto 2.0 secret chats. The [tag badge](#releases-and-tags) tracks the published version; [Cargo.lock](Cargo.lock) records the exact dependency versions and Git revisions for this checkout. The server does not need Python or a virtual environment.
+Numera Telegram mcp reads and searches chats, sends messages, handles media, and manages groups and channels within your account's Telegram permissions. It uses [`grammers`](https://codeberg.org/Lonami/grammers) for Telegram API layer 237, [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) for MCP, and [`numera-grammers-secret-chat`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) for native MTProto 2.0 secret chats. The [tag badge](#releases-and-tags) tracks the published version; [Cargo.lock](Cargo.lock) records the exact dependency versions and Git revisions for this checkout. The server does not need Python or a virtual environment.
 
 ## Releases and tags
 
-The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.9.3` upgrades Telegram Layer 237 (`Grammers Secret Chat v0.8.5` with `qts == 0` preservation and isolated secret-chat runtime toggled by `TELEGRAM_SECRET_CHAT_ENABLED=false`), adds cross-platform native `supervise` and thin `.ps1`/`.sh` shims, folder/blocklist access policies (`TELEGRAM_ALLOWED_FOLDERS`, `TELEGRAM_BLOCKED_CHAT_IDS`), stories feed, post comments, chat username updates, extended recurring schedules, and 1-on-1 send-when-online (`0x7FFFFFFE`).
+The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.10.0` migrates secret-chat integration to the rebranded standalone [`Numera Grammers Secret Chat v0.9.0`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` @ `1ae1438`), adds four new secret-chat tools (`rekey_secret_chat`, `retry_pending_secret_messages`, `send_secret_screenshot_notification`, `set_secret_accepting_requests`), surfaces `suspended` in chat and pause status responses, and aligns all `410` native tools. Release `3.9.3` added `qts == 0` preservation, isolated secret-chat runtime toggled by `TELEGRAM_SECRET_CHAT_ENABLED=false`, cross-platform native `supervise` and thin `.ps1`/`.sh` shims, folder/blocklist access policies, stories feed, post comments, chat username updates, extended recurring schedules, and 1-on-1 send-when-online (`0x7FFFFFFE`).
 
 ## Install
 
@@ -48,7 +48,7 @@ Numera-Telegram-mcp --config .env accounts --json
 
 Enter login codes and two-factor passwords at the terminal prompt. Keep the `.env` and native session files private. If you already use a Python installation, read the [migration notes](docs/MIGRATION.md) before replacing it. The native importer validates supported legacy sessions without changing their source files and refuses conflicting or active authorization.
 
-Secret chats are managed separately by `Grammers-Secret-Chat` and are optional for standard Telegram operations. Set `TELEGRAM_SECRET_CHAT_ENABLED=false` to run without secret chats; any secret-chat startup or runtime fault isolates only secret-chat tools while normal Telegram account connections remain active.
+Secret chats are managed separately by `Numera-Grammers-Secret-Chat` and are optional for standard Telegram operations. Set `TELEGRAM_SECRET_CHAT_ENABLED=false` to run without secret chats; any secret-chat startup or runtime fault isolates only secret-chat tools while normal Telegram account connections remain active.
 
 ### Platform launchers (Windows and Linux)
 
@@ -122,7 +122,7 @@ The native `supervise` and `manage` subcommands write `logs/start-mcp_YYYY-MM-DD
 
 ## Tools and access
 
-The server has 406 native tools: 371 cloud tools, including stories feed (`list_stories`, `get_stories_feed`), post comments (`get_post_comments`), extended recurring & send-when-online scheduling, folder/blocklist access filters (`TELEGRAM_ALLOWED_FOLDERS`, `TELEGRAM_BLOCKED_CHAT_IDS`), profile saved music (`get_user_saved_music`, `download_user_saved_music`), Stars paid messages and paid media (`get_paid_message_requirement`, `inspect_paid_media`, `buy_paid_media`), `list_peer_gifts`, and standalone `transcribe_audio`, plus 35 secret-chat tools. See the [command catalogue](docs/COMMANDS.md) and [API coverage](docs/api-coverage.md). Use [exposure filters](docs/exposed-tools-groups.md) to choose which tools a client can call. Telegram permissions, Premium requirements and server limits still apply.
+The server has 410 native tools: 371 cloud tools, including stories feed (`list_stories`, `get_stories_feed`), post comments (`get_post_comments`), extended recurring & send-when-online scheduling, folder/blocklist access filters (`TELEGRAM_ALLOWED_FOLDERS`, `TELEGRAM_BLOCKED_CHAT_IDS`), profile saved music (`get_user_saved_music`, `download_user_saved_music`), Stars paid messages and paid media (`get_paid_message_requirement`, `inspect_paid_media`, `buy_paid_media`), `list_peer_gifts`, and standalone `transcribe_audio`, plus 39 secret-chat tools. See the [command catalogue](docs/COMMANDS.md) and [API coverage](docs/api-coverage.md). Use [exposure filters](docs/exposed-tools-groups.md) to choose which tools a client can call. Telegram permissions, Premium requirements and server limits still apply.
 
 `view_video` returns sampled frames with an optional local Whisper transcript. The stdio bridge reconnects after owner restart or session expiry. If the owner may have executed a mutation but its reply was lost, inspect the result before retrying.
 
@@ -146,13 +146,13 @@ If the bot is unset or the service cannot deliver a prompt to any owner, use `Nu
 
 ### Secret chats
 
-[Grammers Secret Chat v0.8.2](https://github.com/KiaroSama/Grammers-Secret-Chat/releases/tag/v0.8.2) provides native MTProto 2.0 secret chats over the same account connection as ordinary chats. The server commits incoming encrypted updates to durable storage before acknowledging them. All [35 secret-chat tools](docs/COMMANDS.md#secret-chat-tools) are subject to the same MCP exposure filters and safeguards. When the connected backend receives a `ChatRequested` update, it automatically attempts the incoming handshake. Use `accept_secret_chat` with a known `chat_id` to accept a pending incoming request explicitly. This tool changes chat state and is subject to owner approval.
+[Numera Grammers Secret Chat v0.9.0](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.0) provides native MTProto 2.0 secret chats over the same account connection as ordinary chats. The server commits incoming encrypted updates to durable storage before acknowledging them. All [39 secret-chat tools](docs/COMMANDS.md#secret-chat-tools) (including `rekey_secret_chat`, `retry_pending_secret_messages`, `send_secret_screenshot_notification`, and `set_secret_accepting_requests`) are subject to the same MCP exposure filters and safeguards. When the connected backend receives a `ChatRequested` update, it automatically attempts the incoming handshake. Use `accept_secret_chat` with a known `chat_id` to accept a pending incoming request explicitly. This tool changes chat state and is subject to owner approval.
 
 On first open of an account with a supported legacy secret-chat store, the server verifies the authorization identity, makes a read-only backup and migrates the store before starting normal update consumption. An imported session without a cached self identity may first need a request that suppresses updates to verify its owner. See [secret-chat store migration](docs/MIGRATION.md#secret-chat-store-migration).
 
 ## Numera Telegram Operator plugin
 
-This checkout contains the `numera-telegram-operator` 3.9.3 plugin. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
+This checkout contains the `numera-telegram-operator` 3.10.0 plugin. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
 
 ## Docker
 

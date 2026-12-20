@@ -1104,7 +1104,7 @@ dependencies = [
 [[package]]
 name = "grammers-client"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Grammers-Secret-Chat.git?rev=6c770dfd25029001867349ab6950162c4ce94db1#6c770dfd25029001867349ab6950162c4ce94db1"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=1ae14382cdd5e062f0727d0cd78963b0542839cd#1ae14382cdd5e062f0727d0cd78963b0542839cd"
 dependencies = [
  "futures-util",
  "grammers-crypto",
@@ -1157,7 +1157,7 @@ dependencies = [
 [[package]]
 name = "grammers-mtsender"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Grammers-Secret-Chat.git?rev=6c770dfd25029001867349ab6950162c4ce94db1#6c770dfd25029001867349ab6950162c4ce94db1"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=1ae14382cdd5e062f0727d0cd78963b0542839cd#1ae14382cdd5e062f0727d0cd78963b0542839cd"
 dependencies = [
  "bytes",
  "grammers-mtproto",
@@ -1173,47 +1173,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "grammers-secret-chat"
-version = "0.8.5"
-source = "git+https://github.com/KiaroSama/Grammers-Secret-Chat.git?rev=6c770dfd25029001867349ab6950162c4ce94db1#6c770dfd25029001867349ab6950162c4ce94db1"
-dependencies = [
- "aes",
- "aes-gcm",
- "base64",
- "crypto-bigint",
- "getrandom 0.4.3",
- "glass_pumpkin",
- "grammers-client",
- "grammers-crypto",
- "grammers-mtsender",
- "grammers-session",
- "grammers-tl-gen",
- "grammers-tl-parser",
- "grammers-tl-types",
- "hex",
- "jiff",
- "libc",
- "md-5",
- "mime_guess",
- "num-bigint 0.5.1",
- "num-traits",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "sha1",
- "sha2",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "zeroize",
-]
-
-[[package]]
 name = "grammers-session"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Grammers-Secret-Chat.git?rev=6c770dfd25029001867349ab6950162c4ce94db1#6c770dfd25029001867349ab6950162c4ce94db1"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=1ae14382cdd5e062f0727d0cd78963b0542839cd#1ae14382cdd5e062f0727d0cd78963b0542839cd"
 dependencies = [
  "grammers-tl-types",
  "tracing",
@@ -2162,8 +2124,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "numera-grammers-secret-chat"
+version = "0.9.0"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=1ae14382cdd5e062f0727d0cd78963b0542839cd#1ae14382cdd5e062f0727d0cd78963b0542839cd"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64",
+ "crypto-bigint",
+ "getrandom 0.4.3",
+ "glass_pumpkin",
+ "grammers-client",
+ "grammers-crypto",
+ "grammers-mtsender",
+ "grammers-session",
+ "grammers-tl-gen",
+ "grammers-tl-parser",
+ "grammers-tl-types",
+ "hex",
+ "jiff",
+ "libc",
+ "md-5",
+ "mime_guess",
+ "num-bigint 0.5.1",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha1",
+ "sha2",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "numera-telegram-mcp"
-version = "3.9.3"
+version = "3.10.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2181,7 +2181,6 @@ dependencies = [
  "grammers-client",
  "grammers-mtproto",
  "grammers-mtsender",
- "grammers-secret-chat",
  "grammers-session",
  "grammers-tl-types",
  "hmac",
@@ -2193,6 +2192,7 @@ dependencies = [
  "md5",
  "moxcms 0.9.3",
  "num-bigint 0.5.1",
+ "numera-grammers-secret-chat",
  "qrcode",
  "rand",
  "rcgen",

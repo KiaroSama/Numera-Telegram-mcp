@@ -13,7 +13,7 @@ pub use status::{CustodyUpgrade, CustodyUpgradeRefusal};
 use super::{MAX_BYTES, metadata, plain_file, private_directory, read_private, write_atomic};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use grammers_secret_chat::{
+use numera_grammers_secret_chat::{
     binding::AuthorizationBinding,
     binding_migration::LegacyAuthorizationBinding,
     chat::{Chat, ChatState, DhRecord, Envelope, Exchange, Outgoing, ServiceDelivery},
@@ -544,12 +544,12 @@ fn convert(value: &Value, binding: &AuthorizationBinding) -> Result<State> {
                 .context("Invalid legacy delivery queue")?
             {
                 let (seq, envelope) = incoming_row(item)?;
-                let wrapper = grammers_secret_chat::framing::unwrap(&envelope.body)
+                let wrapper = numera_grammers_secret_chat::framing::unwrap(&envelope.body)
                     .context("Invalid legacy pending delivery")?;
                 let service = matches!(
                     wrapper.message,
-                    grammers_secret_chat::enums::DecryptedMessage::Service(_)
-                        | grammers_secret_chat::enums::DecryptedMessage::ServiceLegacyaa48327d(_)
+                    numera_grammers_secret_chat::enums::DecryptedMessage::Service(_)
+                        | numera_grammers_secret_chat::enums::DecryptedMessage::ServiceLegacyaa48327d(_)
                 );
                 let old = if service {
                     chat.service_deliveries

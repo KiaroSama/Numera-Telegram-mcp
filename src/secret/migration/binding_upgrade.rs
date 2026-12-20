@@ -1,5 +1,7 @@
 use super::*;
-use grammers_secret_chat::{binding_migration::migrate_v1_enc_store_to_v2, storage::FileStorage};
+use numera_grammers_secret_chat::{
+    binding_migration::migrate_v1_enc_store_to_v2, storage::FileStorage,
+};
 
 // The upstream JSON envelope hex-encodes ciphertext and has its own 128 MiB limit.
 // MAX_BYTES is the smaller decrypted-state budget, not the outer file size.

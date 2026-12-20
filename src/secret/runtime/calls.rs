@@ -2,7 +2,7 @@ use super::{accept::snapshot, arguments::*, *};
 use crate::{secret::history::message_date, time::PersistedDate};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use grammers_secret_chat::{
+use numera_grammers_secret_chat::{
     enums::SendMessageAction,
     media::{MediaKind, Metadata},
 };
@@ -163,8 +163,16 @@ impl SecretRuntime {
             "secret_chat_status" => {
                 let id = id()?;
                 let mut status = snapshot(self.status(id)?);
+                status["suspended"] = json!(self.manager.is_suspended(id)?);
                 status["key_picture_path"] = json!(self.key_picture(id).await?);
                 Ok(status)
+            }
+            "rekey_secret_chat" => {
+                let id = id()?;
+                self.manager.rekey(id).await?;
+                Ok(
+                    json!({"chat_id":id,"rekey_started":true,"state":format!("{:?}",self.status(id)?.state)}),
+                )
             }
             "list_secret_chats" => {
                 let mut rows = Vec::new();
@@ -408,9 +416,19 @@ impl SecretRuntime {
                 }
                 Ok(json!({"chat_id":id,"marked":marked,"read_up_to_date":cutoff}))
             }
+            "send_secret_screenshot_notification" => {
+                let id = id()?;
+                let random_ids: Vec<i64> = args["message_ids"]
+                    .as_array()
+                    .map(|items| items.iter().filter_map(Value::as_i64).collect())
+                    .unwrap_or_default();
+                let count = random_ids.len();
+                self.manager.screenshot(id, random_ids).await?;
+                Ok(json!({"chat_id":lifted(id),"secret_chat_id":id,"notified_count":count}))
+            }
             "send_secret_typing" => {
                 let id = id()?;
-                use grammers_secret_chat::types::*;
+                use numera_grammers_secret_chat::types::*;
                 let name = args["action"].as_str().unwrap_or("typing");
                 let action: SendMessageAction = match name {
                     "typing" => SendMessageTypingAction {}.into(),
@@ -441,9 +459,22 @@ impl SecretRuntime {
                     _ => {}
                 }
                 let pause = self.manager.pause_status(id)?;
+                let suspended = self.manager.is_suspended(id)?;
                 Ok(
-                    json!({"chat_id":id,"paused":pause.paused,"resumable":pause.resumable,"reason":pause.reason.map(|reason|format!("{reason:?}")),"records":pause.records,"bytes":pause.bytes}),
+                    json!({"chat_id":id,"paused":pause.paused,"suspended":suspended,"resumable":pause.resumable,"reason":pause.reason.map(|reason|format!("{reason:?}")),"records":pause.records,"bytes":pause.bytes}),
                 )
+            }
+            "retry_pending_secret_messages" => {
+                let id = id()?;
+                self.manager.retry_pending(id).await?;
+                Ok(json!({"chat_id":id,"retried":true}))
+            }
+            "set_secret_accepting_requests" => {
+                let enabled = args["enabled"]
+                    .as_bool()
+                    .context("enabled must be a boolean")?;
+                self.manager.set_accepting_requests(enabled)?;
+                Ok(json!({"account":self.label,"accepting_requests":enabled}))
             }
             "check_secret_custody" => Ok(
                 json!({"paused_chats":self.manager.check_custody()?,"mode":"ingress","custody_upgrade":self.upgrade.json()}),
