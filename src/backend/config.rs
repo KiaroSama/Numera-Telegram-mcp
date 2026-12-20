@@ -179,6 +179,20 @@ pub(crate) fn secret_chat_enabled(snapshot: &crate::account_manager::ConfigSnaps
     )
 }
 
+pub(crate) fn catch_up_on_connect(snapshot: &crate::account_manager::ConfigSnapshot) -> bool {
+    let raw = snapshot
+        .values
+        .get("TELEGRAM_CATCH_UP_ON_CONNECT")
+        .cloned()
+        .or_else(|| std::env::var("TELEGRAM_CATCH_UP_ON_CONNECT").ok());
+    raw.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
 /// An allowlisted projection from one immutable configuration revision. Raw
 /// credentials and the configuration map cannot be carried in the output DTO.
 fn configuration_report(

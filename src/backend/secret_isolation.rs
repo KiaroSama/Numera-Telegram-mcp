@@ -156,6 +156,7 @@ pub(super) async fn prepare_isolated(
     snapshot: &crate::account_manager::ConfigSnapshot,
     session: &Arc<PersistentSession>,
     secret_enabled: bool,
+    catch_up_channels: bool,
 ) -> (Option<Prepared>, Option<CustodyUpgradeRefusal>) {
     if !secret_enabled {
         return (None, None);
@@ -174,9 +175,14 @@ pub(super) async fn prepare_isolated(
         );
         return (None, Some(extract_refusal(&error)));
     }
-    match crate::secret::SecretRuntime::prepare(Arc::clone(state), label, session)
-        .await
-        .map_err(crate::secret::custody_startup_error)
+    match crate::secret::SecretRuntime::prepare(
+        Arc::clone(state),
+        label,
+        session,
+        catch_up_channels,
+    )
+    .await
+    .map_err(crate::secret::custody_startup_error)
     {
         Ok(prepared) => (prepared, None),
         Err(error) => {

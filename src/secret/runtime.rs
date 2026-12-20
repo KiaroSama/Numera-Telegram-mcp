@@ -17,7 +17,7 @@ use grammers_client::Client;
 use grammers_mtsender::SenderPoolFatHandle;
 use grammers_session::{
     Session,
-    types::{PeerId, PeerInfo},
+    types::{PeerId, PeerInfo, UpdatesState},
     updates::MessageBoxes,
 };
 use grammers_tl_types as tl;
@@ -112,11 +112,22 @@ pub(crate) fn legacy_session_binding(
     )?)
 }
 
+pub(crate) fn secret_baseline_state(
+    mut state: UpdatesState,
+    include_channels: bool,
+) -> UpdatesState {
+    if !include_channels {
+        state.channels.clear();
+    }
+    state
+}
+
 impl SecretRuntime {
     pub(crate) async fn prepare(
         state: Arc<State>,
         label: &str,
         session: &PersistentSession,
+        include_channels: bool,
     ) -> Result<Option<Prepared>> {
         let directory = super::custody_dir(state.root())?;
         let custody_label = session.label();
@@ -174,9 +185,12 @@ impl SecretRuntime {
             None
         } else {
             Some(
-                MessageBoxes::load(session.updates_state().await?)
-                    .durable_checkpoint()
-                    .context("Cannot encode secret-chat update checkpoint")?,
+                MessageBoxes::load(secret_baseline_state(
+                    session.updates_state().await?,
+                    include_channels,
+                ))
+                .durable_checkpoint()
+                .context("Cannot encode secret-chat update checkpoint")?,
             )
         };
         Ok(Some(Prepared {
@@ -650,5 +664,30 @@ mod tests {
         assert_eq!(row["type"], "voice_note");
         assert_eq!(row["date"], "2026-01-01T00:00:00+00:00");
         assert_eq!(reference.unwrap().file_id, 501);
+
+        let full = UpdatesState {
+            pts: 11,
+            qts: 22,
+            date: 33,
+            seq: 44,
+            channels: vec![grammers_session::types::ChannelState { id: 99, pts: 7 }],
+        };
+        let stripped = secret_baseline_state(full.clone(), false);
+        assert_eq!(stripped.pts, 11);
+        assert_eq!(stripped.qts, 22);
+        assert_eq!(stripped.date, 33);
+        assert_eq!(stripped.seq, 44);
+        assert!(stripped.channels.is_empty());
+        let checkpoint = MessageBoxes::load(stripped).durable_checkpoint().unwrap();
+        let restored = MessageBoxes::from_durable_checkpoint(&checkpoint)
+            .unwrap()
+            .session_state();
+        assert_eq!(restored.pts, 11);
+        assert_eq!(restored.qts, 22);
+        assert_eq!(restored.date, 33);
+        assert_eq!(restored.seq, 44);
+        assert!(restored.channels.is_empty());
+        let preserved = secret_baseline_state(full, true);
+        assert_eq!(preserved.channels.len(), 1);
     }
 }

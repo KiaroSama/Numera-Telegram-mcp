@@ -186,6 +186,7 @@ impl Native {
         };
         session.check_health()?;
         let secret_enabled = !staged && config::secret_chat_enabled(snapshot);
+        let catch_up = !staged && config::catch_up_on_connect(snapshot);
         let (prepared, isolated_refusal) = secret_isolation::prepare_isolated(
             &state,
             label,
@@ -193,6 +194,7 @@ impl Native {
             snapshot,
             &session,
             secret_enabled,
+            catch_up,
         )
         .await;
         let source =
@@ -253,7 +255,10 @@ impl Native {
             state,
             Arc::clone(&native.0.session),
             label.to_owned(),
-            native.0.secret.clone(),
+            updates::UpdateOptions {
+                secret: native.0.secret.clone(),
+                catch_up,
+            },
         ));
         native
             .0

@@ -1,6 +1,6 @@
 [package]
 name = "numera-telegram-mcp"
-version = "3.10.2"
+version = "3.10.3"
 edition = "2024"
 rust-version = "1.100.1"
 description = "Native Rust Numera Telegram mcp server powered by grammers"
@@ -34,12 +34,12 @@ clap = { version = "4", features = ["derive", "env"] }
 fs2 = "0.4"
 flate2 = "1"
 futures-util = "0.3"
-grammers-client = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "3891d31fffec5863ee82d045687c322a4633eeef", features = ["markdown", "html", "proxy"] }
-grammers-mtsender = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "3891d31fffec5863ee82d045687c322a4633eeef", features = ["proxy"] }
+grammers-client = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "e024bb871641b164df8440cc1b23e8f93e0150b7", features = ["markdown", "html", "proxy"] }
+grammers-mtsender = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "e024bb871641b164df8440cc1b23e8f93e0150b7", features = ["proxy"] }
 grammers-mtproto = { git = "https://codeberg.org/Lonami/grammers.git", rev = "24326e69044e08bd66e6eb3175f65903be6d1a10" }
-grammers-session = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "3891d31fffec5863ee82d045687c322a4633eeef", default-features = false }
+grammers-session = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "e024bb871641b164df8440cc1b23e8f93e0150b7", default-features = false }
 grammers-tl-types = { git = "https://codeberg.org/Lonami/grammers.git", rev = "24326e69044e08bd66e6eb3175f65903be6d1a10" }
-numera-grammers-secret-chat = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "3891d31fffec5863ee82d045687c322a4633eeef", default-features = false }
+numera-grammers-secret-chat = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "e024bb871641b164df8440cc1b23e8f93e0150b7", default-features = false }
 sha1 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 hmac = "0.13"

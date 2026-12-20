@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.1) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.2) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,11 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Upstream sync (2026-12-21, v3.10.3)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.2) (`e024bb871641b164df8440cc1b23e8f93e0150b7`), dropping stale/inaccessible per-channel `getChannelDifference` cursors (`PERSISTENT_TIMESTAMP_EMPTY`, `PERSISTENT_TIMESTAMP_INVALID`, `CHANNEL_INVALID`, `CHANNEL_PUBLIC_GROUP_NA`) instead of aborting the account update stream while keeping account-wide `updates.getDifference` fail-closed.
+- Disable automatic per-channel catch-up on connect by default (`TELEGRAM_CATCH_UP_ON_CONNECT` defaults to `false`), stripping saved `channels` from fresh secret-chat baselines while preserving `pts`, `qts`, `date`, and `seq` so secret-chat `DurableIngress` catch-up remains active.
 
 ### Release notes (2026-12-20, v3.10.2)
 

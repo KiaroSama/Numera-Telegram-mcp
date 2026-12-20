@@ -595,7 +595,10 @@ async fn run(
         state,
         session,
         account,
-        super::secret_isolation::SecretSlot::disabled(),
+        UpdateOptions {
+            secret: super::secret_isolation::SecretSlot::disabled(),
+            catch_up: false,
+        },
     )
     .await;
 }
@@ -632,6 +635,11 @@ pub(super) async fn publish_recovered_cloud(
     Ok(())
 }
 
+pub(super) struct UpdateOptions {
+    pub(super) secret: super::secret_isolation::SecretSlot,
+    pub(super) catch_up: bool,
+}
+
 pub(super) async fn run_with_secret(
     client: Client,
     handle: SenderPoolFatHandle,
@@ -639,15 +647,16 @@ pub(super) async fn run_with_secret(
     state: Arc<State>,
     session: Arc<PersistentSession>,
     account: String,
-    secret: super::secret_isolation::SecretSlot,
+    options: UpdateOptions,
 ) {
+    let UpdateOptions { secret, catch_up } = options;
     // The pinned sender reports home-DC disconnects to this receiver, which
     // requests a difference on the same pool and persisted account cursor.
     let create = UpdatesReceiver::create(
         handle.thin.clone(),
         handle.session.clone(),
         updates,
-        UpdatesConfiguration { catch_up: true },
+        UpdatesConfiguration { catch_up },
     );
     let started = tokio::select! {
         biased;

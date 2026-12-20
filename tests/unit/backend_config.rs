@@ -243,10 +243,11 @@ async fn pooled_slots_keep_secret_custody_separate_and_reuse_their_authorization
         })
         .await
         .unwrap();
-    let prepared = crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &first)
-        .await
-        .unwrap()
-        .unwrap();
+    let prepared =
+        crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &first, false)
+            .await
+            .unwrap()
+            .unwrap();
     drop(prepared);
     let (second, second_source, second_slot) =
         crate::backend::startup::open_leased_session(&state, "default", &input, false)
@@ -263,10 +264,11 @@ async fn pooled_slots_keep_secret_custody_separate_and_reuse_their_authorization
         })
         .await
         .unwrap();
-    let prepared = crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &second)
-        .await
-        .unwrap()
-        .unwrap();
+    let prepared =
+        crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &second, false)
+            .await
+            .unwrap()
+            .unwrap();
     drop(prepared);
     let directory = state.root().join("secret-chats");
     for slot in [&first_slot, &second_slot] {
@@ -516,10 +518,11 @@ async fn pooled_legacy_default_custody_requires_verified_explicit_owner() {
     // This offline fixture supplies the verified self result that live startup obtains first.
     session.cache_peer(verified_self).await.unwrap();
     crate::session::check_deferred_custody_with_config(&state, "default", &selected).unwrap();
-    let prepared = crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &session)
-        .await
-        .unwrap()
-        .unwrap();
+    let prepared =
+        crate::secret::SecretRuntime::prepare(Arc::clone(&state), "default", &session, false)
+            .await
+            .unwrap()
+            .unwrap();
     drop(prepared);
     let reopened = crate::secret::open_store(state.root(), "default", &binding, false)
         .unwrap()
@@ -561,5 +564,27 @@ fn secret_chat_enabled_flag_controls_public_availability_contract() {
             serde_json::to_value(configuration_report(&cfg, state.root()).unwrap()).unwrap();
         assert_eq!(report["secret_chat_available"], false);
         assert_eq!(report["accounts"][0]["secret_chat_available"], false);
+    }
+    let default_cfg = snapshot(&[("TELEGRAM_SESSION_STRING", &pool_string(7))]);
+    assert!(!catch_up_on_connect(&default_cfg));
+    for value in ["true", "1", "yes", " ON "] {
+        let cfg = snapshot(&[
+            ("TELEGRAM_SESSION_STRING", &pool_string(7)),
+            ("TELEGRAM_CATCH_UP_ON_CONNECT", value),
+        ]);
+        assert!(
+            catch_up_on_connect(&cfg),
+            "expected catch_up enabled for {value}"
+        );
+    }
+    for value in ["false", "0", "no", "off", ""] {
+        let cfg = snapshot(&[
+            ("TELEGRAM_SESSION_STRING", &pool_string(7)),
+            ("TELEGRAM_CATCH_UP_ON_CONNECT", value),
+        ]);
+        assert!(
+            !catch_up_on_connect(&cfg),
+            "expected catch_up disabled for {value}"
+        );
     }
 }
