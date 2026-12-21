@@ -193,6 +193,10 @@ pub(crate) fn catch_up_on_connect(snapshot: &crate::account_manager::ConfigSnaps
     })
 }
 
+pub(crate) fn receiver_catch_up(catch_up_channels: bool, secret_active: bool) -> bool {
+    catch_up_channels || secret_active
+}
+
 /// An allowlisted projection from one immutable configuration revision. Raw
 /// credentials and the configuration map cannot be carried in the output DTO.
 fn configuration_report(

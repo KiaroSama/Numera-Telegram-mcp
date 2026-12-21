@@ -587,4 +587,8 @@ fn secret_chat_enabled_flag_controls_public_availability_contract() {
             "expected catch_up disabled for {value}"
         );
     }
+    assert!(!receiver_catch_up(false, false));
+    assert!(receiver_catch_up(false, true));
+    assert!(receiver_catch_up(true, false));
+    assert!(receiver_catch_up(true, true));
 }

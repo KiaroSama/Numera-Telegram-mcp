@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.2) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.3) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,11 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-22, v3.10.8)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.3`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.3) (`589ef318ae25d45e4402139d0ea5781e61518074`), which immediately persists `begin_durable_difference(None)` via `IngressReceiptKind::Machine` on restored non-zero durable checkpoints so `updates.getDifference` runs on startup instead of waiting up to `NO_UPDATES_TIMEOUT` (15 minutes).
+- Add `receiver_catch_up` in `src/backend/config.rs` and pass `UpdatesConfiguration { catch_up: true }` in `src/backend/updates.rs::run_with_secret` whenever a secret-chat runtime is active, while keeping `TELEGRAM_CATCH_UP_ON_CONNECT` (default `false`) governing channel cursor preservation in `secret_isolation::prepare_isolated`.
 
 ### Release notes (2026-12-21, v3.10.7)
 

@@ -650,13 +650,21 @@ pub(super) async fn run_with_secret(
     options: UpdateOptions,
 ) {
     let UpdateOptions { secret, catch_up } = options;
+    let receiver_catch_up =
+        super::config::receiver_catch_up(catch_up, secret.active_runtime().is_some());
     // The pinned sender reports home-DC disconnects to this receiver, which
     // requests a difference on the same pool and persisted account cursor.
+    // Enable startup catch-up whenever secret-chat custody is active so
+    // v0.9.3 immediately runs account-wide `updates.getDifference` on restored
+    // durable checkpoints while `TELEGRAM_CATCH_UP_ON_CONNECT` still controls
+    // whether channel cursors are preserved.
     let create = UpdatesReceiver::create(
         handle.thin.clone(),
         handle.session.clone(),
         updates,
-        UpdatesConfiguration { catch_up },
+        UpdatesConfiguration {
+            catch_up: receiver_catch_up,
+        },
     );
     let started = tokio::select! {
         biased;
