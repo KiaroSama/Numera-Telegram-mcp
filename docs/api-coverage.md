@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-21, v3.10.6)
+
+- Allow `src/secret/runtime/checkpoint.rs` to clear stuck cloud-only staged `batches`/`inputs` on unpaused zero-cursor (`pts == 0 && qts == 0`) checkpoints even when `state.chats` is non-empty, leaving `state.chats` untouched and continuing to fail closed on any secret-chat update or decode failure.
+
 ### Release notes (2026-12-21, v3.10.5)
 
 - Allow `src/secret/runtime/checkpoint.rs` to clear stuck cloud-only staged `batches`/`inputs` when repairing an unpaused zero-cursor (`pts == 0 && qts == 0`) checkpoint with `state.chats.is_empty()`, failing closed whenever any secret-chat update is present or any record fails to decode, so `updates.getState` can bootstrap live counters cleanly.

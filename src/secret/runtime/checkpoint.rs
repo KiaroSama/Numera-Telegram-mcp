@@ -112,8 +112,7 @@ pub(super) fn repair_ingress_checkpoint(
 
     let next = if needs_zero_reset {
         if !batches_empty || !inputs_empty {
-            if !state.chats.is_empty()
-                || batches_slice.is_none_or(|rows| batches_has_secret(rows))
+            if batches_slice.is_none_or(|rows| batches_has_secret(rows))
                 || inputs_slice.is_some_and(|rows| inputs_has_secret(rows))
             {
                 return Ok(());
@@ -248,7 +247,8 @@ pub(super) fn assert_checkpoint_repair_cases() {
     assert!(!m4.is_empty());
     assert_eq!(m4.session_state().channels.len(), 1);
 
-    // Case 5: pts=0, qts=0, date=0 with cloud-only stuck inputs -> clear inputs & reset.
+    // Case 5: pts=0, qts=0, date=0 with cloud-only stuck inputs and an existing
+    // secret chat -> clear inputs, reset checkpoint, and keep state.chats intact.
     let cloud_updates = UpdatesLike::Updates(tl::enums::Updates::Updates(tl::types::Updates {
         updates: vec![tl::enums::Update::NewMessage(tl::types::UpdateNewMessage {
             message: tl::enums::Message::Empty(tl::types::MessageEmpty {
@@ -271,7 +271,16 @@ pub(super) fn assert_checkpoint_repair_cases() {
             staged_input(2, &cloud_updates),
         ],
     );
+    let mut state5 = s5.load().unwrap().unwrap();
+    state5.chats.insert(
+        777,
+        numera_grammers_secret_chat::chat::Chat::for_role(777, 123, 456, true),
+    );
+    s5.commit(&state5).unwrap();
     repair_ingress_checkpoint(&mut s5, false).unwrap();
+    let after5 = s5.load().unwrap().unwrap();
+    assert_eq!(after5.chats.len(), 1);
+    assert!(after5.chats.contains_key(&777));
     let l5 = load_ledger(&s5);
     assert!(l5["inputs"].as_array().unwrap().is_empty());
     assert!(load_checkpoint(&s5).is_empty());
