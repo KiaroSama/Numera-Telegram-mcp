@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-21, v3.10.5)
+
+- Allow `src/secret/runtime/checkpoint.rs` to clear stuck cloud-only staged `batches`/`inputs` when repairing an unpaused zero-cursor (`pts == 0 && qts == 0`) checkpoint with `state.chats.is_empty()`, failing closed whenever any secret-chat update is present or any record fails to decode, so `updates.getState` can bootstrap live counters cleanly.
+
 ### Release notes (2026-12-21, v3.10.4)
 
 - Repair pre-existing secret-chat durable ingress checkpoints (`src/secret/runtime/checkpoint.rs`) before `DurableIngress::new`: reset zero-cursor non-empty checkpoints (`pts == 0 && qts == 0`) to pristine empty so `updates.getState` runs cleanly, and strip stale `channels` when `TELEGRAM_CATCH_UP_ON_CONNECT` is disabled while preserving `pts`, `qts`, `date`, `seq`, and `receipt_frontier` (never mutating paused or non-empty ledgers).
