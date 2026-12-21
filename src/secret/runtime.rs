@@ -1,6 +1,7 @@
 mod accept;
 mod arguments;
 mod calls;
+mod checkpoint;
 
 use super::{
     ExportFormat, MAX_BYTES, export,
@@ -162,7 +163,7 @@ impl SecretRuntime {
         };
         let binding = session_binding(user, dc, &auth)?;
         let legacy_binding = legacy_session_binding(user, dc, &auth)?;
-        let (store, upgrade) = super::migration::open_store_with_status(
+        let (mut store, upgrade) = super::migration::open_store_with_status(
             state.root(),
             custody_label,
             &binding,
@@ -180,6 +181,7 @@ impl SecretRuntime {
         )?);
         let mut limits = IngressLimits::new(4096, MAX_BYTES, 30.0 * 86400.0)?;
         limits.batch_bytes = 4 * 1024 * 1024;
+        checkpoint::repair_ingress_checkpoint(&mut store, include_channels)?;
         let ingress = DurableIngress::new(store, limits)?;
         let baseline = if ingress.checkpoint().is_ok() {
             None
@@ -689,5 +691,96 @@ mod tests {
         assert!(restored.channels.is_empty());
         let preserved = secret_baseline_state(full, true);
         assert_eq!(preserved.channels.len(), 1);
+
+        let seed_store = |state_data: UpdatesState, paused: bool| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("custody.v1.enc");
+            let binding = session_binding(42, 2, &[7u8; 256]).unwrap();
+            let mut store = numera_grammers_secret_chat::ingress::EncryptedIngressStorage::open(
+                &path, [9u8; 32], binding, MAX_BYTES,
+            )
+            .unwrap();
+            let mut state = store.load().unwrap().unwrap();
+            let qts = state_data.qts;
+            let raw = MessageBoxes::load(state_data).durable_checkpoint().unwrap();
+            let ledger = serde_json::json!({
+                "version": 1,
+                "checkpoint": numera_grammers_secret_chat::storage::SecretRecord::new(raw),
+                "receipt_frontier": qts,
+                "next_id": 1,
+                "batches": [],
+                "inputs": [],
+                "paused": paused,
+            });
+            state.private_records.insert(
+                "ingress/journal-v1".into(),
+                numera_grammers_secret_chat::storage::SecretRecord::new(
+                    serde_json::to_vec(&ledger).unwrap(),
+                ),
+            );
+            store.commit(&state).unwrap();
+            (dir, store)
+        };
+        let load_checkpoint =
+            |store: &numera_grammers_secret_chat::ingress::EncryptedIngressStorage| {
+                let state = store.load().unwrap().unwrap();
+                let ledger: Value =
+                    serde_json::from_slice(state.private_records["ingress/journal-v1"].as_bytes())
+                        .unwrap();
+                let record: numera_grammers_secret_chat::storage::SecretRecord =
+                    serde_json::from_value(ledger["checkpoint"].clone()).unwrap();
+                MessageBoxes::from_durable_checkpoint(record.as_bytes()).unwrap()
+            };
+        let make_limits = || {
+            let mut limits = IngressLimits::new(4096, MAX_BYTES, 30.0 * 86400.0).unwrap();
+            limits.batch_bytes = 4 * 1024 * 1024;
+            limits
+        };
+
+        // Case 1: pts=0, qts=0, date=0 with stale channel -> reset to pristine empty.
+        let zero_with_channel = UpdatesState {
+            pts: 0,
+            qts: 0,
+            date: 0,
+            seq: 0,
+            channels: vec![grammers_session::types::ChannelState { id: 99, pts: 5 }],
+        };
+        let (_d1, mut s1) = seed_store(zero_with_channel.clone(), false);
+        checkpoint::repair_ingress_checkpoint(&mut s1, false).unwrap();
+        let m1 = load_checkpoint(&s1);
+        assert!(m1.is_empty());
+        let st1 = m1.session_state();
+        assert_eq!((st1.pts, st1.qts, st1.date, st1.seq), (0, 0, 0, 0));
+        assert!(st1.channels.is_empty());
+        let _i1 = DurableIngress::new(s1, make_limits()).unwrap();
+
+        // Case 2: pts=50, qts=3, date=100, seq=2 with stale channel -> strip channels, keep counters.
+        let live_with_channel = UpdatesState {
+            pts: 50,
+            qts: 3,
+            date: 100,
+            seq: 2,
+            channels: vec![grammers_session::types::ChannelState { id: 99, pts: 5 }],
+        };
+        let (_d2, mut s2) = seed_store(live_with_channel.clone(), false);
+        checkpoint::repair_ingress_checkpoint(&mut s2, false).unwrap();
+        let st2 = load_checkpoint(&s2).session_state();
+        assert_eq!((st2.pts, st2.qts, st2.date, st2.seq), (50, 3, 100, 2));
+        assert!(st2.channels.is_empty());
+        let _i2 = DurableIngress::new(s2, make_limits()).unwrap();
+
+        // Case 3: include_channels=true -> preserve channels.
+        let (_d3, mut s3) = seed_store(live_with_channel, false);
+        checkpoint::repair_ingress_checkpoint(&mut s3, true).unwrap();
+        let st3 = load_checkpoint(&s3).session_state();
+        assert_eq!(st3.channels.len(), 1);
+        assert_eq!((st3.pts, st3.qts, st3.date, st3.seq), (50, 3, 100, 2));
+
+        // Case 4: paused=true -> leave checkpoint untouched.
+        let (_d4, mut s4) = seed_store(zero_with_channel, true);
+        checkpoint::repair_ingress_checkpoint(&mut s4, false).unwrap();
+        let m4 = load_checkpoint(&s4);
+        assert!(!m4.is_empty());
+        assert_eq!(m4.session_state().channels.len(), 1);
     }
 }

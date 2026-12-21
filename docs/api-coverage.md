@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-21, v3.10.4)
+
+- Repair pre-existing secret-chat durable ingress checkpoints (`src/secret/runtime/checkpoint.rs`) before `DurableIngress::new`: reset zero-cursor non-empty checkpoints (`pts == 0 && qts == 0`) to pristine empty so `updates.getState` runs cleanly, and strip stale `channels` when `TELEGRAM_CATCH_UP_ON_CONNECT` is disabled while preserving `pts`, `qts`, `date`, `seq`, and `receipt_frontier` (never mutating paused or non-empty ledgers).
+
 ### Upstream sync (2026-12-21, v3.10.3)
 
 - Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.2) (`e024bb871641b164df8440cc1b23e8f93e0150b7`), dropping stale/inaccessible per-channel `getChannelDifference` cursors (`PERSISTENT_TIMESTAMP_EMPTY`, `PERSISTENT_TIMESTAMP_INVALID`, `CHANNEL_INVALID`, `CHANNEL_PUBLIC_GROUP_NA`) instead of aborting the account update stream while keeping account-wide `updates.getDifference` fail-closed.
