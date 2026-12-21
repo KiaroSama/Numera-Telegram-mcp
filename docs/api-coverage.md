@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-21, v3.10.7)
+
+- Repair durable ingress checkpoints with `pts == 0 && qts > 0` in `src/secret/runtime/checkpoint.rs` and normalize the same shape in `secret_baseline_state` (`src/secret/runtime.rs`), seeding primary `pts` from `session.updates_state().pts.max(1)` and ensuring `date >= 1` while keeping `state.chats`, pending `batches`, staged `inputs`, and `receipt_frontier` untouched (and stripping stale channels unless `TELEGRAM_CATCH_UP_ON_CONNECT=true`). Stops account-wide `updates.getDifference` from sending `pts: 0`, which Telegram rejects with `PERSISTENT_TIMESTAMP_EMPTY`.
+
 ### Release notes (2026-12-21, v3.10.6)
 
 - Allow `src/secret/runtime/checkpoint.rs` to clear stuck cloud-only staged `batches`/`inputs` on unpaused zero-cursor (`pts == 0 && qts == 0`) checkpoints even when `state.chats` is non-empty, leaving `state.chats` untouched and continuing to fail closed on any secret-chat update or decode failure.

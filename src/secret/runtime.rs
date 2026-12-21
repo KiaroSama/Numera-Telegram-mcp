@@ -120,6 +120,10 @@ pub(crate) fn secret_baseline_state(
     if !include_channels {
         state.channels.clear();
     }
+    if state.pts == 0 && state.qts > 0 {
+        state.pts = 1;
+        state.date = state.date.max(1);
+    }
     state
 }
 
@@ -181,18 +185,16 @@ impl SecretRuntime {
         )?);
         let mut limits = IngressLimits::new(4096, MAX_BYTES, 30.0 * 86400.0)?;
         limits.batch_bytes = 4 * 1024 * 1024;
-        checkpoint::repair_ingress_checkpoint(&mut store, include_channels)?;
+        let session_updates = session.updates_state().await?;
+        checkpoint::repair_ingress_checkpoint(&mut store, include_channels, session_updates.pts)?;
         let ingress = DurableIngress::new(store, limits)?;
         let baseline = if ingress.checkpoint().is_ok() {
             None
         } else {
             Some(
-                MessageBoxes::load(secret_baseline_state(
-                    session.updates_state().await?,
-                    include_channels,
-                ))
-                .durable_checkpoint()
-                .context("Cannot encode secret-chat update checkpoint")?,
+                MessageBoxes::load(secret_baseline_state(session_updates, include_channels))
+                    .durable_checkpoint()
+                    .context("Cannot encode secret-chat update checkpoint")?,
             )
         };
         Ok(Some(Prepared {
