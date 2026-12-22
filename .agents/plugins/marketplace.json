@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "numera-telegram-operator",
-      "version": "3.10.8",
+      "version": "3.10.9",
       "source": {
         "source": "url",
         "url": "https://github.com/KiaroSama/Numera-Telegram-mcp.git"

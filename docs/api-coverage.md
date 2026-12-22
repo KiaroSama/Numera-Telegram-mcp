@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.3) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.4) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,10 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-22, v3.10.9)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.4`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.4) (`a7d3f286176771426a66dd70052fc0e57468a601`), which sweeps and prunes completed non-secret cloud batches in a single encrypted commit during drain to compact durable ingress stores.
 
 ### Release notes (2026-12-22, v3.10.8)
 
