@@ -196,11 +196,11 @@ impl<T> ExactDialogTitle<T> {
 }
 
 impl Native {
-    pub(super) async fn resolve(&self, input: &Value) -> Result<Value> {
+    pub(super) async fn resolve(&self, input: &Value) -> Result<(Value, bool)> {
         if input.is_object() {
             let encoded = Schema::global().encode_object(input)?;
             Schema::global().decode("InputPeer", &encoded)?;
-            return Ok(input.clone());
+            return Ok((input.clone(), false));
         }
         let text = match input {
             Value::String(s) => s.clone(),
@@ -212,7 +212,7 @@ impl Native {
             text.to_ascii_lowercase().as_str(),
             "me" | "self" | "saved" | "saved messages"
         ) {
-            return Ok(json!({"_":"inputPeerSelf"}));
+            return Ok((json!({"_":"inputPeerSelf"}), false));
         }
         if !text.starts_with('@')
             && !text.contains('/')
@@ -223,18 +223,22 @@ impl Native {
                 return Box::pin(self.resolve(target)).await;
             }
             let bytes = Schema::global().encode_object(target)?;
-            return Schema::global().decode("InputPeer", &bytes);
+            return Ok((Schema::global().decode("InputPeer", &bytes)?, false));
         }
         if let Ok(id) = text.parse::<i64>() {
             let peer_id = PeerId::from_bot_api_dialog_id(id).context("Invalid Telegram peer id")?;
             if let Some(reference) = self.0.session.peer_ref(peer_id).await? {
                 let raw: tl::enums::InputPeer = reference.into();
-                return Schema::global().decode("InputPeer", &raw.to_bytes());
+                return Ok((
+                    Schema::global().decode("InputPeer", &raw.to_bytes())?,
+                    false,
+                ));
             }
             if matches!(peer_id.kind(), PeerKind::Chat) {
-                return Ok(
+                return Ok((
                     json!({"_":"inputPeerChat","chat_id":peer_id.bare_id_unchecked().to_string()}),
-                );
+                    false,
+                ));
             }
             // Warm dialogs once before declaring a missing access hash. Never guess
             // access_hash=0 for a user/channel, which can target the wrong entity.
@@ -250,8 +254,13 @@ impl Native {
                         .await
                         .map_err(|_| anyhow::anyhow!("Peer reference storage failed"))?
                         .context("Peer has no usable access reference")?;
+                    let _ = self
+                        .0
+                        .session
+                        .cache_peers(vec![PeerInfo::from(dialog.peer())])
+                        .await;
                     let raw: tl::enums::InputPeer = reference.into();
-                    return Schema::global().decode("InputPeer", &raw.to_bytes());
+                    return Ok((Schema::global().decode("InputPeer", &raw.to_bytes())?, true));
                 }
             }
             bail!(
@@ -275,7 +284,7 @@ impl Native {
             .lookup(self, &self.0.floodgate, &username)
             .await?
         {
-            Lookup::Cached(peer) => return Ok(peer),
+            Lookup::Cached(peer) => return Ok((peer, false)),
             Lookup::Resolve(permit) => permit,
         };
         let result = self
@@ -354,7 +363,7 @@ impl Native {
         {
             self.0.usernames.remember(&username, &input);
         }
-        Ok(input)
+        Ok((input, true))
     }
 }
 

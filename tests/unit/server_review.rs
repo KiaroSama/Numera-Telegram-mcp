@@ -392,6 +392,10 @@ async fn owned_backend_clones_keep_private_recipient_and_self_pins() {
     );
     assert_eq!(cloned.cache_key().as_deref(), Some("owned-recipient-route"));
     assert_eq!(
+        cloned.token_scope().as_deref(),
+        Some("owned-recipient-route")
+    );
+    assert_eq!(
         cloned.alias_matches("finance team").unwrap()[0]["alias"],
         "finance team"
     );

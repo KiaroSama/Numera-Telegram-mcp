@@ -1,4 +1,21 @@
 use super::*;
+const ICON_CACHE_CAPACITY: usize = 4096;
+const ICON_RESOLVE_TIMEOUT_SECS: u64 = 8;
+type IconCacheKey = (Option<String>, String);
+type IconCacheEntry = (Option<Value>, Option<Value>);
+
+fn icon_cache() -> &'static Mutex<BTreeMap<IconCacheKey, IconCacheEntry>> {
+    static CACHE: OnceLock<Mutex<BTreeMap<IconCacheKey, IconCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn id_text(value: &Value) -> String {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
+}
+
 pub(super) fn visible(m: &Value) -> bool {
     m["out"] != true && (m["reply_markup"]["selective"] != true || m["mentioned"] == true)
 }
@@ -99,35 +116,73 @@ pub(super) async fn inspect(api: &dyn Telegram, name: &str, a: &Value) -> Result
             .iter()
             .chain(&secondary)
             .filter_map(|v| v.get("icon_custom_emoji_id"))
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| v.to_string())
-            })
+            .map(id_text)
             .collect::<std::collections::BTreeSet<_>>();
         if !ids.is_empty() {
-            let docs = api
-                .invoke(
-                    "messages.getCustomEmojiDocuments",
-                    json!({"document_id":ids}),
+            let scope = api.token_scope();
+            let mut resolved_icons = BTreeMap::new();
+            let mut missing = Vec::new();
+            if let Ok(cache) = icon_cache().lock() {
+                for icon_id in &ids {
+                    if let Some(entry) = cache.get(&(scope.clone(), icon_id.clone())) {
+                        resolved_icons.insert(icon_id.clone(), entry.clone());
+                    } else {
+                        missing.push(icon_id.clone());
+                    }
+                }
+            } else {
+                missing.extend(ids.iter().cloned());
+            }
+            if !missing.is_empty() {
+                let docs = tokio::time::timeout(
+                    std::time::Duration::from_secs(ICON_RESOLVE_TIMEOUT_SECS),
+                    api.invoke(
+                        "messages.getCustomEmojiDocuments",
+                        json!({"document_id": missing}),
+                    ),
                 )
                 .await
+                .ok()
+                .and_then(Result::ok)
                 .unwrap_or_default();
-            for item in primary.iter_mut().chain(&mut secondary) {
-                if let Some(id) = item.get("icon_custom_emoji_id") {
-                    let doc = docs
+                let mut freshly_resolved = Vec::new();
+                for doc in docs.as_array().into_iter().flatten() {
+                    if doc.get("id").is_none_or(Value::is_null) {
+                        continue;
+                    }
+                    let doc_id = id_text(&doc["id"]);
+                    let alt = doc["attributes"]
                         .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|d| d["id"] == *id);
-                    let alt = doc.and_then(|d| {
-                        d["attributes"]
-                            .as_array()?
-                            .iter()
-                            .find(|a| a["_"] == "documentAttributeCustomEmoji")?
-                            .get("alt")
+                        .and_then(|attrs| {
+                            attrs
+                                .iter()
+                                .find(|a| a["_"] == "documentAttributeCustomEmoji")?
+                                .get("alt")
+                        })
+                        .cloned();
+                    let mime_type = doc.get("mime_type").cloned();
+                    freshly_resolved.push((doc_id.clone(), (alt.clone(), mime_type.clone())));
+                    resolved_icons.insert(doc_id, (alt, mime_type));
+                }
+                if !freshly_resolved.is_empty()
+                    && let Ok(mut cache) = icon_cache().lock()
+                {
+                    if cache.len() >= ICON_CACHE_CAPACITY {
+                        cache.clear();
+                    }
+                    for (doc_id, entry) in freshly_resolved {
+                        cache.insert((scope.clone(), doc_id), entry);
+                    }
+                }
+            }
+            for item in primary.iter_mut().chain(&mut secondary) {
+                if let Some(icon_id) = item.get("icon_custom_emoji_id").map(id_text) {
+                    let entry = resolved_icons.get(&icon_id);
+                    item["icon"] = json!({
+                        "resolved": entry.is_some(),
+                        "alt": entry.and_then(|(alt, _)| alt.clone()),
+                        "mime_type": entry.and_then(|(_, mime)| mime.clone()),
                     });
-                    item["icon"] = json!({"resolved":doc.is_some(),"alt":alt,"mime_type":doc.map(|d|&d["mime_type"])});
                 }
             }
         }

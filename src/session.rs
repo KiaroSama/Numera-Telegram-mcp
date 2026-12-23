@@ -287,7 +287,17 @@ impl Session for PersistentSession {
         Ok(self.data()?.home_dc)
     }
     fn set_home_dc_id(&self, id: i32) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
-        Box::pin(async move { self.transaction(|d| d.home_dc = id) })
+        Box::pin(async move {
+            let mut current = self.data()?;
+            if current.home_dc == id {
+                return Ok(());
+            }
+            let mut candidate = Self::clone_data(&current);
+            candidate.home_dc = id;
+            self.persist(&candidate)?;
+            *current = candidate;
+            Ok(())
+        })
     }
     fn dc_option(&self, id: i32) -> std::result::Result<Option<DcOption>, SessionError> {
         Ok(self.data()?.dc_options.get(&id).cloned())
@@ -298,9 +308,20 @@ impl Session for PersistentSession {
     ) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         let option = option.clone();
         Box::pin(async move {
-            self.transaction(|d| {
-                d.dc_options.insert(option.id, option);
-            })
+            let mut current = self.data()?;
+            if current.dc_options.get(&option.id).is_some_and(|e| {
+                e.id == option.id
+                    && e.ipv4 == option.ipv4
+                    && e.ipv6 == option.ipv6
+                    && e.auth_key == option.auth_key
+            }) {
+                return Ok(());
+            }
+            let mut candidate = Self::clone_data(&current);
+            candidate.dc_options.insert(option.id, option);
+            self.persist(&candidate)?;
+            *current = candidate;
+            Ok(())
         })
     }
     fn peer(
@@ -329,12 +350,23 @@ impl Session for PersistentSession {
     }
     fn cache_peer(&self, peer: PeerInfo) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         Box::pin(async move {
-            self.transaction(|d| {
-                d.peer_infos
-                    .entry(peer.id())
-                    .or_insert_with(|| peer.clone())
-                    .extend_info(&peer);
-            })
+            let mut current = self.data()?;
+            if let Some(existing) = current.peer_infos.get(&peer.id()) {
+                let mut merged = existing.clone();
+                merged.extend_info(&peer);
+                if existing == &merged {
+                    return Ok(());
+                }
+            }
+            let mut candidate = Self::clone_data(&current);
+            candidate
+                .peer_infos
+                .entry(peer.id())
+                .or_insert_with(|| peer.clone())
+                .extend_info(&peer);
+            self.persist(&candidate)?;
+            *current = candidate;
+            Ok(())
         })
     }
     fn cache_peers(
@@ -345,14 +377,31 @@ impl Session for PersistentSession {
             if peers.is_empty() {
                 return self.check_health();
             }
-            self.transaction(|d| {
-                for peer in peers {
-                    d.peer_infos
-                        .entry(peer.id())
-                        .or_insert_with(|| peer.clone())
-                        .extend_info(&peer);
-                }
-            })
+            let mut current = self.data()?;
+            let changed = peers
+                .iter()
+                .any(|peer| match current.peer_infos.get(&peer.id()) {
+                    None => true,
+                    Some(existing) => {
+                        let mut merged = existing.clone();
+                        merged.extend_info(peer);
+                        existing != &merged
+                    }
+                });
+            if !changed {
+                return Ok(());
+            }
+            let mut candidate = Self::clone_data(&current);
+            for peer in peers {
+                candidate
+                    .peer_infos
+                    .entry(peer.id())
+                    .or_insert_with(|| peer.clone())
+                    .extend_info(&peer);
+            }
+            self.persist(&candidate)?;
+            *current = candidate;
+            Ok(())
         })
     }
     fn updates_state(&self) -> BoxFuture<'_, std::result::Result<UpdatesState, SessionError>> {

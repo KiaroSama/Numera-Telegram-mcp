@@ -36,6 +36,10 @@ fn kind(button: &Value) -> &str {
         .or_else(|| button["_"].as_str())
         .unwrap_or("")
 }
+const PRESS_TOKEN_TTL_SECONDS: i64 = 1800;
+const PRESS_TOKEN_EXPIRED_GRACE_SECONDS: i64 = 3600;
+const PRESS_TOKEN_CAPACITY: usize = 10000;
+
 fn snapshot(
     api: &dyn Telegram,
     a: &Value,
@@ -44,19 +48,23 @@ fn snapshot(
     index: usize,
     button: &Value,
 ) -> Value {
-    json!({"account":account(a),"session_key":api.cache_key(),"peer":p,"message_id":mid,"index":index,"button":button})
+    json!({"account":account(a),"session_key":api.token_scope(),"peer":p,"message_id":mid,"index":index,"button":button})
 }
 fn token(binding: Value) -> Result<String> {
     let mut cache = bindings()
         .lock()
         .map_err(|_| anyhow::anyhow!("Button binding store unavailable"))?;
-    cache.retain(|_, (expiry, _)| *expiry > unix_time());
+    let now = unix_time();
+    cache.retain(|_, (expiry, _)| *expiry > now - PRESS_TOKEN_EXPIRED_GRACE_SECONDS);
+    if cache.len() >= PRESS_TOKEN_CAPACITY {
+        cache.retain(|_, (expiry, _)| *expiry > now);
+    }
     ensure!(
-        cache.len() < 10000,
+        cache.len() < PRESS_TOKEN_CAPACITY,
         "Button binding capacity reached; wait for old bindings to expire"
     );
     let key = format!("{}:{}", args::random_id(), args::random_id()).replace('"', "");
-    cache.insert(key.clone(), (unix_time() + 300, binding));
+    cache.insert(key.clone(), (now + PRESS_TOKEN_TTL_SECONDS, binding));
     Ok(key)
 }
 async fn keyboard_message(api: &dyn Telegram, p: &Value, a: &Value) -> Result<(Value, Vec<Value>)> {
@@ -126,7 +134,7 @@ async fn click(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         ensure!(
             b["account"] == account(a)
                 && b["message_id"] == mid
-                && b["session_key"] == json!(api.cache_key())
+                && b["session_key"] == json!(api.token_scope())
                 && index.is_none_or(|i| b["index"] == i),
             "press_token belongs to a different account, message or index"
         );

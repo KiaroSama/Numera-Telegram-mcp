@@ -58,6 +58,129 @@ async fn callback_token_cannot_cross_account() {
     .unwrap();
     assert!(run(&w,"click_button",json!({"chat_id":7,"message_id":10,"button_index":0,"expect_text":"go","press_token":listed["buttons"][0]["press_token"],"account":"bob"})).await.is_err());
     assert_eq!(w.calls().len(), 1);
+
+    // Reconnect-stable token_scope survives ephemeral cache_key rotation,
+    // rejects scope changes, and caches/tolerates custom emoji icon lookups.
+    struct ScopedWire {
+        inner: Wire,
+        cache_key: std::sync::Mutex<String>,
+        scope: std::sync::Mutex<String>,
+    }
+    #[async_trait::async_trait]
+    impl numera_telegram_mcp::backend::Telegram for ScopedWire {
+        async fn invoke(&self, name: &str, args: Value) -> anyhow::Result<Value> {
+            self.inner.invoke(name, args).await
+        }
+        async fn resolve_peer(&self, input: &Value) -> anyhow::Result<Value> {
+            self.inner.resolve_peer(input).await
+        }
+        fn cache_key(&self) -> Option<String> {
+            Some(self.cache_key.lock().unwrap().clone())
+        }
+        fn token_scope(&self) -> Option<String> {
+            Some(self.scope.lock().unwrap().clone())
+        }
+    }
+    let mut icon_msg = keyboard(7, "icon");
+    icon_msg["reply_markup"]["rows"][0]["buttons"][0]["style"] =
+        json!({"_":"keyboardButtonStyle","icon":"555001"});
+    let sw = ScopedWire {
+        inner: Wire::new(vec![
+            messages(vec![icon_msg.clone()]),
+            json!([{"_":"document","id":"555001","mime_type":"image/webp","attributes":[{"_":"documentAttributeCustomEmoji","alt":"⭐"}]}]),
+            messages(vec![icon_msg.clone()]),
+            messages(vec![icon_msg]),
+            json!({"message":"ok"}),
+        ]),
+        cache_key: std::sync::Mutex::new("alice:nonce-1".into()),
+        scope: std::sync::Mutex::new("alice:rev-1".into()),
+    };
+    let first = numera_telegram_mcp::tools::messaging::call(
+        &sw,
+        "list_inline_buttons",
+        &json!({"chat_id":7,"message_id":10,"account":"alice"}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(first["buttons"][0]["icon"]["resolved"], true);
+    assert_eq!(first["buttons"][0]["icon"]["alt"], "⭐");
+    assert_eq!(
+        sw.inner
+            .calls()
+            .iter()
+            .filter(|(m, _)| m == "messages.getCustomEmojiDocuments")
+            .count(),
+        1
+    );
+    // Second inspection reuses cached icon metadata with zero extra RPC.
+    *sw.cache_key.lock().unwrap() = "alice:nonce-2".into();
+    let second = numera_telegram_mcp::tools::messaging::call(
+        &sw,
+        "list_inline_buttons",
+        &json!({"chat_id":7,"message_id":10,"account":"alice"}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(second["buttons"][0]["icon"]["resolved"], true);
+    assert_eq!(
+        sw.inner
+            .calls()
+            .iter()
+            .filter(|(m, _)| m == "messages.getCustomEmojiDocuments")
+            .count(),
+        1
+    );
+    let token = second["buttons"][0]["press_token"].clone();
+    // Scope change rejects the token.
+    *sw.scope.lock().unwrap() = "alice:rev-2".into();
+    assert!(
+        numera_telegram_mcp::tools::messaging::call(
+            &sw,
+            "click_button",
+            &json!({"chat_id":7,"message_id":10,"button_index":0,"expect_text":"icon","press_token":token,"account":"alice"}),
+        )
+        .await
+        .unwrap()
+        .is_err()
+    );
+    // Restoring scope with rotated cache_key succeeds.
+    *sw.scope.lock().unwrap() = "alice:rev-1".into();
+    *sw.cache_key.lock().unwrap() = "alice:nonce-3".into();
+    let clicked = numera_telegram_mcp::tools::messaging::call(
+        &sw,
+        "click_button",
+        &json!({"chat_id":7,"message_id":10,"button_index":0,"expect_text":"icon","press_token":token,"account":"alice"}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(clicked["message"], "ok");
+    // Uncached icon failure gracefully reports resolved: false.
+    let mut missing_icon_msg = keyboard(8, "fallback");
+    missing_icon_msg["reply_markup"]["rows"][0]["buttons"][0]["style"] =
+        json!({"_":"keyboardButtonStyle","icon":"555002"});
+    let fw = ScopedWire {
+        inner: Wire::new(vec![messages(vec![missing_icon_msg])]),
+        cache_key: std::sync::Mutex::new("alice:nonce-4".into()),
+        scope: std::sync::Mutex::new("alice:rev-miss".into()),
+    };
+    fw.inner
+        .replies
+        .lock()
+        .unwrap()
+        .push_back(Err(anyhow::anyhow!("icon timeout")));
+    let fallback = numera_telegram_mcp::tools::messaging::call(
+        &fw,
+        "list_inline_buttons",
+        &json!({"chat_id":7,"message_id":10,"account":"alice"}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(fallback["buttons"][0]["icon"]["resolved"], false);
+    assert!(fallback["buttons"][0].get("press_token").is_some());
 }
 #[tokio::test]
 async fn callback_token_cannot_be_replayed_after_a_press() {

@@ -99,6 +99,7 @@ async fn min_cache_updates_preserve_existing_full_authority_in_durable_session()
         ))
         .await
         .unwrap();
+    let raw_path = state.root().join("cache.session.json");
     drop(session);
     let session = PersistentSession::open(state, "cache").unwrap();
     let user = session
@@ -124,6 +125,51 @@ async fn min_cache_updates_preserve_existing_full_authority_in_durable_session()
         channel,
         PeerInfo::Channel {
             kind: Some(ChannelKind::Megagroup),
+            ..
+        }
+    ));
+    // Verify no-op cache/DC updates skip rewriting the session snapshot.
+    let mut probe: Value = serde_json::from_slice(&std::fs::read(&raw_path).unwrap()).unwrap();
+    probe["noop_probe"] = json!(true);
+    std::fs::write(&raw_path, serde_json::to_vec(&probe).unwrap()).unwrap();
+    session
+        .cache_peers(peer_infos(&json!([
+            {"_":"user","id":42,"access_hash":"77","self":true},
+            {"_":"channel","id":9,"access_hash":"88","megagroup":true},
+            {"_":"user","id":42,"access_hash":"999","min":true}
+        ])))
+        .await
+        .unwrap();
+    session.cache_peer(user.clone()).await.unwrap();
+    let home = session.home_dc_id().unwrap();
+    session.set_home_dc_id(home).await.unwrap();
+    if let Some(dc) = session.dc_option(home).unwrap() {
+        session.set_dc_option(&dc).await.unwrap();
+    }
+    let after_noop: Value = serde_json::from_slice(&std::fs::read(&raw_path).unwrap()).unwrap();
+    assert_eq!(after_noop["noop_probe"], json!(true));
+    // Enriched peer data must still persist to disk.
+    session
+        .cache_peer(PeerInfo::User {
+            id: 42,
+            auth: None,
+            bot: Some(false),
+            is_self: None,
+        })
+        .await
+        .unwrap();
+    let after_change: Value = serde_json::from_slice(&std::fs::read(&raw_path).unwrap()).unwrap();
+    assert!(after_change.get("noop_probe").is_none());
+    let reloaded = session
+        .peer(PeerId::user(42).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        reloaded,
+        PeerInfo::User {
+            bot: Some(false),
+            is_self: Some(true),
             ..
         }
     ));

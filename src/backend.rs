@@ -89,6 +89,12 @@ pub trait Telegram: Send + Sync {
     fn cache_key(&self) -> Option<String> {
         None
     }
+    /// Account+authorization scope that stays stable across transient
+    /// transport reconnects while still changing across accounts or
+    /// authorization revisions.
+    fn token_scope(&self) -> Option<String> {
+        self.cache_key()
+    }
     fn alias_matches(&self, _query: &str) -> Result<Value> {
         Ok(json!([]))
     }
@@ -348,7 +354,7 @@ impl Native {
         }
         if self.0.state.ghost_mode(Some(&self.0.label), None)["effective"].as_bool() == Some(true) {
             let outcome = tokio::time::timeout(
-                Duration::from_secs(5),
+                Duration::from_secs(3),
                 self.0
                     .client
                     .invoke(&tl::functions::account::UpdateStatus { offline: true }),
@@ -427,6 +433,7 @@ impl Telegram for Native {
         )
     }
     async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
+        let mut touched_network = false;
         let result = match method {
             "local.accounts" => accounts_snapshot(),
             "local.session_health" => {
@@ -457,12 +464,16 @@ impl Telegram for Native {
                 if let Some(status) = self.0.secret.status_response(&self.0.label, secret) {
                     Ok(status)
                 } else {
+                    touched_network = true;
                     self.secret_runtime()?.call(self, secret, params).await
                 }
             }
-            _ => self.invoke_raw(method, params).await,
+            _ => {
+                touched_network = true;
+                self.invoke_raw(method, params).await
+            }
         };
-        if !matches!(method, "account.updateStatus" | "local.session_health") {
+        if touched_network && result.is_ok() && method != "account.updateStatus" {
             self.restore_ghost().await;
         }
         result
@@ -470,8 +481,10 @@ impl Telegram for Native {
     async fn resolve_peer(&self, input: &Value) -> Result<Value> {
         self.0.session.check_health()?;
         let result = self.resolve(input).await;
-        self.restore_ghost().await;
-        result
+        if matches!(result, Ok((_, true))) {
+            self.restore_ghost().await;
+        }
+        result.map(|(peer, _)| peer)
     }
     async fn upload(&self, path: &Path) -> Result<Value> {
         self.0.session.check_health()?;
@@ -496,6 +509,15 @@ impl Telegram for Native {
     }
     fn cache_key(&self) -> Option<String> {
         Some(format!("{}:{:032x}", self.0.label, self.0.nonce))
+    }
+    fn token_scope(&self) -> Option<String> {
+        let source = self
+            .0
+            .source
+            .as_ref()
+            .map(|(key, digest)| format!("{key}:{digest}"))
+            .unwrap_or_default();
+        Some(format!("{}:{source}", self.0.label))
     }
     fn alias_matches(&self, query: &str) -> Result<Value> {
         self.0.state.alias_matches(&self.0.label, query)

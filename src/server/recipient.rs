@@ -330,6 +330,9 @@ impl Telegram for BoundApi {
     fn cache_key(&self) -> Option<String> {
         self.inner.cache_key()
     }
+    fn token_scope(&self) -> Option<String> {
+        self.inner.token_scope()
+    }
     fn alias_matches(&self, query: &str) -> Result<Value> {
         self.inner.alias_matches(query)
     }

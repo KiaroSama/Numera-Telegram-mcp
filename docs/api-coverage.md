@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.4) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.5) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,14 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-23, v3.10.10)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.5`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.5) (`220cdc61cb3e976b88d69c29e44dfdc975b0ffa4`), eliminating durable ingress bloat, idle commits, and clock-skew faults.
+- Skip no-op `PersistentSession` disk rewrites in `cache_peer`, `cache_peers`, `set_home_dc_id`, and `set_dc_option`, avoiding multi-megabyte session re-serialization on unchanged reads.
+- Restore offline ghost presence only after successful network operations (3s timeout) and persist matched peers in the numeric `iter_dialogs()` fallback.
+- Bound `messages.getCustomEmojiDocuments` to 8s and cache resolved button icon metadata per `token_scope`, falling back to `resolved: false` on error/timeout.
+- Bind `press_token` to reconnect-stable `token_scope` (label + authorization revision), extend TTL to 1800s with a 3600s expired grace window, and keep live payload and single-use replay checks intact.
 
 ### Release notes (2026-12-22, v3.10.9)
 
