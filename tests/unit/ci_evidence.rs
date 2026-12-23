@@ -142,7 +142,7 @@ fn release_package_contains_one_native_executable_and_its_actual_hash() {
             package_image_for_target("Numera-Telegram-mcp", target),
         )
         .unwrap();
-        for name in ["LICENSE", "NOTICE", "README.md"] {
+        for name in ["LICENSE", "README.md"] {
             fs::write(root.path().join(name), name).unwrap();
         }
         let output = root.path().join("package");
@@ -196,7 +196,7 @@ fn release_package_cannot_upload_stale_or_owner_files() {
         package_image("Numera-Telegram-mcp"),
     )
     .unwrap();
-    for name in ["LICENSE", "NOTICE", "README.md"] {
+    for name in ["LICENSE", "README.md"] {
         fs::write(root.path().join(name), name).unwrap();
     }
     package_files(
@@ -237,7 +237,7 @@ fn release_package_refuses_stale_helper_and_dev_executables() {
         package_image("Numera-Telegram-mcp"),
     )
     .unwrap();
-    for name in ["LICENSE", "NOTICE", "README.md"] {
+    for name in ["LICENSE", "README.md"] {
         fs::write(root.path().join(name), name).unwrap();
     }
     let output = root.path().join("package");
@@ -268,7 +268,7 @@ fn release_package_refuses_an_image_with_another_native_architecture() {
         package_image("Numera-Telegram-mcp"),
     )
     .unwrap();
-    for name in ["LICENSE", "NOTICE", "README.md"] {
+    for name in ["LICENSE", "README.md"] {
         fs::write(root.path().join(name), name).unwrap();
     }
     let output = root.path().join("refused");

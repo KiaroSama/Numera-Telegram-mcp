@@ -462,7 +462,7 @@ fn package_files(
         process::digest(&installed)? == sha256,
         "Copied native executable digest mismatch"
     );
-    for file in ["LICENSE", "NOTICE", "README.md"] {
+    for file in ["LICENSE", "README.md"] {
         fs::copy(repository.join(file), destination.join(file))?;
     }
     metadata["binaries"] = serde_json::json!({

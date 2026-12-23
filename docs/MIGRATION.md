@@ -56,7 +56,7 @@ Version 3.2.0 implements General topic reads and video review as native tools. T
 
 Upstream changes are adapted to this fork's validation, account isolation, approvals,
 filesystem and exact-text contracts. A blind merge of upstream Python code would not
-satisfy those contracts or the Rust requirement. Attribution remains in `NOTICE`.
+satisfy those contracts or the Rust requirement.
 
 For #409, grammers already signals a home-DC disconnect and requests a difference
 from the existing update cursor. The Rust service keeps its single authenticated
@@ -353,7 +353,7 @@ or a SQLite session with schema 7 or 8 into native grammers state. For SQLite, i
 reads a read-only snapshot and leaves the original bytes and secret-chat sidecars
 unchanged. It refuses the import if the source is active, has pending WAL data,
 uses an unsupported format, changes during import or conflicts with an existing
-authorization. Staged login/repair additionally binds the actual configuration key/digest and
+authorization. Staged login/repair also binds the actual configuration key/digest and
 expected Telegram identity before committing a replacement.
 
 **Windows persistence:** directory barriers open a writable directory handle, verify

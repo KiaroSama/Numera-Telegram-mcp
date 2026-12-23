@@ -110,7 +110,26 @@ impl ProjectionOptions {
 #[derive(Clone, Copy)]
 struct Tracked(char, usize, usize, bool);
 
+#[inline]
 fn re_hit(idx: usize, ch: char) -> bool {
+    let cp = ch as u32;
+    // Fast-reject verified pure letter/digit blocks before calling Regex::is_match.
+    let is_common_letter_or_digit = matches!(
+        cp,
+        0x00C0..=0x02FF
+            | 0x0400..=0x0482
+            | 0x0620..=0x064A
+            | 0x0660..=0x0669
+            | 0x0671..=0x06D3
+            | 0x06F0..=0x06F9
+            | 0x4E00..=0x9FFF
+    );
+    if is_common_letter_or_digit {
+        return false;
+    }
+    if idx == 0 && matches!(cp, 0x064B..=0x065F | 0x06EE..=0x06FF) {
+        return false;
+    }
     static RE: OnceLock<[Option<Regex>; 5]> = OnceLock::new();
     let set = RE.get_or_init(|| {
         [

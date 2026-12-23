@@ -21,6 +21,46 @@ use std::{
 };
 pub(crate) use transaction::acquire_auth_leases;
 
+struct DcOptionsIter<'a>(&'a std::collections::HashMap<i32, DcOption>);
+impl serde::Serialize for DcOptionsIter<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        wire::dc_options::serialize_iter(self.0.values(), serializer)
+    }
+}
+struct PeerInfosIter<'a>(&'a std::collections::HashMap<PeerId, PeerInfo>);
+impl serde::Serialize for PeerInfosIter<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        wire::peer_infos::serialize_iter(self.0.values(), serializer)
+    }
+}
+#[derive(Serialize)]
+struct SnapshotRef<'a> {
+    home_dc: i32,
+    dc_options: DcOptionsIter<'a>,
+    peer_infos: PeerInfosIter<'a>,
+    #[serde(with = "wire::updates_state")]
+    updates_state: &'a UpdatesState,
+    authorization_source: &'a Option<String>,
+    authorization_origin: &'a str,
+}
+fn find_self_peer_id(peers: &std::collections::HashMap<PeerId, PeerInfo>) -> Option<PeerId> {
+    peers.values().find_map(|peer| {
+        matches!(
+            peer,
+            PeerInfo::User {
+                is_self: Some(true),
+                ..
+            }
+        )
+        .then(|| peer.id())
+    })
+}
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
     home_dc: i32,
@@ -51,6 +91,7 @@ impl std::fmt::Display for SessionError {
 impl std::error::Error for SessionError {}
 pub struct PersistentSession {
     data: Mutex<SessionData>,
+    self_peer_id: Mutex<Option<PeerId>>,
     state: Arc<State>,
     name: String,
     _lease: File,
@@ -133,8 +174,12 @@ pub(crate) fn load_readonly_snapshot(
         Err(error) => return Err(error.into()),
         Ok(meta) => ensure!(meta.is_file(), "Session state must be a regular file"),
     }
-    let value = state.read_json_path_unlocked(&file, serde_json::Value::Null)?;
-    let snapshot: Snapshot = serde_json::from_value(value)?;
+    let Some(bytes) = state.read_json_bytes_path_unlocked(&file)? else {
+        return Ok(None);
+    };
+    let text = std::str::from_utf8(&bytes)
+        .context("Private state record must be UTF-8; existing bytes were preserved")?;
+    let snapshot: Snapshot = serde_json::from_str(text)?;
     ensure!(
         snapshot
             .authorization_source
@@ -152,19 +197,22 @@ impl PersistentSession {
 
     pub fn open(state: Arc<State>, name: &str) -> Result<Self> {
         let lease = lock_session(&state, name, true)?;
-        let value = state.read_json(&format!("{name}.session.json"), serde_json::Value::Null)?;
-        let has_snapshot = !value.is_null();
-        let (data, binding, origin) = if value.is_null() {
-            (SessionData::default(), None, "native".into())
-        } else {
-            let mut snapshot: Snapshot = serde_json::from_value(value)
-                .context("Invalid session; preserved without resetting authorization")?;
-            let binding = snapshot.authorization_source.take();
-            let origin = std::mem::take(&mut snapshot.authorization_origin);
-            (snapshot.into_data(), binding, origin)
+        let saved: Option<Snapshot> = state
+            .read_json_as(&format!("{name}.session.json"))
+            .context("Invalid session; preserved without resetting authorization")?;
+        let has_snapshot = saved.is_some();
+        let (data, binding, origin) = match saved {
+            None => (SessionData::default(), None, "native".into()),
+            Some(mut snapshot) => {
+                let binding = snapshot.authorization_source.take();
+                let origin = std::mem::take(&mut snapshot.authorization_origin);
+                (snapshot.into_data(), binding, origin)
+            }
         };
+        let self_peer_id = find_self_peer_id(&data.peer_infos);
         let session = Self {
             data: Mutex::new(data),
+            self_peer_id: Mutex::new(self_peer_id),
             state,
             name: name.to_owned(),
             _lease: lease,
@@ -207,17 +255,18 @@ impl PersistentSession {
     fn persist(&self, data: &SessionData) -> std::result::Result<(), SessionError> {
         self.check_health()?;
         self.acquire_auth_leases(data).map_err(|_| SessionError)?;
-        let snapshot = Snapshot {
+        let binding = self.binding.lock().map_err(|_| SessionError)?.clone();
+        let origin = self.origin.lock().map_err(|_| SessionError)?.clone();
+        let snapshot = SnapshotRef {
             home_dc: data.home_dc,
-            dc_options: data.dc_options.values().cloned().collect(),
-            peer_infos: data.peer_infos.values().cloned().collect(),
-            updates_state: data.updates_state.clone(),
-            authorization_source: self.binding.lock().map_err(|_| SessionError)?.clone(),
-            authorization_origin: self.origin.lock().map_err(|_| SessionError)?.clone(),
+            dc_options: DcOptionsIter(&data.dc_options),
+            peer_infos: PeerInfosIter(&data.peer_infos),
+            updates_state: &data.updates_state,
+            authorization_source: &binding,
+            authorization_origin: &origin,
         };
-        let value = serde_json::to_value(snapshot).map_err(|_| SessionError)?;
         self.state
-            .write_json(&format!("{}.session.json", self.name), &value)
+            .write_json_as(&format!("{}.session.json", self.name), &snapshot)
             .map_err(|error| {
                 if error
                     .downcast_ref::<crate::state::storage::DurabilityUncertain>()
@@ -338,7 +387,14 @@ impl Session for PersistentSession {
         Box::pin(async move {
             let data = self.data()?;
             Ok(if id == PeerId::self_user() {
-                data.peer_infos
+                let cached = *self.self_peer_id.lock().map_err(|_| SessionError)?;
+                if let Some(self_id) = cached
+                    && let Some(peer) = data.peer_infos.get(&self_id)
+                {
+                    return Ok(Some(peer.clone()));
+                }
+                let found = data
+                    .peer_infos
                     .values()
                     .find(|peer| {
                         matches!(
@@ -349,7 +405,13 @@ impl Session for PersistentSession {
                             }
                         )
                     })
-                    .cloned()
+                    .cloned();
+                if let Some(ref peer) = found
+                    && let Ok(mut slot) = self.self_peer_id.lock()
+                {
+                    *slot = Some(peer.id());
+                }
+                found
             } else {
                 data.peer_infos.get(&id).cloned()
             })
@@ -358,23 +420,39 @@ impl Session for PersistentSession {
     fn cache_peer(&self, peer: PeerInfo) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         Box::pin(async move {
             let mut current = self.data()?;
-            if self.persisted.load(Ordering::Acquire)
-                && let Some(existing) = current.peer_infos.get(&peer.id())
-            {
+            let key = peer.id();
+            let previous = current.peer_infos.get(&key).cloned();
+            if let Some(existing) = &previous {
                 let mut merged = existing.clone();
                 merged.extend_info(&peer);
-                if existing == &merged {
+                if self.persisted.load(Ordering::Acquire) && existing == &merged {
                     return Ok(());
                 }
+                current.peer_infos.insert(key, merged);
+            } else {
+                current.peer_infos.insert(key, peer.clone());
             }
-            let mut candidate = Self::clone_data(&current);
-            candidate
-                .peer_infos
-                .entry(peer.id())
-                .or_insert_with(|| peer.clone())
-                .extend_info(&peer);
-            self.persist(&candidate)?;
-            *current = candidate;
+            if let Err(error) = self.persist(&current) {
+                match previous {
+                    Some(old) => {
+                        current.peer_infos.insert(key, old);
+                    }
+                    None => {
+                        current.peer_infos.remove(&key);
+                    }
+                }
+                return Err(error);
+            }
+            if matches!(
+                peer,
+                PeerInfo::User {
+                    is_self: Some(true),
+                    ..
+                }
+            ) && let Ok(mut slot) = self.self_peer_id.lock()
+            {
+                *slot = Some(key);
+            }
             Ok(())
         })
     }
@@ -387,31 +465,62 @@ impl Session for PersistentSession {
                 return self.check_health();
             }
             let mut current = self.data()?;
-            if self.persisted.load(Ordering::Acquire) {
-                let changed = peers
-                    .iter()
-                    .any(|peer| match current.peer_infos.get(&peer.id()) {
-                        None => true,
-                        Some(existing) => {
-                            let mut merged = existing.clone();
-                            merged.extend_info(peer);
-                            existing != &merged
+            let mut backups: Vec<(PeerId, Option<PeerInfo>)> = Vec::new();
+            let mut new_self = None;
+            let mut changed = false;
+            for peer in peers {
+                let key = peer.id();
+                let is_self = matches!(
+                    peer,
+                    PeerInfo::User {
+                        is_self: Some(true),
+                        ..
+                    }
+                );
+                match current.peer_infos.get(&key) {
+                    None => {
+                        backups.push((key, None));
+                        current.peer_infos.insert(key, peer);
+                        changed = true;
+                        if is_self {
+                            new_self = Some(key);
                         }
-                    });
-                if !changed {
-                    return Ok(());
+                    }
+                    Some(existing) => {
+                        let mut merged = existing.clone();
+                        merged.extend_info(&peer);
+                        if existing != &merged {
+                            backups.push((key, Some(existing.clone())));
+                            current.peer_infos.insert(key, merged);
+                            changed = true;
+                            if is_self {
+                                new_self = Some(key);
+                            }
+                        }
+                    }
                 }
             }
-            let mut candidate = Self::clone_data(&current);
-            for peer in peers {
-                candidate
-                    .peer_infos
-                    .entry(peer.id())
-                    .or_insert_with(|| peer.clone())
-                    .extend_info(&peer);
+            if !changed && self.persisted.load(Ordering::Acquire) {
+                return Ok(());
             }
-            self.persist(&candidate)?;
-            *current = candidate;
+            if let Err(error) = self.persist(&current) {
+                for (key, previous) in backups.into_iter().rev() {
+                    match previous {
+                        Some(old) => {
+                            current.peer_infos.insert(key, old);
+                        }
+                        None => {
+                            current.peer_infos.remove(&key);
+                        }
+                    }
+                }
+                return Err(error);
+            }
+            if let Some(id) = new_self
+                && let Ok(mut slot) = self.self_peer_id.lock()
+            {
+                *slot = Some(id);
+            }
             Ok(())
         })
     }
@@ -423,19 +532,29 @@ impl Session for PersistentSession {
         update: UpdateState,
     ) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         Box::pin(async move {
-            self.transaction(|d| match update {
-                UpdateState::All(state) => d.updates_state = state,
+            let mut current = self.data()?;
+            let previous = current.updates_state.clone();
+            match update {
+                UpdateState::All(state) => current.updates_state = state,
                 UpdateState::Primary { pts, date, seq } => {
-                    d.updates_state.pts = pts;
-                    d.updates_state.date = date;
-                    d.updates_state.seq = seq;
+                    current.updates_state.pts = pts;
+                    current.updates_state.date = date;
+                    current.updates_state.seq = seq;
                 }
-                UpdateState::Secondary { qts } => d.updates_state.qts = qts,
+                UpdateState::Secondary { qts } => current.updates_state.qts = qts,
                 UpdateState::Channel { id, pts } => {
-                    d.updates_state.channels.retain(|c| c.id != id);
-                    d.updates_state.channels.push(ChannelState { id, pts });
+                    current.updates_state.channels.retain(|c| c.id != id);
+                    current
+                        .updates_state
+                        .channels
+                        .push(ChannelState { id, pts });
                 }
-            })
+            }
+            if let Err(error) = self.persist(&current) {
+                current.updates_state = previous;
+                return Err(error);
+            }
+            Ok(())
         })
     }
 }

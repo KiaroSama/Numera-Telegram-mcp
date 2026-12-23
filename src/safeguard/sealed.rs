@@ -134,10 +134,7 @@ impl SealedStore {
         let _lock = self.state.state_lock()?;
         let mut seals = self.load_unlocked()?;
         let result = change(&mut seals, &mut live)?;
-        if let Err(error) = self
-            .state
-            .write_json_unlocked(FILE, &serde_json::to_value(seals)?)
-        {
+        if let Err(error) = self.state.write_json_unlocked(FILE, &seals) {
             live.uncertain = true;
             live.ids.clear();
             return Err(error);

@@ -186,21 +186,28 @@ impl State {
         Ok(path)
     }
 
-    pub(crate) fn read_json_path_unlocked(&self, path: &Path, default: Value) -> Result<Value> {
+    pub(crate) fn read_json_bytes_path_unlocked(&self, path: &Path) -> Result<Option<Vec<u8>>> {
         let mut file = match options(true, false).open(path) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(default),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => bail!("Cannot read private state record; existing data was preserved"),
         };
         let metadata = file.metadata()?;
         if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
             bail!("Private state record is invalid or exceeds its byte budget");
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
         std::io::Read::take(&mut file, MAX_STATE_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_STATE_BYTES {
             bail!("Private state record exceeds its byte budget");
         }
+        Ok(Some(bytes))
+    }
+
+    pub(crate) fn read_json_path_unlocked(&self, path: &Path, default: Value) -> Result<Value> {
+        let Some(bytes) = self.read_json_bytes_path_unlocked(path)? else {
+            return Ok(default);
+        };
         let text = std::str::from_utf8(&bytes)
             .context("Private state record must be UTF-8; existing bytes were preserved")?;
         serde_json::from_str(text)
@@ -330,11 +337,11 @@ impl State {
         Ok(self.root.join(path))
     }
 
-    pub(crate) fn read_json_unlocked(&self, name: &str, default: Value) -> Result<Value> {
+    pub(crate) fn read_json_bytes_unlocked(&self, name: &str) -> Result<Option<Vec<u8>>> {
         let path = self.local_path(name)?;
         let mut file = match options(true, false).open(&path) {
             Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(default),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => bail!("Cannot read private state record; existing data was preserved"),
         };
         let meta = file.metadata()?;
@@ -342,15 +349,36 @@ impl State {
             bail!("Invalid or oversized private state record");
         }
         restrict(&path, false)?;
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
         Read::by_ref(&mut file)
             .take(MAX_STATE_BYTES + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_STATE_BYTES {
             bail!("Private state record exceeded its byte limit");
         }
+        Ok(Some(bytes))
+    }
+
+    pub(crate) fn read_json_unlocked(&self, name: &str, default: Value) -> Result<Value> {
+        let Some(bytes) = self.read_json_bytes_unlocked(name)? else {
+            return Ok(default);
+        };
         let text = std::str::from_utf8(&bytes).context("Private state record is not UTF-8")?;
         serde_json::from_str(text)
+            .context("Private state record is invalid JSON; existing data was preserved")
+    }
+
+    pub(crate) fn read_json_as<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Result<Option<T>> {
+        let _lock = self.state_lock()?;
+        let Some(bytes) = self.read_json_bytes_unlocked(name)? else {
+            return Ok(None);
+        };
+        let text = std::str::from_utf8(&bytes).context("Private state record is not UTF-8")?;
+        serde_json::from_str(text)
+            .map(Some)
             .context("Private state record is invalid JSON; existing data was preserved")
     }
 
@@ -391,6 +419,14 @@ impl State {
     }
 
     pub fn write_json(&self, name: &str, value: &Value) -> Result<()> {
+        self.write_json_as(name, value)
+    }
+
+    pub(crate) fn write_json_as<T: serde::Serialize + ?Sized>(
+        &self,
+        name: &str,
+        value: &T,
+    ) -> Result<()> {
         let _lock = self.state_lock()?;
         self.write_json_unlocked(name, value)
     }
@@ -408,7 +444,11 @@ impl State {
         Ok(result)
     }
 
-    pub(crate) fn write_json_unlocked(&self, name: &str, value: &Value) -> Result<()> {
+    pub(crate) fn write_json_unlocked<T: serde::Serialize + ?Sized>(
+        &self,
+        name: &str,
+        value: &T,
+    ) -> Result<()> {
         match self
             .root
             .join("account-rename-transaction.json")
@@ -429,7 +469,11 @@ impl State {
 
     /// Trusted transaction apply/recovery only, while the caller holds state_lock.
     /// Ordinary mutation paths must use the fenced writer above.
-    pub(crate) fn write_json_transaction_unlocked(&self, name: &str, value: &Value) -> Result<()> {
+    pub(crate) fn write_json_transaction_unlocked<T: serde::Serialize + ?Sized>(
+        &self,
+        name: &str,
+        value: &T,
+    ) -> Result<()> {
         let destination = self.local_path(name)?;
         if destination
             .symlink_metadata()

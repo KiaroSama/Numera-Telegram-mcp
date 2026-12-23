@@ -117,10 +117,7 @@ impl FolderGrants<'_> {
 
     fn save_unlocked(&self, grants: &GrantFile) -> Result<()> {
         let previous = self.state.read_json_unlocked(FILE, json!({"folders":[]}))?;
-        if let Err(error) = self
-            .state
-            .write_json_unlocked(FILE, &serde_json::to_value(grants)?)
-        {
+        if let Err(error) = self.state.write_json_unlocked(FILE, grants) {
             if error
                 .downcast_ref::<storage::DurabilityUncertain>()
                 .is_some()

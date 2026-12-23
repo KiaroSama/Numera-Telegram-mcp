@@ -166,6 +166,18 @@ macro_rules! wire_list {
                 serializer.collect_seq(values.iter().map(WireRef))
             }
 
+            #[allow(dead_code)]
+            pub(in crate::session) fn serialize_iter<'a, I, S>(
+                values: I,
+                serializer: S,
+            ) -> Result<S::Ok, S::Error>
+            where
+                I: IntoIterator<Item = &'a $native>,
+                S: Serializer,
+            {
+                serializer.collect_seq(values.into_iter().map(WireRef))
+            }
+
             pub(in crate::session) fn deserialize<'de, D: Deserializer<'de>>(
                 deserializer: D,
             ) -> Result<Vec<$native>, D::Error> {

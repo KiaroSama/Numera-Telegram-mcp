@@ -40,16 +40,14 @@ pub fn package(source: &Path, output: &Path, client: &str) -> Result<()> {
         payload.retain(|name, _| name == "README.md" || name.starts_with("skills/"));
         payload.insert("plugin.json".into(), text);
     }
-    for name in ["LICENSE", "NOTICE"] {
-        let path = source.join(name);
-        ensure!(
-            payload::plain(&path)?.is_file() && fs::metadata(&path)?.len() <= 1_000_000,
-            "License file is invalid or exceeds byte limit"
-        );
-        let bytes = fs::read(path)?;
-        std::str::from_utf8(&bytes).context("License file is not UTF-8")?;
-        payload.insert(name.to_owned(), bytes);
-    }
+    let license_path = source.join("LICENSE");
+    ensure!(
+        payload::plain(&license_path)?.is_file() && fs::metadata(&license_path)?.len() <= 1_000_000,
+        "License file is invalid or exceeds byte limit"
+    );
+    let license_bytes = fs::read(license_path)?;
+    std::str::from_utf8(&license_bytes).context("License file is not UTF-8")?;
+    payload.insert("LICENSE".to_owned(), license_bytes);
     let output = payload::absolute(output)?;
     payload::outside_payload(&source, &output)?;
     ensure!(

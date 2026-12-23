@@ -27,24 +27,17 @@ impl PersistentSession {
             updates_state: data.updates_state.clone(),
         }
     }
-    pub(super) fn transaction(
-        &self,
-        change: impl FnOnce(&mut SessionData),
-    ) -> std::result::Result<(), SessionError> {
-        let mut current = self.data()?;
-        let mut candidate = Self::clone_data(&current);
-        change(&mut candidate);
-        self.persist(&candidate)?;
-        *current = candidate;
-        Ok(())
-    }
     pub(super) fn commit_import(&self, candidate: SessionData) -> Result<()> {
         let mut current = self.data()?;
         if current.dc_options.values().any(|dc| dc.auth_key.is_some()) {
             bail!("Refusing to overwrite an existing authorization");
         }
         self.persist_import(&candidate)?;
+        let self_id = find_self_peer_id(&candidate.peer_infos);
         *current = candidate;
+        if let Ok(mut slot) = self.self_peer_id.lock() {
+            *slot = self_id;
+        }
         Ok(())
     }
     pub(super) fn persist_import(&self, candidate: &SessionData) -> Result<()> {

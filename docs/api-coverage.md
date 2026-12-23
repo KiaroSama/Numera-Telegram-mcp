@@ -86,6 +86,13 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-24, v3.10.13)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.7`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.7) (`626fd452ed2a0ad55c9c683b3c13b0bb7edfe0ef`): fixes the `qts == 0` trap dropping incoming `UpdateNewEncryptedMessage` updates (including existing persisted zero-qts checkpoints), promotes expired common/secondary gaps during active channel diffs, preserves `Key::Secondary` across advancing `Difference::TooLong`, unwraps `UpdatesLike::Captured` in channel-only live bypass with FIFO single-item volatile draining and durable preemption, adds cold zero-secret `warn` diagnostics, and keeps Windows 1 MB release stacks safe.
+- Remove `NOTICE` from the repository, release archives, operator plugin packages, CI evidence checks, tests, and documentation (keeping `LICENSE`).
+- Speed up session persistence and startup (`src/session.rs`, `src/session/wire.rs`, `src/state/storage.rs`) by serializing borrowed `SnapshotRef` directly without cloning all cached peers or building intermediate `serde_json::Value` trees, updating `updates_state` and touched peers in place with rollback on error, and caching `self_peer_id` for `O(1)` lookup; avoid redundant `serde_json::to_value` in `src/safeguard/{folders,sealed}.rs`; and add pure Unicode block fast-paths in `src/text_fidelity.rs`.
+- Polish `CONTRIBUTING.md`, `docs/MIGRATION.md`, and release documentation wording with `humanizer`.
+
 ### Release notes (2026-12-23, v3.10.12)
 
 - Exclude the private `.state/secret-chats/key-pictures/` cache directory from deferred-custody owner enumeration in `src/session/custody.rs::check_custody_identity` so generating a key picture never blocks subsequent account connections.

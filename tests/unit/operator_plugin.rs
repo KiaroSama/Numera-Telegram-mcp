@@ -16,10 +16,7 @@ fn fixture() -> (TempDir, PathBuf) {
     let source = root.path().join("source with spaces");
     fs::create_dir_all(&source).unwrap();
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for name in payload::files()
-        .into_iter()
-        .chain(["LICENSE".into(), "NOTICE".into()])
-    {
+    for name in payload::files().into_iter().chain(["LICENSE".into()]) {
         let target = source.join(&name);
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::copy(repository.join(name), target).unwrap();
@@ -118,8 +115,8 @@ fn package_flavors_preserve_skills_and_omit_runtime_credentials() {
     let ag: serde_json::Value =
         serde_json::from_slice(&special["numera-telegram-operator/plugin.json"]).unwrap();
     assert_eq!(ag, expected);
-    assert_eq!(normal.len(), 36);
-    assert_eq!(special.len(), 16);
+    assert_eq!(normal.len(), 35);
+    assert_eq!(special.len(), 15);
     let hermes_yaml =
         String::from_utf8(normal["numera-telegram-operator/.hermes-plugin/plugin.yaml"].clone())
             .unwrap();

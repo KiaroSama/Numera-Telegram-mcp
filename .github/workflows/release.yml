@@ -291,7 +291,7 @@ jobs:
           $publisher = Get-Content -LiteralPath 'docs/signing/publisher.json' -Raw -Encoding utf8 | ConvertFrom-Json
           [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publisher-key.pem'), $publisher.public_key_pem)
           $null = New-Item -ItemType Directory 'dist'
-          Copy-Item -LiteralPath 'README.md', 'LICENSE', 'NOTICE' -Destination 'release-package'
+          Copy-Item -LiteralPath 'README.md', 'LICENSE' -Destination 'release-package'
           $null = New-Item -ItemType Directory -Force (Join-Path 'release-package' 'assets')
           Copy-Item -LiteralPath 'docs/assets/logo.png' -Destination (Join-Path 'release-package' 'assets/logo.png')
           $archive = "dist/Numera-Telegram-mcp-$env:RELEASE_TAG-$env:ARCHIVE_SUFFIX"
