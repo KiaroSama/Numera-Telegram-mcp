@@ -143,7 +143,7 @@ fn check_custody_identity(
         let Some(name) = name.to_str() else {
             bail!("Cannot identify deferred custody owner; no connection was opened");
         };
-        if name == "legacy-backups" {
+        if matches!(name, "legacy-backups" | "key-pictures") {
             continue;
         }
         let (owner, native_store) = match name.strip_suffix(".v1.enc") {

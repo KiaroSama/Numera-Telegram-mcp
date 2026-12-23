@@ -438,6 +438,32 @@ fn other_account_custody_does_not_block_an_unrelated_label() {
     let f = Fixture::new();
     std::fs::write(f.directory().join("other"), b"other-account-state").unwrap();
     check_deferred_custody(&f.state, "work").unwrap();
+
+    // Populated key-pictures cache dir must not be treated as a custody owner.
+    std::fs::remove_file(f.directory().join("other")).unwrap();
+    let pictures = f.directory().join("key-pictures");
+    std::fs::create_dir_all(&pictures).unwrap();
+    std::fs::write(
+        pictures.join("secret-other-1-key-deadbeef.png"),
+        b"\x89PNG\r\n\x1a\n",
+    )
+    .unwrap();
+    let mut session = SessionData::default();
+    session
+        .dc_options
+        .get_mut(&session.home_dc)
+        .unwrap()
+        .auth_key = Some([73; 256]);
+    let mut native = native_snapshot(&session);
+    native["authorization_origin"] = json!("legacy");
+    f.state.write_json("work.session.json", &native).unwrap();
+    let config = numera_telegram_mcp::account_manager::ConfigSnapshot {
+        values: Default::default(),
+        digest: String::new(),
+        process_keys: Default::default(),
+        path: f.state.root().join("test.env"),
+    };
+    check_deferred_custody_with_config(&f.state, "work", &config).unwrap();
 }
 
 #[test]

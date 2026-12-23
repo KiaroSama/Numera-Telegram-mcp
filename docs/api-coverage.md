@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-23, v3.10.12)
+
+- Exclude the private `.state/secret-chats/key-pictures/` cache directory from deferred-custody owner enumeration in `src/session/custody.rs::check_custody_identity` so generating a key picture never blocks subsequent account connections.
+
 ### Release notes (2026-12-23, v3.10.11)
 
 - Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.6`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.6) (`f67a1b317b14829624b9500510569efdc4ef8eb0`), preempting `getChannelDifference` for queued live updates, bypassing disk staging and `IngressBatch` retention for channel-only `Live` updates, retiring late rows for unresumable closed tombstones, and upgrading the `>= 1 MB` ledger-shape diagnostic log from `info` to `warn`.
