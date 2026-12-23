@@ -58,6 +58,7 @@ pub struct PersistentSession {
     binding: Mutex<Option<String>>,
     origin: Mutex<String>,
     write_uncertain: AtomicBool,
+    persisted: AtomicBool,
     health_changed: tokio::sync::Notify,
 }
 pub fn validate_label(name: &str) -> Result<()> {
@@ -152,6 +153,7 @@ impl PersistentSession {
     pub fn open(state: Arc<State>, name: &str) -> Result<Self> {
         let lease = lock_session(&state, name, true)?;
         let value = state.read_json(&format!("{name}.session.json"), serde_json::Value::Null)?;
+        let has_snapshot = !value.is_null();
         let (data, binding, origin) = if value.is_null() {
             (SessionData::default(), None, "native".into())
         } else {
@@ -170,6 +172,7 @@ impl PersistentSession {
             binding: Mutex::new(binding),
             origin: Mutex::new(origin),
             write_uncertain: AtomicBool::new(false),
+            persisted: AtomicBool::new(has_snapshot),
             health_changed: tokio::sync::Notify::new(),
         };
         session.acquire_auth_leases(&*session.data()?)?;
@@ -224,7 +227,9 @@ impl PersistentSession {
                     self.health_changed.notify_waiters();
                 }
                 SessionError
-            })
+            })?;
+        self.persisted.store(true, Ordering::Release);
+        Ok(())
     }
     /// Import authorization from a legacy v1 StringSession.
     pub fn import_string_session(&self, text: &str) -> Result<()> {
@@ -289,7 +294,7 @@ impl Session for PersistentSession {
     fn set_home_dc_id(&self, id: i32) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         Box::pin(async move {
             let mut current = self.data()?;
-            if current.home_dc == id {
+            if self.persisted.load(Ordering::Acquire) && current.home_dc == id {
                 return Ok(());
             }
             let mut candidate = Self::clone_data(&current);
@@ -309,12 +314,14 @@ impl Session for PersistentSession {
         let option = option.clone();
         Box::pin(async move {
             let mut current = self.data()?;
-            if current.dc_options.get(&option.id).is_some_and(|e| {
-                e.id == option.id
-                    && e.ipv4 == option.ipv4
-                    && e.ipv6 == option.ipv6
-                    && e.auth_key == option.auth_key
-            }) {
+            if self.persisted.load(Ordering::Acquire)
+                && current.dc_options.get(&option.id).is_some_and(|e| {
+                    e.id == option.id
+                        && e.ipv4 == option.ipv4
+                        && e.ipv6 == option.ipv6
+                        && e.auth_key == option.auth_key
+                })
+            {
                 return Ok(());
             }
             let mut candidate = Self::clone_data(&current);
@@ -351,7 +358,9 @@ impl Session for PersistentSession {
     fn cache_peer(&self, peer: PeerInfo) -> BoxFuture<'_, std::result::Result<(), SessionError>> {
         Box::pin(async move {
             let mut current = self.data()?;
-            if let Some(existing) = current.peer_infos.get(&peer.id()) {
+            if self.persisted.load(Ordering::Acquire)
+                && let Some(existing) = current.peer_infos.get(&peer.id())
+            {
                 let mut merged = existing.clone();
                 merged.extend_info(&peer);
                 if existing == &merged {
@@ -378,18 +387,20 @@ impl Session for PersistentSession {
                 return self.check_health();
             }
             let mut current = self.data()?;
-            let changed = peers
-                .iter()
-                .any(|peer| match current.peer_infos.get(&peer.id()) {
-                    None => true,
-                    Some(existing) => {
-                        let mut merged = existing.clone();
-                        merged.extend_info(peer);
-                        existing != &merged
-                    }
-                });
-            if !changed {
-                return Ok(());
+            if self.persisted.load(Ordering::Acquire) {
+                let changed = peers
+                    .iter()
+                    .any(|peer| match current.peer_infos.get(&peer.id()) {
+                        None => true,
+                        Some(existing) => {
+                            let mut merged = existing.clone();
+                            merged.extend_info(peer);
+                            existing != &merged
+                        }
+                    });
+                if !changed {
+                    return Ok(());
+                }
             }
             let mut candidate = Self::clone_data(&current);
             for peer in peers {
