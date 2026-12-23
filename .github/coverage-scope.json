@@ -94,6 +94,7 @@
     "src/secret/runtime/accept.rs": "Native Secret Chat runtime acceptance, history, receipt, and migration module; full file retained.",
     "src/secret/runtime/arguments.rs": "Native Secret Chat runtime acceptance, history, receipt, and migration module; full file retained.",
     "src/secret/runtime/checkpoint.rs": "Native Secret Chat startup repair for stale zero-pts and channel ingress checkpoints; full file retained.",
+    "src/secret/runtime/lifecycle.rs": "Native Secret Chat key-picture cleanup on rekey, close, delete, and forget; full file retained.",
     "src/server.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/server/access.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/server/access/filter.rs": "Response filtering for chat, topic and secret-chat access policies.",

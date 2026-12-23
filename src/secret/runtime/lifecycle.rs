@@ -7,8 +7,8 @@ use serde_json::json;
 impl SecretRuntime {
     pub(super) fn cleanup_key_pictures(&self, chat_id: i32) {
         let prefix = export::key_picture_prefix(&self.label, chat_id);
-        if let Err(error) = export::cleanup_key_pictures(&self.state, &prefix, None) {
-            tracing::warn!(chat_id, %error, "Could not remove cached secret-chat key picture");
+        if export::cleanup_key_pictures(&self.state, &prefix, None).is_err() {
+            tracing::warn!("Could not remove cached secret-chat key picture");
         }
     }
 
