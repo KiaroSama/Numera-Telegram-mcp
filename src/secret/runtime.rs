@@ -2,6 +2,7 @@ mod accept;
 mod arguments;
 mod calls;
 mod checkpoint;
+mod lifecycle;
 
 use super::{
     ExportFormat, MAX_BYTES, export,
@@ -230,7 +231,7 @@ impl SecretRuntime {
             .map(|hash| {
                 export::key_picture(
                     &self.state,
-                    &format!("secret-{}-{chat_id}-key", self.label),
+                    &export::key_picture_prefix(&self.label, chat_id),
                     hash,
                 )
             })

@@ -393,12 +393,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (state, files_dir) = test_state(&tmp);
 
-        let key_hash = [0x5Au8; 36];
-        let png1 = export::key_picture(&state, "secret-key", &key_hash).unwrap();
-        let png2 = export::key_picture(&state, "secret-key", &key_hash).unwrap();
-        assert_eq!(png1, png2);
-        let png_bytes = fs::read(&png1).unwrap();
-        assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+        export::assert_key_picture_state_dir_and_cleanup(&state);
 
         let rows = vec![
             json!({"message_id": 1, "is_outgoing": true, "date": "2026-01-10T01:00:00Z", "text": "a < b & c > d"}),

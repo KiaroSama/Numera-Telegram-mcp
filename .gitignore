@@ -112,3 +112,4 @@ Thumbs.db
 !/.env.template
 !/.env.dist
 /.signing/
+/.opencode/plugins/

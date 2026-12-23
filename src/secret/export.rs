@@ -132,11 +132,68 @@ pub(super) fn output(state: &State, requested: Option<&Path>, filename: &str) ->
     state.resolve_file(&path, FileAccess::Write)
 }
 
+pub(super) fn key_picture_prefix(label: &str, chat_id: i32) -> String {
+    format!("secret-{label}-{chat_id}-key")
+}
+
+fn key_picture_dir(state: &State) -> Result<PathBuf> {
+    let secret_dir = state.root().join("secret-chats");
+    super::private_directory(&secret_dir)?;
+    let dir = secret_dir.join("key-pictures");
+    super::private_directory(&dir)?;
+    Ok(dir)
+}
+
+pub(super) fn cleanup_key_pictures(
+    state: &State,
+    prefix: &str,
+    keep: Option<&Path>,
+) -> Result<usize> {
+    let dir = state.root().join("secret-chats").join("key-pictures");
+    let Some(meta) = super::metadata(&dir)? else {
+        return Ok(0);
+    };
+    anyhow::ensure!(
+        meta.is_dir(),
+        "Secret-chat key-pictures path is not a directory"
+    );
+    let needle = format!("{prefix}-");
+    let mut removed = 0usize;
+    for entry in
+        std::fs::read_dir(&dir).context("Cannot read secret-chat key-pictures directory")?
+    {
+        let entry = entry?;
+        let entry_path = entry.path();
+        if keep.is_some_and(|k| k == entry_path) {
+            continue;
+        }
+        let Some(name) = entry_path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with(&needle) || !name.ends_with(".png") {
+            continue;
+        }
+        if !super::plain_file(&entry_path)? {
+            continue;
+        }
+        match std::fs::remove_file(&entry_path) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error).context("Cannot remove stale secret-chat key picture"),
+        }
+    }
+    if removed > 0 {
+        let _ = crate::state::storage::sync_directory(&dir);
+    }
+    Ok(removed)
+}
+
 pub(super) fn key_picture(state: &State, name: &str, hash: &[u8]) -> Result<PathBuf> {
     let visualization = numera_grammers_secret_chat::visualization::key_visualization(hash)?;
     use sha2::{Digest, Sha256};
     let fingerprint = crate::lowercase_hex(&Sha256::digest(hash)[..12]);
-    let path = output(state, None, &format!("{name}-{fingerprint}.png"))?;
+    let dir = key_picture_dir(state)?;
+    let path = dir.join(format!("{name}-{fingerprint}.png"));
     let palette = [
         [255, 255, 255],
         [213, 230, 243],
@@ -152,9 +209,47 @@ pub(super) fn key_picture(state: &State, name: &str, hash: &[u8]) -> Result<Path
     let mut png = Vec::new();
     PngEncoder::new(&mut png).write_image(&pixels, 120, 120, ColorType::Rgb8.into())?;
     if super::read_private(&path, super::MAX_BYTES)?.as_deref() != Some(png.as_slice()) {
-        write_atomic(&path, &png, false)?;
+        write_atomic(&path, &png, true)?;
     }
+    cleanup_key_pictures(state, name, Some(&path))?;
     Ok(path)
+}
+
+#[cfg(test)]
+pub(super) fn assert_key_picture_state_dir_and_cleanup(state: &State) {
+    let prefix = key_picture_prefix("acc", 42);
+    let other_prefix = key_picture_prefix("acc", 99);
+    let hash1 = [0x5Au8; 36];
+    let hash2 = [0xA5u8; 36];
+
+    let png1 = key_picture(state, &prefix, &hash1).unwrap();
+    let png2 = key_picture(state, &prefix, &hash1).unwrap();
+    assert_eq!(png1, png2);
+    let expected_dir = state.root().join("secret-chats").join("key-pictures");
+    assert_eq!(png1.parent(), Some(expected_dir.as_path()));
+    let png_bytes = std::fs::read(&png1).unwrap();
+    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+
+    let downloads = state.default_downloads().unwrap();
+    assert!(
+        !downloads.exists(),
+        "key_picture must not create default_downloads"
+    );
+
+    let other_png = key_picture(state, &other_prefix, &hash1).unwrap();
+    let rotated_png = key_picture(state, &prefix, &hash2).unwrap();
+    assert_ne!(png1, rotated_png);
+    assert!(
+        !png1.exists(),
+        "stale fingerprint PNG must be removed on rotation"
+    );
+    assert!(rotated_png.exists());
+    assert!(other_png.exists());
+
+    assert_eq!(cleanup_key_pictures(state, &prefix, None).unwrap(), 1);
+    assert!(!rotated_png.exists());
+    assert!(other_png.exists(), "cleanup must not touch other chats");
+    assert_eq!(cleanup_key_pictures(state, &prefix, None).unwrap(), 0);
 }
 
 pub(super) fn write_history(

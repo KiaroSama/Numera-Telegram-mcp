@@ -8,7 +8,7 @@ use numera_grammers_secret_chat::{
 };
 use serde_json::json;
 
-async fn retire_after_close(
+pub(super) async fn retire_after_close(
     transport: &GrammersTransport,
     chat_id: i32,
     commit: impl std::future::Future<Output = std::result::Result<(), SecretError>>,
@@ -19,7 +19,7 @@ async fn retire_after_close(
     Ok(())
 }
 
-fn forget_closed(
+pub(super) fn forget_closed(
     transport: &GrammersTransport,
     history: &SecretHistory,
     id: i32,
@@ -167,13 +167,7 @@ impl SecretRuntime {
                 status["key_picture_path"] = json!(self.key_picture(id).await?);
                 Ok(status)
             }
-            "rekey_secret_chat" => {
-                let id = id()?;
-                self.manager.rekey(id).await?;
-                Ok(
-                    json!({"chat_id":id,"rekey_started":true,"state":format!("{:?}",self.status(id)?.state)}),
-                )
-            }
+            "rekey_secret_chat" => self.rekey_chat(id()?).await,
             "list_secret_chats" => {
                 let mut rows = Vec::new();
                 for chat in self.manager.list()? {
@@ -204,38 +198,7 @@ impl SecretRuntime {
             "close_secret_chat"
             | "delete_secret_chat"
             | "delete_secret_chat_both_sides"
-            | "forget_secret_chat" => {
-                let id = close_id()?;
-                if method == "forget_secret_chat" {
-                    forget_closed(
-                        &self.transport,
-                        &self.history,
-                        id,
-                        self.manager.status(id)?.state,
-                    )?;
-                    return Ok(
-                        json!({"chat_id":id,"closed":true,"forgotten":true,"protocol_tombstone_retained":true,"messages_removed":0}),
-                    );
-                }
-                let both = method == "delete_secret_chat_both_sides";
-                retire_after_close(&self.transport, id, self.manager.close(id)).await?;
-                let result = self
-                    .client
-                    .invoke(&tl::functions::messages::DiscardEncryption {
-                        delete_history: both,
-                        chat_id: id,
-                    })
-                    .await;
-                let removed = if method != "close_secret_chat" {
-                    self.history.erase_local_chat(id)?
-                } else {
-                    0
-                };
-                let remote_confirmed = matches!(result, Ok(true));
-                Ok(
-                    json!({"chat_id":id,"closed":true,"remote_confirmed":remote_confirmed,"remote_outcome":if remote_confirmed {"confirmed"} else {"unconfirmed"},"messages_removed":removed,"protocol_tombstone_retained":true}),
-                )
-            }
+            | "forget_secret_chat" => self.close_or_forget_chat(method, close_id()?).await,
             "send_secret_message"
             | "send_secret_media"
             | "send_timed_secret_message"

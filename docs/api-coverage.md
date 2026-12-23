@@ -86,6 +86,12 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-23, v3.10.11)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.6`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.6) (`f67a1b317b14829624b9500510569efdc4ef8eb0`), preempting `getChannelDifference` for queued live updates, bypassing disk staging and `IngressBatch` retention for channel-only `Live` updates, retiring late rows for unresumable closed tombstones, and upgrading the `>= 1 MB` ledger-shape diagnostic log from `info` to `warn`.
+- Store `secret_chat_status` `key_picture` PNGs under `<TELEGRAM_STATE_DIR>/secret-chats/key-pictures/` instead of `state.default_downloads()`, with automatic cleanup on stale-fingerprint replacement, `rekey_secret_chat`, `close_secret_chat`, `delete_secret_chat`, `delete_secret_chat_both_sides`, and `forget_secret_chat`.
+- Update safe compatible Cargo dependencies (`libc`, `rmcp`, `tokio`, `zip`) and remove the static `&color=` override on README Badge #1 (`CI`).
+
 ### Release notes (2026-12-23, v3.10.10)
 
 - Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.5`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.5) (`220cdc61cb3e976b88d69c29e44dfdc975b0ffa4`), eliminating durable ingress bloat, idle commits, and clock-skew faults.
