@@ -490,3 +490,59 @@ fn a_linked_docs_parent_cannot_copy_an_external_document_into_a_package() {
         canary
     );
 }
+
+#[test]
+fn active_docs_match_package_and_secret_chat_versions_without_stale_refs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = env!("CARGO_PKG_VERSION");
+    let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    let secret_version = lock
+        .split("[[package]]")
+        .find_map(|block| {
+            let name = block
+                .lines()
+                .find(|line| line.trim() == r#"name = "numera-grammers-secret-chat""#)?;
+            let _ = name;
+            block.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix(r#"version = ""#)
+                    .and_then(|rest| rest.strip_suffix('"'))
+            })
+        })
+        .expect("numera-grammers-secret-chat version in Cargo.lock");
+    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let api_coverage = fs::read_to_string(root.join("docs/api-coverage.md")).unwrap();
+    let migration = fs::read_to_string(root.join("docs/MIGRATION.md")).unwrap();
+    let operator_doc = fs::read_to_string(root.join("docs/operator-plugin.md")).unwrap();
+    let expected_operator = format!("`numera-telegram-operator` {version}");
+    assert!(
+        readme.contains(&expected_operator),
+        "README.md missing {expected_operator}"
+    );
+    assert!(
+        !readme.contains("NOTICE"),
+        "README.md still mentions NOTICE"
+    );
+    assert!(
+        !readme.contains("github.com/KiaroSama/Grammers-Secret-Chat"),
+        "README.md contains legacy Grammers-Secret-Chat URL"
+    );
+    assert!(
+        !migration.contains("github.com/KiaroSama/Grammers-Secret-Chat"),
+        "docs/MIGRATION.md contains legacy Grammers-Secret-Chat URL"
+    );
+    assert!(
+        operator_doc.contains(version),
+        "docs/operator-plugin.md missing version {version}"
+    );
+    let readme_secret = format!("Numera Grammers Secret Chat v{secret_version}");
+    assert!(
+        readme.contains(&readme_secret),
+        "README.md missing {readme_secret}"
+    );
+    let api_secret = format!("`numera-grammers-secret-chat` v{secret_version}");
+    assert!(
+        api_coverage.contains(&api_secret),
+        "docs/api-coverage.md missing {api_secret}"
+    );
+}

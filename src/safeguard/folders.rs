@@ -98,8 +98,12 @@ impl FolderGrants<'_> {
     }
 
     fn load_unlocked(&self) -> Result<GrantFile> {
-        let value = self.state.read_json_unlocked(FILE, json!({"folders":[]}))?;
-        let grants: GrantFile = serde_json::from_value(value)?;
+        let grants: GrantFile = self.state.read_json_as_unlocked(
+            FILE,
+            GrantFile {
+                folders: Vec::new(),
+            },
+        )?;
         if grants.folders.iter().any(|grant| {
             grant.request_id.is_some()
                 || !grant.directory.is_absolute()

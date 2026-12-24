@@ -1,13 +1,24 @@
 use super::*;
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
-pub fn catalogue() -> Result<Vec<Tool>> {
-    let mode = std::env::var("TELEGRAM_EXPOSED_TOOLS").unwrap_or_else(|_| "all".into());
-    catalogue_for_mode(&mode)
+struct BaseCatalogue {
+    tools: Vec<Tool>,
+    names: BTreeSet<String>,
 }
-pub fn catalogue_for_mode(mode: &str) -> Result<Vec<Tool>> {
-    let descriptors: Vec<Value> =
-        serde_json::from_str(include_str!("../../resources/tool-catalogue.json"))?;
+
+fn base_catalogue() -> Result<&'static BaseCatalogue> {
+    static BASE: OnceLock<std::result::Result<BaseCatalogue, String>> = OnceLock::new();
+    match BASE.get_or_init(load_base_catalogue) {
+        Ok(base) => Ok(base),
+        Err(message) => bail!("{message}"),
+    }
+}
+
+fn load_base_catalogue() -> std::result::Result<BaseCatalogue, String> {
+    let descriptors: Vec<Tool> =
+        serde_json::from_str(include_str!("../../resources/tool-catalogue.json"))
+            .map_err(|error| error.to_string())?;
     let implemented = crate::tools::identity::TOOL_NAMES
         .iter()
         .chain(crate::tools::messaging::TOOL_NAMES)
@@ -18,31 +29,45 @@ pub fn catalogue_for_mode(mode: &str) -> Result<Vec<Tool>> {
         .chain(crate::tools::EXTRA_TOOL_NAMES)
         .copied()
         .collect::<BTreeSet<_>>();
-    let mut tools = Vec::new();
-    let mut seen = BTreeSet::new();
-    for descriptor in descriptors {
-        let tool: Tool = serde_json::from_value(descriptor)?;
+    let mut tools = Vec::with_capacity(descriptors.len());
+    let mut names = BTreeSet::new();
+    for tool in descriptors {
         if !implemented.contains(tool.name.as_ref()) {
-            bail!("Catalogue tool has no native route: {}", tool.name);
+            return Err(format!("Catalogue tool has no native route: {}", tool.name));
         }
-        if !seen.insert(tool.name.to_string()) {
-            bail!("Duplicate tool in catalogue");
+        if !names.insert(tool.name.to_string()) {
+            return Err("Duplicate tool in catalogue".to_owned());
         }
         if tool.name.as_ref() == "list_peer_gifts" {
             let hints = tool
                 .annotations
                 .as_ref()
-                .context("Missing peer gift tool annotations")?;
-            anyhow::ensure!(
-                hints.read_only_hint == Some(true)
-                    && hints.idempotent_hint == Some(true)
-                    && hints.destructive_hint == Some(false)
-                    && hints.open_world_hint == Some(true),
-                "Peer gift catalogue annotations must describe a read-only Telegram lookup"
-            );
+                .ok_or_else(|| "Missing peer gift tool annotations".to_owned())?;
+            if !(hints.read_only_hint == Some(true)
+                && hints.idempotent_hint == Some(true)
+                && hints.destructive_hint == Some(false)
+                && hints.open_world_hint == Some(true))
+            {
+                return Err(
+                    "Peer gift catalogue annotations must describe a read-only Telegram lookup"
+                        .to_owned(),
+                );
+            }
         }
         tools.push(tool);
     }
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(BaseCatalogue { tools, names })
+}
+
+pub fn catalogue() -> Result<Vec<Tool>> {
+    let mode = std::env::var("TELEGRAM_EXPOSED_TOOLS").unwrap_or_else(|_| "all".into());
+    catalogue_for_mode(&mode)
+}
+pub fn catalogue_for_mode(mode: &str) -> Result<Vec<Tool>> {
+    let base_catalogue = base_catalogue()?;
+    let seen = &base_catalogue.names;
+    let mut tools = base_catalogue.tools.clone();
     let mode = mode.trim().to_ascii_lowercase();
     let (base, suffix) = if let Some(suffix) = mode.strip_prefix("read-only") {
         ("read-only", suffix)
@@ -94,7 +119,6 @@ pub fn catalogue_for_mode(mode: &str) -> Result<Vec<Tool>> {
         _ => bail!("Invalid TELEGRAM_EXPOSED_TOOLS mode"),
     }
     tools.retain(|tool| !exclude.contains(tool.name.as_ref()));
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(tools)
 }
 fn names(text: &str) -> BTreeSet<String> {

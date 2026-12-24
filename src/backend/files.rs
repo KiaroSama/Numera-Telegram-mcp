@@ -69,13 +69,14 @@ impl Native {
         let mut source = tokio::fs::File::from_std(file);
         let mut digest = md5::Context::new();
         let mut total = 0u64;
+        let mut buffer = Vec::with_capacity(chunk.min(size as usize));
         for part in 0..parts {
             let want = ((size - total) as usize).min(chunk);
-            let mut buffer = vec![0; want];
+            buffer.resize(want, 0);
             source.read_exact(&mut buffer).await?;
             total += buffer.len() as u64;
             digest.consume(&buffer);
-            let mut params = json!({"file_id":id,"file_part":part,"bytes":buffer});
+            let mut params = json!({"file_id":id,"file_part":part,"bytes":&buffer});
             let method = if big {
                 params["file_total_parts"] = json!(parts);
                 "upload.saveBigFilePart"

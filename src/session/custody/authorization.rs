@@ -43,15 +43,24 @@ impl AuthorizationKeys {
     }
 }
 
+#[derive(Deserialize)]
+struct AuthorizationSnapshot {
+    #[serde(default, with = "crate::session::wire::dc_options")]
+    dc_options: Vec<DcOption>,
+    #[serde(default)]
+    authorization_origin: String,
+}
+
 pub(super) fn load(
     state: &State,
     label: &str,
     config: &ConfigSnapshot,
     custody_owner: bool,
 ) -> Result<AuthorizationKeys> {
-    let native = state.read_json(&format!("{label}.session.json"), serde_json::Value::Null)?;
-    if !native.is_null() {
-        let mut snapshot: Snapshot = serde_json::from_value(native)?;
+    if let Some(mut snapshot) = state
+        .read_json_as::<Option<AuthorizationSnapshot>>(&format!("{label}.session.json"))?
+        .flatten()
+    {
         // A fresh native authorization is explicitly exempt for its own label,
         // but cannot identify old encryption custody left from an older login.
         if custody_owner && snapshot.authorization_origin == "native" {

@@ -50,7 +50,7 @@ records the dependency changes shipped in v3.5.0.
 
 The grammers GitHub mirror is stale relative to Codeberg; the live Codeberg source was
 read directly. Search excerpts that still named 0.10.0 were not used as version proof.
-The grammers and [Grammers Secret Chat](https://github.com/KiaroSama/Grammers-Secret-Chat/commit/84f2b8e57f30af10218effb7cb58688a57431e0d) pins used by v3.2.0 share Telegram API layer 234. The legacy client used layer 232.
+The grammers and [Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/commit/84f2b8e57f30af10218effb7cb58688a57431e0d) pins used by v3.2.0 share Telegram API layer 234. The legacy client used layer 232.
 
 Version 3.2.0 implements General topic reads and video review as native tools. The public contracts were checked against [Chigwell #420](https://github.com/chigwell/telegram-mcp/pull/420) and [#412](https://github.com/chigwell/telegram-mcp/pull/412).
 

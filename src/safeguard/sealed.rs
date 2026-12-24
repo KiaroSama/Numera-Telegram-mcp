@@ -54,16 +54,16 @@ impl SealedStore {
     }
 
     fn load_unlocked(&self) -> Result<Seals> {
-        let empty = json!({"codes":[],"accounts":{}});
         // Read the former Python store only until the first native write migrates it.
-        let raw = if self.state.root().join(FILE).try_exists()? {
-            self.state.read_json_unlocked(FILE, empty)?
+        let target = if self.state.root().join(FILE).try_exists()? {
+            FILE
         } else {
-            self.state
-                .read_json_unlocked("approval-messages.json", empty)?
+            "approval-messages.json"
         };
-        let mut seals: Seals =
-            serde_json::from_value(raw).context("Sealed approval store is invalid")?;
+        let mut seals: Seals = self
+            .state
+            .read_json_as_unlocked(target, Seals::default())
+            .context("Sealed approval store is invalid")?;
         ensure!(
             seals.codes.iter().all(|code| valid_code(code)),
             "Invalid sealed approval code"

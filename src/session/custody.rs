@@ -60,12 +60,17 @@ pub fn check_deferred_custody_with_config(
     if !crate::secret::has_legacy(&directory, label)? {
         return Ok(());
     }
-    let native = state.read_json(&format!("{label}.session.json"), serde_json::Value::Null)?;
-    let mut snapshot: Snapshot = serde_json::from_value(native).map_err(|_| {
-        anyhow::anyhow!(
-            "Legacy secret-chat custody needs an imported local authorization before migration"
-        )
-    })?;
+    let mut snapshot: Snapshot =
+        match state.read_json_as::<Option<Snapshot>>(&format!("{label}.session.json")) {
+            Ok(Some(Some(snapshot))) => snapshot,
+            Ok(None) | Ok(Some(None)) => bail!(
+                "Legacy secret-chat custody needs an imported local authorization before migration"
+            ),
+            Err(error) if error.is::<serde_json::Error>() => bail!(
+                "Legacy secret-chat custody needs an imported local authorization before migration"
+            ),
+            Err(error) => return Err(error),
+        };
     let identity = snapshot.peer_infos.iter().find_map(|peer| match peer {
         PeerInfo::User {
             id,

@@ -99,11 +99,15 @@ fn problems(text: &str, rules: &[(&str, Regex)]) -> Result<Vec<(usize, String)>>
             ));
         }
     }
-    for pattern in [
-        r"[A-Za-z]:[\\/]Users[\\/]([A-Za-z0-9._-]+)",
-        r"/home/([a-zA-Z0-9._-]+)",
-    ] {
-        for capture in Regex::new(pattern)?.captures_iter(text) {
+    static PATH_PATTERNS: std::sync::LazyLock<[Regex; 2]> = std::sync::LazyLock::new(|| {
+        [
+            Regex::new(r"[A-Za-z]:[\\/]Users[\\/]([A-Za-z0-9._-]+)")
+                .expect("Windows user path pattern"),
+            Regex::new(r"/home/([a-zA-Z0-9._-]+)").expect("POSIX home path pattern"),
+        ]
+    });
+    for regex in PATH_PATTERNS.iter() {
+        for capture in regex.captures_iter(text) {
             let value = capture.get(1).context("Private path matcher failed")?;
             if !GENERIC_NAMES.contains(&value.as_str().to_ascii_lowercase().as_str()) {
                 findings.push((

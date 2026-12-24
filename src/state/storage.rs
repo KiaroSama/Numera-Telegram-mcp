@@ -359,13 +359,21 @@ impl State {
         Ok(Some(bytes))
     }
 
-    pub(crate) fn read_json_unlocked(&self, name: &str, default: Value) -> Result<Value> {
+    pub(crate) fn read_json_as_unlocked<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+        default: T,
+    ) -> Result<T> {
         let Some(bytes) = self.read_json_bytes_unlocked(name)? else {
             return Ok(default);
         };
         let text = std::str::from_utf8(&bytes).context("Private state record is not UTF-8")?;
         serde_json::from_str(text)
             .context("Private state record is invalid JSON; existing data was preserved")
+    }
+
+    pub(crate) fn read_json_unlocked(&self, name: &str, default: Value) -> Result<Value> {
+        self.read_json_as_unlocked(name, default)
     }
 
     pub(crate) fn read_json_as<T: serde::de::DeserializeOwned>(

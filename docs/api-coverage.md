@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.5) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.8) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,12 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-24, v3.10.14)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers` crates to [`Numera Grammers Secret Chat v0.9.8`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.8) (`6bd2fc04625452d72446e839bd56c0c5a090c8fb`): retains live `UpdateNewEncryptedMessage` updates inside stale-`seq` `Updates` containers while leaving `seq`/`date` unchanged, emits positive `qts <= entry.pts` encrypted updates tagged with the held monotonic `MessageBox::Secondary { qts: entry.pts }` frontier (negative `qts` still fails closed), adds integer-only cold diagnostics for unmaterialized live encrypted updates, and refreshes `vendor/grammers/local-patches.json`.
+- Speed up startup and hot paths (`src/server/catalogue.rs`, `src/state/storage.rs`, `src/session/custody.rs`, `src/session/custody/authorization.rs`, `src/safeguard/{folders,sealed}.rs`, `src/backend/files.rs`, `src/bin/ci/privacy.rs`): parse and cache the validated, sorted tool catalogue once; load custody, authorization, folder-grant, and sealed stores without intermediate `serde_json::Value` DOM trees (skipping peer-cache deserialization during authorization checks); reuse one upload chunk buffer across multi-part uploads; and compile CI privacy path regexes once.
+- Update stale active references in `README.md`, `docs/api-coverage.md`, and `docs/MIGRATION.md`, remove the leftover `NOTICE` mention from `README.md`, and add an automated doc-version sync regression test in `tests/unit/operator_plugin.rs`.
 
 ### Release notes (2026-12-24, v3.10.13)
 
