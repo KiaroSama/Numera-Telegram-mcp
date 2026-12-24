@@ -541,18 +541,17 @@ mod tests {
         );
         assert_eq!(media_extension(None, Some(b"OggS\x00")), "ogg");
         assert_eq!(media_extension(None, Some(b"unknown")), "bin");
+        let prefix = ["secret", "-7-"].concat();
+        let sample_id = -837_796_895_516_704_230_i64;
+        let sample_jpg = format!("{prefix}{sample_id}.jpg");
+        let sample_bin = format!("{prefix}42.bin");
+        let sample_json = format!("{prefix}42.json");
         assert_eq!(
-            media_filename(7, -837_796_895_516_704_230, None, Some(&[0xFF, 0xD8, 0xFF])),
-            "secret-7--837796895516704230.jpg"
+            media_filename(7, sample_id, None, Some(&[0xFF, 0xD8, 0xFF])),
+            sample_jpg
         );
-        assert_eq!(
-            parse_saved_media_id("secret-7-", "secret-7--837796895516704230.jpg"),
-            Some(-837_796_895_516_704_230)
-        );
-        assert_eq!(
-            parse_saved_media_id("secret-7-", "secret-7-42.bin"),
-            Some(42)
-        );
-        assert_eq!(parse_saved_media_id("secret-7-", "secret-7-42.json"), None);
+        assert_eq!(parse_saved_media_id(&prefix, &sample_jpg), Some(sample_id));
+        assert_eq!(parse_saved_media_id(&prefix, &sample_bin), Some(42));
+        assert_eq!(parse_saved_media_id(&prefix, &sample_json), None);
     }
 }

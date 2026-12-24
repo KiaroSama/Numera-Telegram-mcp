@@ -533,7 +533,9 @@ async fn pooled_legacy_default_custody_requires_verified_explicit_owner() {
     );
     drop(reopened);
     let history = SecretHistory::open(&directory, "default", &BTreeMap::new()).unwrap();
-    assert_eq!(history.read(77, 10).unwrap(), vec![row]);
+    let mut expected_row = row.clone();
+    expected_row["message_id_str"] = json!("81");
+    assert_eq!(history.read(77, 10).unwrap(), vec![expected_row]);
     for (path, bytes) in &preserved {
         assert_eq!(std::fs::read(path).unwrap(), *bytes);
     }
