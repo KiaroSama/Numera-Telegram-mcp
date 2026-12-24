@@ -80,6 +80,7 @@
     "src/sanitize.rs": "Native application core module; full file retained.",
     "src/secret/export.rs": "Native secret-chat export writer corresponding to legacy measured numera_telegram_mcp.secret_archive and tdexport contracts; full file retained.",
     "src/secret/history.rs": "Native secret-chat decrypted history, media and archive store corresponding to legacy measured numera_telegram_mcp.secret_history and secret_media_refs contracts; full file retained.",
+    "src/secret/history/format.rs": "Native secret-chat media metadata, entity serialization, and extension detection helpers split from history.rs; full file retained.",
     "src/secret/history/receipts.rs": "Native Secret Chat runtime acceptance, history, receipt, and migration module; full file retained.",
     "src/secret/migration.rs": "Native exclusive-locked legacy secret-chat read-only backup and v1 migration core corresponding to legacy measured numera_telegram_mcp.secret_custody and secret_activation contracts; full file retained.",
     "src/secret/migration/binding_upgrade.rs": "Native secret-chat authorization binding upgrade transaction, authenticated staging, immutable ciphertext backup, and durable replacement; full file retained as migration core.",

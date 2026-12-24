@@ -1,3 +1,4 @@
+pub(crate) mod format;
 mod receipts;
 
 use super::{MAX_BYTES, metadata, read_private, write_atomic};
@@ -5,7 +6,7 @@ use crate::state::{FileAccess, State};
 use crate::time::PersistedDate;
 use anyhow::{Context, Result, ensure};
 use numera_grammers_secret_chat::{
-    enums::{DecryptedMessageAction, DecryptedMessageMedia, DocumentAttribute},
+    enums::{DecryptedMessageAction, DecryptedMessageMedia, MessageEntity},
     manager::{Event, MessageReceived},
     media::MediaReference,
 };
@@ -141,6 +142,9 @@ impl SecretHistory {
         };
         retain_history(&mut rows);
         rows.drain(..rows.len().saturating_sub(limit));
+        for row in &mut rows {
+            normalize_row_ids(row);
+        }
         Ok(rows)
     }
 
@@ -171,6 +175,7 @@ impl SecretHistory {
                         .is_some_and(|text| text.to_lowercase().contains(&query))
                 }) {
                     let mut row = row.clone();
+                    normalize_row_ids(&mut row);
                     row["chat_id"] = json!(id);
                     hits.push(row);
                 }
@@ -418,11 +423,8 @@ impl SecretHistory {
                 };
                 let id = if let Some(stem) = name.strip_suffix(".json") {
                     stem.parse::<i64>().ok()
-                } else if let Some(rest) = name.strip_prefix(&prefix) {
-                    rest.strip_suffix(".bin")
-                        .and_then(|s| s.parse::<i64>().ok())
                 } else {
-                    None
+                    format::parse_saved_media_id(&prefix, name)
                 };
                 let Some(id) = id else {
                     continue;
@@ -479,6 +481,8 @@ impl SecretHistory {
             message.ttl,
             message.media.as_ref(),
             message.media_reference.is_some(),
+            message.entities.as_deref(),
+            message.reply_to,
         );
         self.append(
             message.chat_id,
@@ -513,90 +517,112 @@ impl SecretHistory {
     }
 }
 
+pub(crate) fn find_archived_media(
+    folder: &Path,
+    chat_id: i32,
+    id: i64,
+    recorded_name: Option<&str>,
+) -> Result<Option<(PathBuf, String)>> {
+    if let Some(name) = recorded_name.filter(|s| !s.is_empty()) {
+        let path = Path::new(name);
+        if path.components().count() == 1
+            && path
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            let full = folder.join(path);
+            if super::plain_file(&full)? {
+                return Ok(Some((full, name.to_owned())));
+            }
+        }
+    }
+    if metadata(folder)?.is_none() {
+        return Ok(None);
+    }
+    let prefix = format!("secret-{chat_id}-");
+    let mut legacy: Option<(PathBuf, String)> = None;
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if format::parse_saved_media_id(&prefix, name) != Some(id) || !super::plain_file(&path)? {
+            continue;
+        }
+        if name.ends_with(".bin") {
+            let owned = name.to_owned();
+            legacy = Some((path, owned));
+        } else {
+            let owned = name.to_owned();
+            return Ok(Some((path, owned)));
+        }
+    }
+    Ok(legacy)
+}
+
 pub(super) fn received_row(
     id: i64,
     text: &str,
     ttl: i32,
     media: Option<&DecryptedMessageMedia>,
     has_file: bool,
+    entities: Option<&[MessageEntity]>,
+    reply_to: Option<i64>,
 ) -> Value {
-    let media = media.and_then(media_summary);
-    let caption = media
-        .map(|(_, caption)| caption)
+    let details = media.and_then(format::media_details);
+    let caption = details
+        .as_ref()
+        .map(|d| d.caption)
         .filter(|caption| !caption.is_empty())
         .unwrap_or(text);
-    let mut row = row(id, false, caption, ttl, media.is_some() || has_file);
-    if let Some((kind, _)) = media {
-        row["type"] = json!(kind);
+    let is_media = details.is_some() || has_file;
+    let mut row = row(id, false, caption, ttl, is_media);
+    if let Some(details) = details {
+        row["type"] = json!(details.kind);
+        if details.is_external || !has_file {
+            row["can_be_saved"] = json!(false);
+        }
+        if let Some((field, value)) = details.extra_field {
+            row[field] = value;
+        }
         if !text.is_empty() && text != caption {
             row["text"] = json!(text);
         }
     }
+    if let Some(entities) = entities.filter(|list| !list.is_empty()) {
+        row["entities"] = json!(format::serialize_entities(entities));
+    }
+    if let Some(reply_id) = reply_to {
+        row["reply_to_message_id"] = json!(reply_id);
+        row["reply_to_message_id_str"] = json!(reply_id.to_string());
+    }
     row
 }
 
-fn media_summary(media: &DecryptedMessageMedia) -> Option<(&'static str, &str)> {
-    use DecryptedMessageMedia as Media;
-    Some(match media {
-        Media::Photo(photo) => ("photo", photo.caption.as_str()),
-        Media::PhotoLegacy32798a8c(_) => ("photo", ""),
-        Media::Video(video) => ("video", video.caption.as_str()),
-        Media::VideoLegacy524a415d(_) | Media::VideoLegacy4cee6ef3(_) => ("video", ""),
-        Media::Audio(_) | Media::AudioLegacy6080758f(_) => ("audio", ""),
-        Media::Document(document) => (document_kind(&document.attributes), &document.caption),
-        Media::DocumentLegacy7afe8ae2(document) => {
-            (document_kind(&document.attributes), &document.caption)
-        }
-        Media::DocumentLegacyb095434b(_) => ("document", ""),
-        _ => return None,
-    })
-}
-
-fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
-    use DocumentAttribute as Attribute;
-    if attributes.iter().any(|attribute| {
-        matches!(
-            attribute,
-            Attribute::Sticker(_) | Attribute::StickerLegacyfb0a5727
-        )
-    }) {
-        return "sticker";
-    }
-    if attributes
-        .iter()
-        .any(|attribute| matches!(attribute, Attribute::Animated))
+pub(super) fn normalize_row_ids(row: &mut Value) {
+    if let Some(id) = message_id(row)
+        && row.get("message_id_str").is_none()
     {
-        return "animation";
+        row["message_id_str"] = json!(id.to_string());
     }
-    if let Some(kind) = attributes.iter().find_map(|attribute| match attribute {
-        Attribute::Video(video) => Some(if video.round_message {
-            "video_note"
-        } else {
-            "video"
-        }),
-        Attribute::VideoLegacy5910cccb(_) => Some("video"),
-        _ => None,
-    }) {
-        return kind;
-    }
-    if let Some(kind) = attributes.iter().find_map(|attribute| match attribute {
-        Attribute::Audio(audio) => Some(if audio.voice { "voice_note" } else { "audio" }),
-        Attribute::AudioLegacy51448e5(_) | Attribute::AudioLegacyded218e0(_) => Some("audio"),
-        _ => None,
-    }) {
-        return kind;
-    }
-    if attributes
-        .iter()
-        .any(|attribute| matches!(attribute, Attribute::ImageSize(_)))
+    if let Some(reply) = row
+        .get("reply_to_message_id")
+        .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
+        && row.get("reply_to_message_id_str").is_none()
     {
-        return "photo";
+        row["reply_to_message_id_str"] = json!(reply.to_string());
     }
-    "document"
 }
 
 pub(super) fn row(id: i64, outgoing: bool, text: &str, ttl: i32, media: bool) -> Value {
-    let mut row = json!({"message_id": id, "is_outgoing": outgoing, "can_be_saved": ttl == 0, "date":crate::time::now_utc_rfc3339(), "type": if media {"document"} else {"text"}});
+    let mut row = json!({
+        "message_id": id,
+        "message_id_str": id.to_string(),
+        "is_outgoing": outgoing,
+        "can_be_saved": ttl == 0,
+        "date": crate::time::now_utc_rfc3339(),
+        "type": if media { "document" } else { "text" },
+    });
     row[if media { "caption" } else { "text" }] = json!(text);
     if ttl > 0 {
         row["self_destructs_after_seconds"] = json!(ttl);

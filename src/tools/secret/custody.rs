@@ -61,8 +61,11 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             bounded_int(args, "seq_no", 0, i64::from(i32::MAX), None)?;
         }
         "receive_secret_media" => {
-            bounded_int(args, "message_id", i64::MIN, i64::MAX, None)?;
-            bounded_int(args, "max_bytes", 1, 64 * 1024 * 1024, None)?;
+            let msg_id = message_id_int(args, "message_id")?;
+            payload.insert("message_id".into(), json!(msg_id));
+            payload.insert("message_id_str".into(), json!(msg_id.to_string()));
+            let max_bytes = bounded_int(args, "max_bytes", 1, 64 * 1024 * 1024, None)?;
+            payload.insert("max_bytes".into(), json!(max_bytes));
         }
         _ => {}
     }
@@ -70,13 +73,24 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
 }
 
 fn bounded_int(args: &Value, key: &str, min: i64, max: i64, default: Option<i64>) -> Result<i64> {
-    let value = match args.get(key) {
+    let value = match args.get(key).filter(|v| !v.is_null()) {
         None => default,
         Some(value) => value.as_i64(),
     };
     value
         .filter(|value| (min..=max).contains(value))
         .with_context(|| format!("{key} must be an integer from {min} to {max}"))
+}
+
+fn message_id_int(args: &Value, key: &str) -> Result<i64> {
+    args.get(key)
+        .filter(|v| !v.is_null())
+        .and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str()?.trim().parse::<i64>().ok())
+        })
+        .with_context(|| format!("{key} must be an integer or decimal string"))
 }
 
 fn validate_config(args: &Value) -> Result<()> {
@@ -152,5 +166,21 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn receive_secret_media_accepts_full_precision_decimal_string_message_id() {
+        let out = payload(
+            "receive_secret_media",
+            &json!({
+                "secret_chat_id": 42,
+                "message_id": "-837796895516704230",
+                "max_bytes": 1024,
+            }),
+        )
+        .unwrap();
+        assert_eq!(out["message_id"], -837_796_895_516_704_230_i64);
+        assert_eq!(out["message_id_str"], "-837796895516704230");
+        assert_eq!(out["max_bytes"], 1024);
     }
 }

@@ -121,15 +121,28 @@ fn history_retention_preserves_leap_second_order_across_reopen() {
     let history = SecretHistory::open(dir.path(), "work", &Default::default()).unwrap();
     let retained = history.read(10, usize::MAX).unwrap();
     assert_eq!(retained.len(), 500);
+    let mut expected_leap = leap.clone();
+    expected_leap["message_id_str"] = json!("2");
     assert_eq!(
         retained.first(),
-        Some(&leap),
+        Some(&expected_leap),
         "A leap-second row is later than every fraction of the preceding second"
     );
     assert!(retained.iter().all(|row| row["message_id"] != 1));
     let saved = std::fs::read(&path).unwrap();
     let persisted: Value = serde_json::from_slice(&saved).unwrap();
-    assert_eq!(persisted["10"], json!(retained));
+    let persisted_ids: Vec<i64> = persisted["10"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["message_id"].as_i64().unwrap())
+        .collect();
+    let retained_ids: Vec<i64> = retained
+        .iter()
+        .map(|row| row["message_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(persisted_ids, retained_ids);
+    assert_eq!(persisted["10"][0], leap);
     drop(history);
 
     for _ in 0..2 {

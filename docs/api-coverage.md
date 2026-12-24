@@ -61,7 +61,7 @@ commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
 and migrates it after verifying authorization identity and before normal update
 consumption. See the [migration notes](MIGRATION.md#secret-chat-store-migration)
-and the [35 tools in six groups](COMMANDS.md#secret-chat-tools). The connected
+and the [39 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
 backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
@@ -85,6 +85,15 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-24, v3.10.15)
+
+- Fix 64-bit secret-chat `message_id` / `reply_to_message_id` precision loss (`resources/tool-catalogue.json`, `src/tools/secret/{custody,actions}.rs`, `src/secret/history.rs`, `src/secret/runtime/calls.rs`): accept either JSON integer or decimal string in `receive_secret_media`, `save_secret_media`, `forward_secret_media`, `delete_secret_message`, `mark_secret_read`, `send_secret_message`, `send_secret_media`, and `send_secret_screenshot_notification`; retain numeric IDs for compatibility while emitting exact decimal `message_id_str` / `reply_to_message_id_str` fields in `read_secret_messages`, `search_secret_messages`, `list_secret_deliveries`, `receive_secret_media`, `save_secret_media`, and send responses.
+- Split `src/secret/history/format.rs` (registered in `.github/coverage-scope.json`) to map `ExternalDocument` (GIFs/stickers with `can_be_saved: false` and `storage: "cloud_external"`), `GeoPoint`, `Venue`, `Contact`, and `WebPage` cleanly instead of collapsing them to `"[empty]"`; persist and expose `entities` (with decimal string `document_id`/`custom_emoji_id`) and `reply_to_message_id` in `record_message` and `delivery_snapshot`.
+- Support sending `MessageEntity::CustomEmoji` via `<tg-emoji emoji-id="...">...</tg-emoji>` in HTML mode and explicit `entities` arrays on both `send_secret_message` and `send_timed_secret_message`, preserving exact UTF-16 offsets/lengths and reporting `negotiated_layer`, `dropped_entities`, and `entities_warning` when a peer runs below layer 144.
+- Derive real file extensions (`.jpg`, `.mp4`, `.ogg`, `.webp`, `.png`, `.gif`, `.webm`, `.pdf`, `.tgs`, etc., fallback `.bin`) from filename metadata, MIME type, media variant, and magic bytes on auto-saved and downloaded secret media while keeping `delete_saved_files`, dedup, and `export_secret_chat` compatible with both real extensions and legacy `.bin` files.
+- Log bounded non-secret `Event::ChatClosed` (`chat_id`, `reason`, `history_deleted`) and `Event::DecryptFailed` (`chat_id`, `reason`) warnings in `mcp.log`, and include the underlying `SecretError` variant/message in `send()` failure errors.
+- Resolve username-less communities via `communities.getJoinedCommunities` across `set_community_photo` and all community tools (`src/tools/identity/communities.rs`, `src/tools/identity.rs`, `src/server/recipient.rs`, `src/server/access.rs`), accepting bare (`1097803126720`), `-100`-prefixed (`-1001097803126720`), and marked `row_identity` (`-2097803126720`) IDs.
 
 ### Release notes (2026-12-24, v3.10.14)
 

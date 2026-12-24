@@ -27,12 +27,20 @@ pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result
 
 fn payload(name: &str, args: &Value) -> Result<Value> {
     let params = match name {
-        "send_secret_message" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "message": nonempty_text(args, "message")?,
-            "parse_mode": parse_mode(args)?,
-            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
-        }),
+        "send_secret_message" => {
+            let mode = parse_mode(args)?;
+            let entities = validate_entities(args, mode)?;
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "message": nonempty_text(args, "message")?,
+                "parse_mode": mode,
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+            });
+            if let Some(entities) = entities {
+                params["entities"] = entities;
+            }
+            params
+        }
         "send_secret_media" => media_payload(args)?,
         "read_secret_messages" => json!({
             "chat_id": chat_id(args, "chat_id")?,
@@ -135,6 +143,9 @@ fn optional_path<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>> {
 pub(super) fn parse_mode(args: &Value) -> Result<Option<&str>> {
     match optional_text(args, "parse_mode")?.filter(|mode| !mode.is_empty()) {
         None => Ok(None),
+        Some(mode) if mode.eq_ignore_ascii_case("plain") || mode.eq_ignore_ascii_case("none") => {
+            Ok(None)
+        }
         Some(mode) if mode.eq_ignore_ascii_case("markdown") || mode.eq_ignore_ascii_case("md") => {
             Ok(Some("markdown"))
         }
@@ -143,6 +154,22 @@ pub(super) fn parse_mode(args: &Value) -> Result<Option<&str>> {
         }
         Some(_) => bail!("parse_mode must be markdown or html"),
     }
+}
+
+pub(super) fn validate_entities(args: &Value, mode: Option<&str>) -> Result<Option<Value>> {
+    let Some(raw) = args.get("entities").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let items = raw.as_array().context("entities must be an array")?;
+    ensure!(
+        items.len() <= 200,
+        "entities must contain at most 200 items"
+    );
+    ensure!(
+        items.is_empty() || mode.is_none(),
+        "Cannot combine explicit entities with parse_mode"
+    );
+    Ok(Some(raw.clone()))
 }
 
 pub(super) fn validate_media_kind(

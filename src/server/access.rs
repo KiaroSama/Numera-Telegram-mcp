@@ -271,7 +271,11 @@ impl AccessPolicy {
             };
             let value = &peer_selector(value)?;
             let literal = value.as_str().map(key).unwrap_or_else(|| value.to_string());
-            let resolved = api.resolve_peer(value).await?;
+            let resolved = if field == "community" {
+                crate::tools::identity::resolve_community_peer(api, value).await?
+            } else {
+                api.resolve_peer(value).await?
+            };
             let marked = marked_peer(&resolved).or_else(|| api.pinned_identity(&resolved));
             if let Some((allowed, target)) = receipt
                 && field == target
@@ -293,10 +297,31 @@ impl AccessPolicy {
             } else {
                 self
             };
-            let entry = lookup_policy
+            let entry = match lookup_policy
                 .resolved_scope(value, &literal, marked.as_deref(), api)
                 .await
-                .context("Chat is outside TELEGRAM_ALLOWED_CHAT_IDS")?;
+            {
+                Some(entry) => entry,
+                None if field == "community" && resolved["_"] == "inputPeerChannel" => {
+                    let bare = resolved["channel_id"]
+                        .as_str()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .or_else(|| resolved["channel_id"].as_i64())
+                        .filter(|id| *id > 0);
+                    if let Some(bare) = bare {
+                        let prefixed = format!("-100{bare:010}");
+                        lookup_policy
+                            .resolved_scope(value, &literal, Some(&prefixed), api)
+                            .await
+                            .context("Chat is outside TELEGRAM_ALLOWED_CHAT_IDS")?
+                    } else {
+                        bail!("Chat is outside TELEGRAM_ALLOWED_CHAT_IDS");
+                    }
+                }
+                None => {
+                    bail!("Chat is outside TELEGRAM_ALLOWED_CHAT_IDS");
+                }
+            };
             let whole_peer_required = whole_chat_lookup
                 || (matches!(
                     name,
@@ -631,7 +656,12 @@ impl AccessPolicy {
             // can grant access, and it must refer to the same numeric peer.
             let id = marked.parse::<i64>().ok()?;
             let bare_match = requested > 0
-                && (id == -requested || id.checked_add(1_000_000_000_000) == Some(-requested));
+                && (id == -requested
+                    || id.checked_add(1_000_000_000_000) == Some(-requested)
+                    || marked
+                        .strip_prefix("-100")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        == Some(requested));
             if requested != id && !bare_match {
                 return None;
             }

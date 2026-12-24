@@ -1,6 +1,6 @@
 use super::{
     chats::{chat_id, nonempty_text, optional_text, required_integer, with_account},
-    messaging::{parse_mode, validate_media_kind},
+    messaging::{parse_mode, validate_entities, validate_media_kind},
 };
 use crate::backend::Telegram;
 use anyhow::{Result, bail, ensure};
@@ -26,12 +26,20 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         "seconds must be between 1 and 604800"
     );
     let params = match name {
-        "send_timed_secret_message" => json!({
-            "chat_id": chat_id,
-            "message": nonempty_text(args, "message")?,
-            "seconds": seconds,
-            "parse_mode": parse_mode(args)?,
-        }),
+        "send_timed_secret_message" => {
+            let mode = parse_mode(args)?;
+            let entities = validate_entities(args, mode)?;
+            let mut params = json!({
+                "chat_id": chat_id,
+                "message": nonempty_text(args, "message")?,
+                "seconds": seconds,
+                "parse_mode": mode,
+            });
+            if let Some(entities) = entities {
+                params["entities"] = entities;
+            }
+            params
+        }
         "send_timed_secret_media" => {
             let file_path = nonempty_text(args, "file_path")?;
             let kind = optional_text(args, "kind")?.filter(|kind| !kind.is_empty());

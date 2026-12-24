@@ -18,7 +18,7 @@ use crate::backend::Telegram;
 use anyhow::Result;
 pub use chats::dialog_list_with_policy;
 pub use communities::community_read_with_policy;
-pub(crate) use communities::public_username;
+pub(crate) use communities::{public_username, resolve_peer_for_binding as resolve_community_peer};
 use serde_json::Value;
 
 pub fn invite_link_qr_in(state: &crate::state::State, args: &Value) -> Result<Value> {

@@ -41,10 +41,11 @@ pub(super) fn on_chat_closed(
 ) -> std::result::Result<(), SecretError> {
     if let Event::ChatClosed {
         chat_id,
+        reason,
         history_deleted,
-        ..
     } = event
     {
+        tracing::warn!(chat_id, reason, history_deleted, "Secret chat closed");
         // Ingress retains non-resumable paused custody even after a terminal event.
         transport.unregister_chat(chat_id);
         let cleared = if history_deleted {
@@ -55,6 +56,45 @@ pub(super) fn on_chat_closed(
         cleared.map_err(|_| SecretError::Storage)?;
     }
     Ok(())
+}
+
+pub(super) fn on_decrypt_failed(event: Event) -> std::result::Result<(), SecretError> {
+    if let Event::DecryptFailed { chat_id, reason } = event {
+        tracing::warn!(chat_id, reason, "Secret chat decryption failed");
+    }
+    Ok(())
+}
+
+pub(super) fn secret_error_detail(error: &SecretError) -> String {
+    let inner = match error {
+        SecretError::Context(ctx) => ctx.refusal(),
+        other => other,
+    };
+    let variant = match inner {
+        SecretError::Paused => "Paused",
+        SecretError::ChatClosed { .. } => "ChatClosed",
+        SecretError::ChatEnded { .. } => "ChatEnded",
+        SecretError::ChatNotReady { .. } => "ChatNotReady",
+        SecretError::ChatNotSendable { .. } => "ChatNotSendable",
+        SecretError::UnknownChat { .. } => "UnknownChat",
+        SecretError::Capacity => "Capacity",
+        SecretError::Media => "Media",
+        SecretError::MediaField { .. } => "MediaField",
+        SecretError::MediaKind { .. } => "MediaKind",
+        SecretError::MediaKindMismatch { .. } => "MediaKindMismatch",
+        SecretError::MediaCaption { .. } => "MediaCaption",
+        SecretError::SendPending { .. } => "SendPending",
+        SecretError::Storage => "Storage",
+        SecretError::Transport => "Transport",
+        SecretError::Authorization => "Authorization",
+        SecretError::IngressUnavailable => "IngressUnavailable",
+        SecretError::ManagerStopping => "ManagerStopping",
+        SecretError::NotRunning => "NotRunning",
+        SecretError::Sequence => "Sequence",
+        SecretError::ChatState => "ChatState",
+        _ => "SecretError",
+    };
+    format!("{variant}: {error}")
 }
 
 fn select_read_messages(
@@ -246,7 +286,7 @@ impl SecretRuntime {
                         .await?,
                 );
                 Ok(
-                    json!({"secret_chat_id":id,"chat_id":lifted(id),"message_id":message,"encoding":"base64","content":STANDARD.encode(&*bytes),"bytes":bytes.len(),"max_bytes":maximum,"content_file_created":false,"acknowledged":false}),
+                    json!({"secret_chat_id":id,"chat_id":lifted(id),"message_id":message,"message_id_str":message.to_string(),"encoding":"base64","content":STANDARD.encode(&*bytes),"bytes":bytes.len(),"max_bytes":maximum,"content_file_created":false,"acknowledged":false}),
                 )
             }
             "save_secret_media" | "receive_secret_media" => {
@@ -258,7 +298,7 @@ impl SecretRuntime {
                 let (saved_path, durable) = self
                     .write_media(&reference, message, path(&args, "destination"))
                     .await?;
-                let mut out = json!({"chat_id":lifted(id),"secret_chat_id":id,"message_id":message,"saved":true,"path":saved_path,"durability_confirmed":durable});
+                let mut out = json!({"chat_id":lifted(id),"secret_chat_id":id,"message_id":message,"message_id_str":message.to_string(),"saved":true,"path":saved_path,"durability_confirmed":durable});
                 if !durable {
                     out["warning"] = json!(
                         "Destination was published, but directory durability could not be confirmed."
@@ -282,7 +322,14 @@ impl SecretRuntime {
                         integer(&args, "reply_to_message_id"),
                     )
                     .await?;
-                Ok(self.sent_result(to, id, caption, true))
+                Ok(self.sent_result(
+                    to,
+                    id,
+                    caption,
+                    true,
+                    integer(&args, "reply_to_message_id"),
+                    None,
+                ))
             }
             "copy_into_secret_chat" => {
                 let target = alias_chat(&args, "to_chat_id", "to_secret_chat_id")?;
@@ -327,7 +374,7 @@ impl SecretRuntime {
                     .manager
                     .send_message(target, text, Some(Vec::new()), None)
                     .await?;
-                Ok(self.sent_result(target, sent, text, false))
+                Ok(self.sent_result(target, sent, text, false, None, None))
             }
             "delete_secret_message" => {
                 let id = id()?;
@@ -381,10 +428,11 @@ impl SecretRuntime {
             }
             "send_secret_screenshot_notification" => {
                 let id = id()?;
-                let random_ids: Vec<i64> = args["message_ids"]
-                    .as_array()
-                    .map(|items| items.iter().filter_map(Value::as_i64).collect())
-                    .unwrap_or_default();
+                let random_ids = if args["message_ids"].is_null() {
+                    Vec::new()
+                } else {
+                    ids(&args["message_ids"])?
+                };
                 let count = random_ids.len();
                 self.manager.screenshot(id, random_ids).await?;
                 Ok(json!({"chat_id":lifted(id),"secret_chat_id":id,"notified_count":count}))
@@ -497,14 +545,20 @@ impl SecretRuntime {
         let (formatted, entities) = if media {
             (text.to_owned(), None)
         } else {
-            format_message(text, args["parse_mode"].as_str())?
+            format_message(text, args["parse_mode"].as_str(), args.get("entities"))?
         };
         let options = if media {
             Some(self.file_options(args, text, reply)?)
         } else {
             None
         };
-        let previous = self.status(id)?.ttl;
+        let status = self.status(id)?;
+        let previous = status.ttl;
+        let negotiated_layer = status.capability_layer;
+        let dropped = entities
+            .as_deref()
+            .map(|list| entities_dropped_for_layer(list, negotiated_layer))
+            .unwrap_or_default();
         let timed = method.starts_with("send_timed_");
         let ttl = if timed {
             let ttl = i32::try_from(if args["seconds"].is_null() {
@@ -548,7 +602,7 @@ impl SecretRuntime {
                 .await
         } else {
             self.manager
-                .send_message(id, &formatted, entities, reply)
+                .send_message(id, &formatted, entities.clone(), reply)
                 .await
         };
         let observed_ttl = self.manager.status(id).map(|chat| chat.ttl).unwrap_or(ttl);
@@ -560,18 +614,33 @@ impl SecretRuntime {
         let msg = match sent {
             Ok(id) => id,
             Err(error) => {
-                return Err(anyhow::Error::new(error).context(if restoration.is_ok() {
-                    "Secret-chat send did not confirm"
+                let detail = secret_error_detail(&error);
+                let message = if restoration.is_ok() {
+                    format!("Secret-chat send did not confirm ({detail})")
                 } else {
-                    "Secret-chat send did not confirm and the prior timer could not be restored"
-                }));
+                    format!(
+                        "Secret-chat send did not confirm and the prior timer could not be restored ({detail})"
+                    )
+                };
+                return Err(anyhow::Error::new(error).context(message));
             }
         };
         let mut result = if observed_ttl == 0 {
-            self.sent_result(id, msg, &formatted, media)
+            self.sent_result(id, msg, &formatted, media, reply, entities.as_deref())
         } else {
-            json!({"chat_id":id,"message_id":msg})
+            let mut out = json!({"chat_id":id,"message_id":msg,"message_id_str":msg.to_string()});
+            if let Some(reply_id) = reply {
+                out["reply_to_message_id"] = json!(reply_id);
+                out["reply_to_message_id_str"] = json!(reply_id.to_string());
+            }
+            out
         };
+        if !dropped.is_empty() {
+            result["negotiated_layer"] = json!(negotiated_layer);
+            result["dropped_entities"] = json!(dropped);
+            result["entities_warning"] =
+                json!("Some entities require a higher secret-chat layer and were omitted");
+        }
         result["ttl_seconds"] = json!(observed_ttl);
         if timed && observed_ttl != ttl {
             result["requested_ttl_seconds"] = json!(ttl);
@@ -638,18 +707,61 @@ impl SecretRuntime {
         })
     }
 
-    fn sent_result(&self, id: i32, random_id: i64, text: &str, media: bool) -> Value {
-        let mut result = json!({"chat_id":id,"message_id":random_id});
-        if self.record_sent(id, random_id, text, media).is_err() {
+    fn sent_result(
+        &self,
+        id: i32,
+        random_id: i64,
+        text: &str,
+        media: bool,
+        reply_to: Option<i64>,
+        entities: Option<&[tl::enums::MessageEntity]>,
+    ) -> Value {
+        let mut result =
+            json!({"chat_id":id,"message_id":random_id,"message_id_str":random_id.to_string()});
+        if let Some(reply_id) = reply_to {
+            result["reply_to_message_id"] = json!(reply_id);
+            result["reply_to_message_id_str"] = json!(reply_id.to_string());
+        }
+        if self
+            .record_sent(id, random_id, text, media, reply_to, entities)
+            .is_err()
+        {
             result["history_warning"] =
                 json!("Telegram confirmed the send, but local history could not be saved");
         }
         result
     }
 
-    fn record_sent(&self, id: i32, random_id: i64, text: &str, media: bool) -> Result<()> {
+    fn record_sent(
+        &self,
+        id: i32,
+        random_id: i64,
+        text: &str,
+        media: bool,
+        reply_to: Option<i64>,
+        entities: Option<&[tl::enums::MessageEntity]>,
+    ) -> Result<()> {
         if self.manager.status(id)?.ttl == 0 {
-            let row = row(random_id, true, text, 0, media);
+            let mut row = row(random_id, true, text, 0, media);
+            if let Some(reply_id) = reply_to {
+                row["reply_to_message_id"] = json!(reply_id);
+                row["reply_to_message_id_str"] = json!(reply_id.to_string());
+            }
+            if let Some(list) = entities.filter(|list| !list.is_empty()) {
+                use grammers_tl_types::{Deserializable, Serializable};
+                let converted: Vec<_> = list
+                    .iter()
+                    .filter_map(|e| {
+                        numera_grammers_secret_chat::enums::MessageEntity::from_bytes(&e.to_bytes())
+                            .ok()
+                    })
+                    .collect();
+                if !converted.is_empty() {
+                    row["entities"] = json!(super::super::history::format::serialize_entities(
+                        &converted
+                    ));
+                }
+            }
             self.history.append(id, row.clone(), None)?;
             self.history.archive_row(&self.state, id, &row)?;
         }

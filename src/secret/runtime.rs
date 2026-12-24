@@ -262,19 +262,28 @@ impl SecretRuntime {
         id: i64,
         destination: Option<&Path>,
     ) -> Result<(PathBuf, bool)> {
-        let path = export::output(
-            &self.state,
-            destination,
-            &format!("secret-{}-{id}.bin", reference.chat_id),
-        )?;
-        ensure!(
-            !super::plain_file(&path)?,
-            "Secret-chat media destination already exists"
-        );
         let bytes = Zeroizing::new(
             self.manager
                 .receive_file_with_limit(reference, MAX_BYTES)
                 .await?,
+        );
+        let media = {
+            use grammers_tl_types::Deserializable;
+            numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
+                reference.media_bytes(),
+            )
+            .ok()
+        };
+        let filename = super::history::format::media_filename(
+            reference.chat_id,
+            id,
+            media.as_ref(),
+            Some(&bytes),
+        );
+        let path = export::output(&self.state, destination, &filename)?;
+        ensure!(
+            !super::plain_file(&path)?,
+            "Secret-chat media destination already exists"
         );
         match write_atomic(&path, &bytes, false) {
             Ok(()) => Ok((path, true)),
@@ -330,11 +339,18 @@ impl SecretRuntime {
                 .is_some_and(|kind| !matches!(kind, "text" | "service"))
                 && let Some(id) = message_id(row)
             {
-                let name = format!("secret-{chat_id}-{id}.bin");
-                let source = source.join(&name);
-                if !super::plain_file(&source)? && row["is_outgoing"] == true {
-                    continue;
-                }
+                let Some((source, name)) = super::history::find_archived_media(
+                    &source,
+                    chat_id,
+                    id,
+                    row["saved_media_file"].as_str(),
+                )?
+                else {
+                    if row["is_outgoing"] == true {
+                        continue;
+                    }
+                    bail!("Secret-chat archived media is missing; history file was retained");
+                };
                 let source = self.state.resolve_file(&source, FileAccess::Read).context(
                     "Secret-chat archived media is unavailable; history file was retained",
                 )?;
@@ -421,11 +437,25 @@ fn delivery_snapshot(
     use grammers_tl_types::Deserializable;
     use numera_grammers_secret_chat::enums::DecryptedMessage as Message;
     let message = numera_grammers_secret_chat::framing::unwrap(&delivery.message.body)?.message;
-    let (id, text, ttl, media) = match message {
-        Message::Message(m) => (m.random_id, m.message, m.ttl, m.media),
-        Message::Legacy36b091de(m) => (m.random_id, m.message, m.ttl, m.media),
-        Message::Legacy204d3878(m) => (m.random_id, m.message, m.ttl, Some(m.media)),
-        Message::Legacy1f814f1f(m) => (m.random_id, m.message, 0, Some(m.media)),
+    let (id, text, ttl, media, entities, reply_to) = match message {
+        Message::Message(m) => (
+            m.random_id,
+            m.message,
+            m.ttl,
+            m.media,
+            m.entities,
+            m.reply_to_random_id,
+        ),
+        Message::Legacy36b091de(m) => (
+            m.random_id,
+            m.message,
+            m.ttl,
+            m.media,
+            m.entities,
+            m.reply_to_random_id,
+        ),
+        Message::Legacy204d3878(m) => (m.random_id, m.message, m.ttl, Some(m.media), None, None),
+        Message::Legacy1f814f1f(m) => (m.random_id, m.message, 0, Some(m.media), None, None),
         _ => return Ok(None),
     };
     let reference = match (media.as_ref(), delivery.message.file.as_deref()) {
@@ -441,7 +471,15 @@ fn delivery_snapshot(
         }
         _ => None,
     };
-    let mut row = super::history::received_row(id, &text, ttl, media.as_ref(), reference.is_some());
+    let mut row = super::history::received_row(
+        id,
+        &text,
+        ttl,
+        media.as_ref(),
+        reference.is_some(),
+        entities.as_deref(),
+        reply_to,
+    );
     let date = jiff::Timestamp::from_second(i64::from(delivery.message.date))
         .context("Invalid secret-chat delivery date")?;
     row["date"] = serde_json::json!(crate::time::format_utc_rfc3339(date));
@@ -560,16 +598,19 @@ impl Prepared {
                         .archive_row(&runtime.state, message.chat_id, &row)
                         .map_err(|_| SecretError::Storage)?
                         && let Some(reference) = &message.media_reference
+                        && super::history::find_archived_media(
+                            &folder,
+                            message.chat_id,
+                            message.random_id,
+                            None,
+                        )
+                        .map_err(|_| SecretError::Storage)?
+                        .is_none()
                     {
-                        let name = format!("secret-{}-{}.bin", message.chat_id, message.random_id);
-                        if !super::plain_file(&folder.join(name))
-                            .map_err(|_| SecretError::Storage)?
-                        {
-                            runtime
-                                .write_media(reference, message.random_id, Some(&folder))
-                                .await
-                                .map_err(|_| SecretError::Storage)?;
-                        }
+                        runtime
+                            .write_media(reference, message.random_id, Some(&folder))
+                            .await
+                            .map_err(|_| SecretError::Storage)?;
                     }
                     Ok(())
                 }
@@ -591,6 +632,10 @@ impl Prepared {
             .on("ChatClosed", label, move |event| {
                 calls::on_chat_closed(&transport, &history, event)
             })
+            .map_err(register)?;
+        runtime
+            .manager
+            .on("DecryptFailed", label, calls::on_decrypt_failed)
             .map_err(register)?;
         let pending = ingress
             .pending_batches()

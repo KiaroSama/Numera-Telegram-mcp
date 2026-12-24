@@ -339,7 +339,7 @@ fn production_tracing_events_do_not_log_raw_values_or_format_errors() {
     }
     let mut offenders = Vec::new();
     let pattern = regex::Regex::new(r"tracing::(?:error|warn|info|debug|trace)!\s*\(").unwrap();
-    let allowed=regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action)\s*,\s*)?"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
+    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
     scan(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
         &mut offenders,
@@ -390,7 +390,7 @@ fn log_arguments_are_static(allowed: &regex::Regex, body: &str) -> bool {
 
 #[test]
 fn implicit_capture_fields_are_rejected_but_escaped_literal_braces_remain_static() {
-    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action)\s*,\s*)?"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
+    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
     for body in [
         r#""session={session}""#,
         r#""value={session:?}""#,
@@ -405,6 +405,8 @@ fn implicit_capture_fields_are_rejected_but_escaped_literal_braces_remain_static
         r#""Static message""#,
         r#""Escaped {{literal}} braces""#,
         r#"version = env!("CARGO_PKG_VERSION"), "Static event""#,
+        r#"chat_id, reason, history_deleted, "Secret chat closed""#,
+        r#"chat_id, reason, "Secret chat decryption failed""#,
     ] {
         assert!(log_arguments_are_static(&allowed, body));
     }

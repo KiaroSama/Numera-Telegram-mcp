@@ -25,6 +25,19 @@ pub const NAMES: &[&str] = &[
     "unban_community_member",
 ];
 
+fn find_joined_community<'a>(joined: &'a Value, trimmed: &str) -> Result<Option<&'a Value>> {
+    let bare = trimmed.strip_prefix("-100").unwrap_or(trimmed);
+    let parsed_bare = bare.parse::<i64>().ok();
+    Ok(array(joined, "chats")?.iter().find(|c| {
+        if kind(c) != "community" {
+            return false;
+        }
+        let cid = int_value(&c["id"], "community id").ok();
+        (parsed_bare.is_some_and(|n| n > 0) && cid == parsed_bare)
+            || row_identity(c).as_deref() == Some(trimmed)
+    }))
+}
+
 pub(super) async fn resolve(api: &dyn Telegram, value: &Value) -> Result<(Value, Value)> {
     let raw = value
         .as_str()
@@ -35,13 +48,36 @@ pub(super) async fn resolve(api: &dyn Telegram, value: &Value) -> Result<(Value,
     let id: i64 = bare
         .parse()
         .context("Not a community id; list_my_communities shows joined communities")?;
-    ensure!(id > 0, "Community id must be positive");
+    ensure!(id != 0, "Community id must be non-zero");
     let joined = joined(api).await?;
-    let community = array(&joined, "chats")?
-        .iter()
-        .find(|c| kind(c) == "community" && int_value(&c["id"], "community id").ok() == Some(id))
+    let community = find_joined_community(&joined, trimmed)?
         .context("This community is not among the account's communities; no change was sent")?;
     Ok((community.clone(), input_channel(community)?))
+}
+
+pub(crate) async fn resolve_peer_for_binding(api: &dyn Telegram, value: &Value) -> Result<Value> {
+    let raw = value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string());
+    let trimmed = raw.trim();
+    if trimmed
+        .strip_prefix("-100")
+        .unwrap_or(trimmed)
+        .parse::<i64>()
+        .is_ok()
+        && let Ok(joined) = joined(api).await
+        && joined.get("chats").and_then(Value::as_array).is_some()
+    {
+        let community = find_joined_community(&joined, trimmed)?
+            .context("This community is not among the account's communities; no change was sent")?;
+        return Ok(json!({
+            "_": "inputPeerChannel",
+            "channel_id": community["id"],
+            "access_hash": req(community, "access_hash")?,
+        }));
+    }
+    api.resolve_peer(value).await
 }
 
 async fn joined(api: &dyn Telegram) -> Result<Value> {

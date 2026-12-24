@@ -73,7 +73,12 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 for item in items {
                     let id = item
                         .as_i64()
-                        .ok_or_else(|| anyhow::anyhow!("message_ids entries must be integers"))?;
+                        .or_else(|| item.as_str()?.trim().parse::<i64>().ok())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "message_ids entries must be integers or decimal strings"
+                            )
+                        })?;
                     ids.push(id);
                 }
             }
@@ -193,6 +198,15 @@ mod tests {
                 &json!({"chat_id":7,"message_ids":too_many})
             )
             .is_err()
+        );
+        let with_str = payload(
+            "send_secret_screenshot_notification",
+            &json!({"chat_id":7,"message_ids":["-837796895516704230", 5]}),
+        )
+        .unwrap();
+        assert_eq!(
+            with_str["message_ids"],
+            json!([-837_796_895_516_704_230_i64, 5])
         );
     }
 }

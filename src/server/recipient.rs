@@ -217,7 +217,11 @@ pub(super) async fn bind(
             } else {
                 peer_selector(input)?
             };
-            let peer = bound.resolve_peer(&normalized).await?;
+            let peer = if pointer == "/community" {
+                crate::tools::identity::resolve_community_peer(&bound, &normalized).await?
+            } else {
+                bound.resolve_peer(&normalized).await?
+            };
             if name == "list_peer_gifts" {
                 anyhow::ensure!(
                     matches!(

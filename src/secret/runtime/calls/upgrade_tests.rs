@@ -167,3 +167,23 @@ async fn chat_transport_retires_only_after_committed_close_or_confirmed_forget()
     transport.register_chat(id, 34).unwrap();
     assert!(history.is_forgotten(id).unwrap());
 }
+
+#[test]
+fn decrypt_failed_and_send_error_details_surface_root_causes() {
+    on_decrypt_failed(Event::DecryptFailed {
+        chat_id: 7,
+        reason: "mac_mismatch",
+    })
+    .unwrap();
+    assert!(secret_error_detail(&SecretError::Paused).contains("Paused"));
+    assert!(secret_error_detail(&SecretError::ChatClosed { chat_id: 7 }).contains("ChatClosed"));
+    assert!(secret_error_detail(&SecretError::Capacity).contains("Capacity"));
+    assert!(secret_error_detail(&SecretError::Media).contains("Media"));
+    assert!(
+        secret_error_detail(&SecretError::ChatNotSendable {
+            chat_id: 7,
+            state: ChatState::Waiting,
+        })
+        .contains("ChatNotSendable")
+    );
+}

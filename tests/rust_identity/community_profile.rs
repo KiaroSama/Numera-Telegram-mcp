@@ -393,3 +393,54 @@ async fn nonexistent_profile_photo_id_does_not_delete_current_photo() {
     );
     assert!(m.sent("photos.deletePhotos").is_empty());
 }
+
+#[tokio::test]
+async fn usernameless_community_resolves_without_username_for_photo_and_rename() {
+    let joined = json!({"chats":[{
+        "_":"community",
+        "id":"1097803126720",
+        "access_hash":"99999",
+        "title":"Private Community",
+        "creator":true
+    }]});
+    let m = Mock::new();
+    let policy = AccessPolicy::parse(None).unwrap();
+    for selector in [
+        json!(1_097_803_126_720_i64),
+        json!("-1001097803126720"),
+        json!("-2097803126720"),
+    ] {
+        // AccessPolicy::parse(None) is disabled so scoped() returns before resolving;
+        // only run() calls communities.getJoinedCommunities.
+        m.reply("communities.getJoinedCommunities", joined.clone());
+        m.reply("channels.editPhoto", json!({"updates":[]}));
+        let args = json!({"community": selector, "file_path": "pic.png"});
+        policy
+            .check("set_community_photo", &args, &m)
+            .await
+            .unwrap();
+        run(&m, "set_community_photo", args).await.unwrap();
+    }
+    assert_eq!(m.sent("channels.editPhoto").len(), 3);
+    assert_eq!(
+        m.sent("channels.editPhoto")[0]["channel"]["channel_id"],
+        "1097803126720"
+    );
+    assert_eq!(
+        m.sent("channels.editPhoto")[0]["channel"]["access_hash"],
+        "99999"
+    );
+    // Allowlist check accepts both -100-prefixed and row_identity marked forms.
+    for allowed in ["-1001097803126720", "-2097803126720"] {
+        m.reply("communities.getJoinedCommunities", joined.clone());
+        let policy = AccessPolicy::parse(Some(allowed)).unwrap();
+        policy
+            .check(
+                "rename_community",
+                &json!({"community": "1097803126720", "title": "Updated"}),
+                &m,
+            )
+            .await
+            .unwrap();
+    }
+}
