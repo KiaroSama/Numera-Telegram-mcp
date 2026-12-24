@@ -94,7 +94,7 @@ fn badge_payload(percent: f64) -> serde_json::Value {
         "schemaVersion": 1,
         "label": "coverage",
         "message": format!("{percent:.2}%"),
-        "color": "0d9488",
+        "color": if percent > 85.0 { "brightgreen" } else { "red" },
     })
 }
 

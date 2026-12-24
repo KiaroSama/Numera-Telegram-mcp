@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.8) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.9) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -85,6 +85,16 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-25, v3.10.16)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v0.9.9`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.9) (`9bde24927cae7befd9609d8a3c3b689ccc914232`): picks up 27 Layer 151+ incoming TL compatibility constructors (`schema/end-to-end.tl`, 90 -> 117, `MAX_LAYER = 144` unchanged), non-secret `WireDiagnostic` logging, `PauseReason::Protocol` for `mark_nonresumable`, `StickerMasked`/`VideoModern` caption guards, and 2.86x faster wire validation.
+- Map the new Layer 151+ `DocumentAttribute::{StickerMasked, VideoModern, CustomEmoji}` variants in `document_kind` and `attr_sticker_alt`, and serialize `MentionName`, `MentionName64`, `Phone`, `Cashtag`, `BankCard`, `BlockquoteCollapsible`, and `FormattedDate` in `src/secret/history/format.rs`.
+- Upgrade `rpassword` from `7.5.5` to `8.0.0` (verified `prompt_password` signature unchanged; both callers checked).
+- Speed up `src/text_fidelity.rs` (stack buffer for RGI tag sequence validation and direct range checks replacing Indic regex evaluation), `src/safeguard/taint.rs` (single-pass byte pre-filter skipping unused regexes and `&'static str` kinds), and `src/secret/history/format.rs` (pre-allocated `serialize_entities` output).
+- Switch live coverage badge JSON in `src/bin/ci/coverage.rs` to semantic `brightgreen` (`> 85%`) / `red` (`<= 85%`).
+- Add `.github/workflows/workflow-lint.yml` (`actionlint` + `zizmor`), `.github/zizmor.yml` (documented `self-repository` suppression for `actionlint 1.7.12` compatibility), fix `SC2034` in `.github/workflows/docker-build.yml`, and bump `taiki-e/install-action` to `v2.91.6`.
+- Refresh active doc references (`rmcp 3.17.0` in `docs/MIGRATION.md`, `3.10.16` across all 16 plugin manifests and docs).
 
 ### Release notes (2026-12-24, v3.10.15)
 

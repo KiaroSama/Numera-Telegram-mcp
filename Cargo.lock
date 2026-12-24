@@ -1104,7 +1104,7 @@ dependencies = [
 [[package]]
 name = "grammers-client"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=6bd2fc04625452d72446e839bd56c0c5a090c8fb#6bd2fc04625452d72446e839bd56c0c5a090c8fb"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
 dependencies = [
  "futures-util",
  "grammers-crypto",
@@ -1157,7 +1157,7 @@ dependencies = [
 [[package]]
 name = "grammers-mtsender"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=6bd2fc04625452d72446e839bd56c0c5a090c8fb#6bd2fc04625452d72446e839bd56c0c5a090c8fb"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
 dependencies = [
  "bytes",
  "grammers-mtproto",
@@ -1175,7 +1175,7 @@ dependencies = [
 [[package]]
 name = "grammers-session"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=6bd2fc04625452d72446e839bd56c0c5a090c8fb#6bd2fc04625452d72446e839bd56c0c5a090c8fb"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
 dependencies = [
  "grammers-tl-types",
  "tracing",
@@ -2125,8 +2125,8 @@ dependencies = [
 
 [[package]]
 name = "numera-grammers-secret-chat"
-version = "0.9.8"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=6bd2fc04625452d72446e839bd56c0c5a090c8fb#6bd2fc04625452d72446e839bd56c0c5a090c8fb"
+version = "0.9.9"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-mcp"
-version = "3.10.15"
+version = "3.10.16"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2953,13 +2953,13 @@ dependencies = [
 
 [[package]]
 name = "rpassword"
-version = "7.5.5"
+version = "8.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+checksum = "31faf93cc417e2ac862450bc241c6ec2453ad2e35cf3a6721e5fd5617ef6de8f"
 dependencies = [
  "libc",
  "rtoolbox",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

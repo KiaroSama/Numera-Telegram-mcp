@@ -113,6 +113,21 @@ struct Tracked(char, usize, usize, bool);
 #[inline]
 fn re_hit(idx: usize, ch: char) -> bool {
     let cp = ch as u32;
+    if idx == 4 {
+        return matches!(
+            cp,
+            0x0915..=0x0939
+                | 0x0958..=0x095F
+                | 0x0995..=0x09B9
+                | 0x09DC..=0x09DF
+                | 0x0A95..=0x0AB9
+                | 0x0B15..=0x0B39
+                | 0x0B5C..=0x0B5D
+                | 0x0B5F
+                | 0x0C15..=0x0C39
+                | 0x0D15..=0x0D3A
+        );
+    }
     // Fast-reject verified pure letter/digit blocks before calling Regex::is_match.
     let is_common_letter_or_digit = matches!(
         cp,
@@ -127,10 +142,17 @@ fn re_hit(idx: usize, ch: char) -> bool {
     if is_common_letter_or_digit {
         return false;
     }
-    if idx == 0 && matches!(cp, 0x064B..=0x065F | 0x06EE..=0x06FF) {
-        return false;
+    if idx == 0 {
+        if matches!(cp, 0x064B..=0x065F | 0x06EE..=0x06FF) {
+            return false;
+        }
+        if matches!(cp, 0x180E | 0x2028 | 0x2029 | 0xE0000..=0xE007F) {
+            return true;
+        }
+    } else if idx == 1 && matches!(cp, 0x200C | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F) {
+        return true;
     }
-    static RE: OnceLock<[Option<Regex>; 5]> = OnceLock::new();
+    static RE: OnceLock<[Option<Regex>; 4]> = OnceLock::new();
     let set = RE.get_or_init(|| {
         [
             Regex::new(r"^[\p{Cc}\p{Cf}\u{180E}\u{2028}\u{2029}\u{E0000}-\u{E007F}]$").ok(),
@@ -138,7 +160,6 @@ fn re_hit(idx: usize, ch: char) -> bool {
                 .ok(),
             Regex::new(r"^\p{Mc}$").ok(),
             Regex::new(r"^\p{Extended_Pictographic}$").ok(),
-            Regex::new(r"^[\u{0915}-\u{0939}\u{0958}-\u{095F}\u{0995}-\u{09B9}\u{09DC}-\u{09DF}\u{0A95}-\u{0AB9}\u{0B15}-\u{0B39}\u{0B5C}\u{0B5D}\u{0B5F}\u{0C15}-\u{0C39}\u{0D15}-\u{0D3A}]$").ok(),
         ]
     });
     let mut buf = [0u8; 4];
@@ -159,17 +180,21 @@ pub fn is_valid_rgi_tag_sequence(chars: &[char], start: usize, end: usize) -> bo
     let Some(spec) = chars[start..end].strip_suffix(&[TAG_END]) else {
         return false;
     };
-    let valid_spec = !spec.is_empty()
-        && 2 + spec.len() <= 32
-        && spec.iter().all(|&c| matches!(c as u32, 0xE0020..=0xE007E));
-    if !valid_spec {
+    if spec.is_empty() || 2 + spec.len() > 32 {
         return false;
     }
-    let dec: String = spec
-        .iter()
-        .filter_map(|&c| char::from_u32(c as u32 - 0xE0000))
-        .collect();
-    RGI_TAG_SPECS.contains(&dec.as_str())
+    let mut buf = [0u8; 30];
+    for (dst, &c) in buf.iter_mut().zip(spec.iter()) {
+        let cp = c as u32;
+        if !(0xE0020..=0xE007E).contains(&cp) {
+            return false;
+        }
+        *dst = (cp - 0xE0000) as u8;
+    }
+    let Ok(dec) = std::str::from_utf8(&buf[..spec.len()]) else {
+        return false;
+    };
+    RGI_TAG_SPECS.contains(&dec)
 }
 
 /// Returns `true` for disallowed `Cc`/`Cf`, bidi overrides/isolates, stray tags,

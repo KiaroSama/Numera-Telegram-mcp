@@ -1,0 +1,6 @@
+# zizmor 1.33.1 recommends GitHub's July 2026 `$/...` self-repository syntax,
+# which actionlint 1.7.12 rejects as invalid workflow-call/action references.
+# Keep `./...` until actionlint supports `$/...`.
+rules:
+  self-repository:
+    disable: true

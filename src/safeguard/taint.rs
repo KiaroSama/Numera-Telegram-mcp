@@ -69,6 +69,24 @@ impl Account {
 }
 
 fn fragments(text: &str) -> Vec<(String, String)> {
+    // Single-pass byte pre-filter skips regex engines on ordinary messages.
+    let (mut has_url_hint, mut has_at, mut ascii_digits) = (false, false, 0u8);
+    for &b in text.as_bytes() {
+        match b {
+            b'.' | b':' => has_url_hint = true,
+            b'@' => has_at = true,
+            b'0'..=b'9' if ascii_digits < 8 => {
+                ascii_digits += 1;
+            }
+            _ => {}
+        }
+        if has_url_hint && has_at && ascii_digits >= 8 {
+            break;
+        }
+    }
+    if !has_url_hint && !has_at && ascii_digits < 8 {
+        return Vec::new();
+    }
     static PATTERNS: OnceLock<Vec<(&str, Regex)>> = OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
         vec![
@@ -89,6 +107,12 @@ fn fragments(text: &str) -> Vec<(String, String)> {
     });
     let mut found = Vec::new();
     for (kind, pattern) in patterns {
+        if (*kind == "url" && !has_url_hint)
+            || (*kind == "username" && !has_at)
+            || (*kind == "phone" && ascii_digits < 8)
+        {
+            continue;
+        }
         for item in pattern.find_iter(text) {
             if *kind == "username"
                 && item.start() > 0

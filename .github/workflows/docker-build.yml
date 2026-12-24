@@ -82,7 +82,7 @@ jobs:
           container=$(docker run -d --volume numera-telegram-mcp-ci-state:/data numera-telegram-mcp:ci serve --http 127.0.0.1:0)
           trap 'docker rm -f "$container" >/dev/null' EXIT
           record=/data/state/numera-telegram-mcp/http-service.json
-          for attempt in {1..60}; do
+          for _attempt in {1..60}; do
             if docker exec "$container" sh -c 'test -s "$1" && grep -q pid "$1"' sh "$record"; then
               break
             fi

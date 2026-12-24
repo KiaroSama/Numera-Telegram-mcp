@@ -133,7 +133,10 @@ pub(super) fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
     if attributes.iter().any(|attribute| {
         matches!(
             attribute,
-            Attribute::Sticker(_) | Attribute::StickerLegacyfb0a5727
+            Attribute::Sticker(_)
+                | Attribute::StickerMasked(_)
+                | Attribute::StickerLegacyfb0a5727
+                | Attribute::CustomEmoji(_)
         )
     }) {
         return "sticker";
@@ -146,6 +149,11 @@ pub(super) fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
     }
     if let Some(kind) = attributes.iter().find_map(|attribute| match attribute {
         Attribute::Video(video) => Some(if video.round_message {
+            "video_note"
+        } else {
+            "video"
+        }),
+        Attribute::VideoModern(video) => Some(if video.round_message {
             "video_note"
         } else {
             "video"
@@ -183,14 +191,18 @@ fn attr_sticker_alt(attributes: &[DocumentAttribute]) -> Option<&str> {
         DocumentAttribute::Sticker(sticker) if !sticker.alt.is_empty() => {
             Some(sticker.alt.as_str())
         }
+        DocumentAttribute::StickerMasked(sticker) if !sticker.alt.is_empty() => {
+            Some(sticker.alt.as_str())
+        }
+        DocumentAttribute::CustomEmoji(emoji) if !emoji.alt.is_empty() => Some(emoji.alt.as_str()),
         _ => None,
     })
 }
 
 pub(crate) fn serialize_entities(entities: &[MessageEntity]) -> Vec<Value> {
-    entities
-        .iter()
-        .map(|entity| match entity {
+    let mut out = Vec::with_capacity(entities.len());
+    for entity in entities {
+        out.push(match entity {
             MessageEntity::Unknown(e) => {
                 json!({"type": "unknown", "offset": e.offset, "length": e.length})
             }
@@ -239,6 +251,12 @@ pub(crate) fn serialize_entities(entities: &[MessageEntity]) -> Vec<Value> {
             MessageEntity::Blockquote(e) => {
                 json!({"type": "blockquote", "offset": e.offset, "length": e.length})
             }
+            MessageEntity::BlockquoteCollapsible(e) => json!({
+                "type": "blockquote",
+                "offset": e.offset,
+                "length": e.length,
+                "collapsed": e.collapsed,
+            }),
             MessageEntity::Spoiler(e) => {
                 json!({"type": "spoiler", "offset": e.offset, "length": e.length})
             }
@@ -252,8 +270,42 @@ pub(crate) fn serialize_entities(entities: &[MessageEntity]) -> Vec<Value> {
                     "custom_emoji_id": id,
                 })
             }
-        })
-        .collect()
+            MessageEntity::MentionName(e) => json!({
+                "type": "mention_name",
+                "offset": e.offset,
+                "length": e.length,
+                "user_id": e.user_id,
+            }),
+            MessageEntity::MentionName64(e) => json!({
+                "type": "mention_name",
+                "offset": e.offset,
+                "length": e.length,
+                "user_id": e.user_id,
+            }),
+            MessageEntity::Phone(e) => {
+                json!({"type": "phone", "offset": e.offset, "length": e.length})
+            }
+            MessageEntity::Cashtag(e) => {
+                json!({"type": "cashtag", "offset": e.offset, "length": e.length})
+            }
+            MessageEntity::BankCard(e) => {
+                json!({"type": "bank_card", "offset": e.offset, "length": e.length})
+            }
+            MessageEntity::FormattedDate(e) => json!({
+                "type": "formatted_date",
+                "offset": e.offset,
+                "length": e.length,
+                "date": e.date,
+                "relative": e.relative,
+                "short_time": e.short_time,
+                "long_time": e.long_time,
+                "short_date": e.short_date,
+                "long_date": e.long_date,
+                "day_of_week": e.day_of_week,
+            }),
+        });
+    }
+    out
 }
 
 fn safe_extension(candidate: &str) -> Option<String> {
@@ -553,5 +605,121 @@ mod tests {
         assert_eq!(parse_saved_media_id(&prefix, &sample_jpg), Some(sample_id));
         assert_eq!(parse_saved_media_id(&prefix, &sample_bin), Some(42));
         assert_eq!(parse_saved_media_id(&prefix, &sample_json), None);
+    }
+
+    #[test]
+    fn maps_layer151_attributes_entities_and_protocol_pause_reason() {
+        use numera_grammers_secret_chat::custody::PauseReason;
+        use numera_grammers_secret_chat::types::{
+            DocumentAttributeCustomEmoji, DocumentAttributeStickerMasked,
+            DocumentAttributeVideoModern, InputStickerSetEmpty, MessageEntityBankCard,
+            MessageEntityBlockquoteCollapsible, MessageEntityCashtag, MessageEntityFormattedDate,
+            MessageEntityMentionName, MessageEntityMentionName64, MessageEntityPhone,
+        };
+        let masked: DocumentAttribute = DocumentAttributeStickerMasked {
+            mask: false,
+            alt: "🎭".into(),
+            stickerset: InputStickerSetEmpty {}.into(),
+            mask_coords: None,
+        }
+        .into();
+        let emoji: DocumentAttribute = DocumentAttributeCustomEmoji {
+            free: true,
+            text_color: false,
+            alt: "✨".into(),
+            stickerset: InputStickerSetEmpty {}.into(),
+        }
+        .into();
+        let video_note: DocumentAttribute = DocumentAttributeVideoModern {
+            round_message: true,
+            supports_streaming: true,
+            nosound: false,
+            duration: 3.5,
+            w: 240,
+            h: 240,
+            preload_prefix_size: None,
+            video_start_ts: None,
+            video_codec: Some("h264".into()),
+        }
+        .into();
+        let video: DocumentAttribute = DocumentAttributeVideoModern {
+            round_message: false,
+            supports_streaming: true,
+            nosound: false,
+            duration: 5.0,
+            w: 640,
+            h: 360,
+            preload_prefix_size: None,
+            video_start_ts: None,
+            video_codec: None,
+        }
+        .into();
+        assert_eq!(document_kind(std::slice::from_ref(&masked)), "sticker");
+        assert_eq!(attr_sticker_alt(&[masked]), Some("🎭"));
+        assert_eq!(document_kind(std::slice::from_ref(&emoji)), "sticker");
+        assert_eq!(attr_sticker_alt(&[emoji]), Some("✨"));
+        assert_eq!(document_kind(&[video_note]), "video_note");
+        assert_eq!(document_kind(&[video]), "video");
+        let entities = serialize_entities(&[
+            MessageEntityMentionName {
+                offset: 0,
+                length: 3,
+                user_id: 77,
+            }
+            .into(),
+            MessageEntityMentionName64 {
+                offset: 4,
+                length: 3,
+                user_id: 5_000_000_000,
+            }
+            .into(),
+            MessageEntityPhone {
+                offset: 8,
+                length: 6,
+            }
+            .into(),
+            MessageEntityCashtag {
+                offset: 15,
+                length: 4,
+            }
+            .into(),
+            MessageEntityBankCard {
+                offset: 20,
+                length: 4,
+            }
+            .into(),
+            MessageEntityBlockquoteCollapsible {
+                collapsed: true,
+                offset: 25,
+                length: 5,
+            }
+            .into(),
+            MessageEntityFormattedDate {
+                relative: true,
+                short_time: false,
+                long_time: false,
+                short_date: true,
+                long_date: false,
+                day_of_week: false,
+                offset: 31,
+                length: 4,
+                date: 1_700_000_000,
+            }
+            .into(),
+        ]);
+        assert_eq!(entities.len(), 7);
+        assert_eq!(entities[0]["type"], "mention_name");
+        assert_eq!(entities[0]["user_id"], 77);
+        assert_eq!(entities[1]["user_id"], 5_000_000_000_i64);
+        assert_eq!(entities[2]["type"], "phone");
+        assert_eq!(entities[3]["type"], "cashtag");
+        assert_eq!(entities[4]["type"], "bank_card");
+        assert_eq!(entities[5]["type"], "blockquote");
+        assert_eq!(entities[5]["collapsed"], true);
+        assert_eq!(entities[6]["type"], "formatted_date");
+        assert_eq!(entities[6]["date"], 1_700_000_000);
+        assert_eq!(entities[6]["relative"], true);
+        assert_eq!(entities[6]["short_date"], true);
+        assert_eq!(format!("{:?}", PauseReason::Protocol), "Protocol");
     }
 }

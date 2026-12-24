@@ -204,7 +204,16 @@ fn coverage_badge_payload_formats_shields_endpoint_json() {
             "schemaVersion": 1,
             "label": "coverage",
             "message": "87.19%",
-            "color": "0d9488",
+            "color": "brightgreen",
+        })
+    );
+    assert_eq!(
+        badge_payload(85.0),
+        serde_json::json!({
+            "schemaVersion": 1,
+            "label": "coverage",
+            "message": "85.00%",
+            "color": "red",
         })
     );
 }
