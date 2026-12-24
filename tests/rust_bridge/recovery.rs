@@ -17,11 +17,15 @@ async fn bridge_reuses_stdio_after_the_owner_exits_during_idle() {
         )
         .await;
     let next = discovery(&fixture);
-    let replacement = (next["pid"] != first["pid"]).then(|| Daemon::owned(&next));
-    assert_ne!(next["pid"], first["pid"], "No replacement owner published");
+    let replacement = (next["token"] != first["token"] || next["pid"] != first["pid"])
+        .then(|| Daemon::owned(&next));
     assert_ne!(
         next["token"], first["token"],
         "Owner bearer was not rotated"
+    );
+    assert!(
+        next["pid"] != first["pid"] || next["started"] != first["started"],
+        "No replacement owner published"
     );
     let replacement = replacement.unwrap();
     assert!(answer.get("error").is_none(), "{answer}");
