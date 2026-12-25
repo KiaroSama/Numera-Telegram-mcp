@@ -23,15 +23,27 @@ pub(super) struct Memory {
     accounts: HashMap<String, Account>,
 }
 
-fn normalized(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+fn normalized_chars(text: &str) -> Vec<char> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut pending_space = false;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.extend(ch.to_lowercase());
+    }
+    out
 }
 
 fn windows(text: &str) -> impl Iterator<Item = String> + use<> {
-    let chars: Vec<_> = normalized(text).chars().collect();
+    let chars = normalized_chars(text);
     (0..chars.len().saturating_sub(PASSAGE - 1))
         .map(move |start| chars[start..start + PASSAGE].iter().collect())
 }

@@ -136,10 +136,13 @@ pub(super) fn project_tool_error(guard: &Safeguard, message: String) -> CallTool
 /// (e.g. `accept_secret_chat`), publish both text JSON and `structuredContent`.
 pub fn build_call_tool_result(tool: Option<&Tool>, mut value: Value) -> CallToolResult {
     let has_output_schema = tool.and_then(|t| t.output_schema.as_ref()).is_some();
-    if let Some(blocks) = value
-        .as_object_mut()
-        .and_then(|object| object.remove("content"))
-        .and_then(|value| value.as_array().cloned())
+    if value
+        .as_object()
+        .and_then(|object| object.get("content"))
+        .is_some_and(Value::is_array)
+        && let Some(Value::Array(blocks)) = value
+            .as_object_mut()
+            .and_then(|object| object.remove("content"))
     {
         let content = blocks
             .into_iter()
@@ -219,5 +222,115 @@ pub fn redact_internal(value: &mut Value) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::sync::Arc;
+
+    #[test]
+    fn build_call_tool_result_preserves_string_content_and_handles_content_block_arrays() {
+        let mut tool = Tool::new("sample_tool", "test", Arc::new(serde_json::Map::new()));
+        tool.output_schema = Some(Arc::new(serde_json::Map::new()));
+        let media = json!({
+            "secret_chat_id": 7,
+            "encoding": "base64",
+            "content": "AQIDBA==",
+            "bytes": 4,
+        });
+        let res = build_call_tool_result(Some(&tool), media.clone());
+        assert_ne!(res.is_error, Some(true));
+        let text = res.content[0].as_text().expect("text block").text.as_str();
+        let parsed: Value = serde_json::from_str(text).expect("valid json");
+        assert_eq!(parsed["content"], json!("AQIDBA=="));
+        assert_eq!(
+            res.structured_content
+                .as_ref()
+                .and_then(|v| v.get("content")),
+            Some(&json!("AQIDBA=="))
+        );
+
+        let valid_blocks = build_call_tool_result(
+            Some(&tool),
+            json!({"content": [{"type": "text", "text": "hello"}], "ok": true}),
+        );
+        assert_ne!(valid_blocks.is_error, Some(true));
+        assert_eq!(valid_blocks.content.len(), 2);
+        assert_eq!(
+            valid_blocks.content[0].as_text().expect("first block").text,
+            "hello"
+        );
+        assert_eq!(valid_blocks.structured_content, Some(json!({"ok": true})));
+
+        let invalid_blocks =
+            build_call_tool_result(None, json!({"content": [{"type": "not_a_block"}]}));
+        assert_eq!(invalid_blocks.is_error, Some(true));
+        assert_eq!(
+            invalid_blocks.content[0]
+                .as_text()
+                .expect("error block")
+                .text,
+            "Invalid content returned by a native tool"
+        );
+    }
+
+    #[test]
+    fn project_and_build_preserve_large_inline_base64_secret_media() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = State::at(dir.path().to_path_buf(), vec![]).expect("state");
+        let guard = Safeguard::new(Arc::new(state));
+        let raw: Vec<u8> = (0..16_500usize)
+            .map(|i| ((i * 31 + 17) & 0xFF) as u8)
+            .collect();
+        let encoded = STANDARD.encode(&raw);
+        assert!(encoded.len() > DEFAULT_MAX_TEXT_CHARS);
+
+        let payload = json!({
+            "secret_chat_id": 42,
+            "chat_id": 42,
+            "message_id": 100,
+            "message_id_str": "100",
+            "encoding": "base64",
+            "content": encoded,
+            "bytes": raw.len(),
+            "max_bytes": 65536,
+            "content_file_created": false,
+            "acknowledged": false,
+        });
+        let projected = project_tool_result(&guard, "default", false, payload);
+        let result = build_call_tool_result(None, projected);
+        assert_ne!(result.is_error, Some(true));
+        let text = result.content[0]
+            .as_text()
+            .expect("text block")
+            .text
+            .as_str();
+        let parsed: Value = serde_json::from_str(text).expect("valid json");
+        let out_b64 = parsed["content"].as_str().expect("base64 string preserved");
+        assert_eq!(out_b64.len(), encoded.len());
+        let decoded = STANDARD.decode(out_b64).expect("valid base64");
+        assert_eq!(decoded, raw);
+
+        // Untrusted long string under "content" without encoding=base64 must still be truncated.
+        let untrusted = "x".repeat(DEFAULT_MAX_TEXT_CHARS + 500);
+        let plain = project_tool_result(&guard, "default", false, json!({"content": untrusted}));
+        let plain_text = plain["content"].as_str().expect("string");
+        assert!(plain_text.len() < untrusted.len());
+        assert!(plain_text.ends_with("... [truncated]"));
+
+        // Invalid base64 under "content" even with encoding=base64 must still be truncated.
+        let bad_b64 = "not valid base64! ".repeat(300);
+        let bad = project_tool_result(
+            &guard,
+            "default",
+            false,
+            json!({"encoding": "base64", "content": bad_b64}),
+        );
+        let bad_text = bad["content"].as_str().expect("string");
+        assert!(bad_text.len() < bad_b64.len());
+        assert!(bad_text.ends_with("... [truncated]"));
     }
 }

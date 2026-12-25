@@ -292,6 +292,44 @@ pub(crate) fn project_media_fields(fields: &mut Map<String, Value>) {
     }
 }
 
+fn b64_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+/// Validates canonical RFC 4648 Section 4 standard base64 without allocating.
+fn is_valid_standard_base64(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() {
+        return true;
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return false;
+    }
+    let pad = if bytes.ends_with(b"==") {
+        2
+    } else if bytes.ends_with(b"=") {
+        1
+    } else {
+        0
+    };
+    let data = &bytes[..bytes.len() - pad];
+    if data.iter().any(|&b| b64_value(b).is_none()) {
+        return false;
+    }
+    match pad {
+        1 => b64_value(data[data.len() - 1]).is_some_and(|v| v & 0x03 == 0),
+        2 => b64_value(data[data.len() - 1]).is_some_and(|v| v & 0x0F == 0),
+        _ => true,
+    }
+}
+
 pub(crate) fn sanitize_with_body_limit(
     value: Value,
     options: &SanitizeValueOptions<'_>,
@@ -339,6 +377,14 @@ pub(crate) fn sanitize_with_body_limit(
             }
             let paired = map.get("entities").is_some_and(Value::is_array);
             let quote_paired = map.get("quote_entities").is_some_and(Value::is_array);
+            let inline_base64_content = map
+                .get("encoding")
+                .and_then(Value::as_str)
+                .is_some_and(|encoding| encoding.eq_ignore_ascii_case("base64"))
+                && map
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_valid_standard_base64);
             let mut out = Map::with_capacity(map.len());
             for (key, val) in map {
                 let sanitized = if (draft
@@ -349,7 +395,9 @@ pub(crate) fn sanitize_with_body_limit(
                             || (key == "quote_text" && quote_paired)))
                 {
                     val
-                } else if options.trusted_keys.contains(&key.as_str()) {
+                } else if options.trusted_keys.contains(&key.as_str())
+                    || (inline_base64_content && key == "content")
+                {
                     sanitize_trusted_field(val, options)
                 } else if options.single_line_keys.contains(&key.as_str()) {
                     match val {
@@ -602,5 +650,31 @@ mod tests {
         let parsed: Value = serde_json::from_str(&raw).expect("valid json");
         assert_eq!(parsed["total"], json!(1));
         assert_eq!(parsed["results"][0]["text"], json!("Привет"));
+    }
+
+    #[test]
+    fn inline_base64_content_preserved_only_for_valid_base64_with_encoding_marker() {
+        assert!(is_valid_standard_base64(""));
+        assert!(is_valid_standard_base64("AQIDBA=="));
+        assert!(is_valid_standard_base64("AQIDBBE="));
+        assert!(is_valid_standard_base64("AQID"));
+        assert!(!is_valid_standard_base64("AQIDB==="));
+        assert!(!is_valid_standard_base64("AQIDBA="));
+        assert!(!is_valid_standard_base64("AQIDBB==")); // non-zero pad bits (0x01)
+        assert!(!is_valid_standard_base64("AQIDBBF=")); // non-zero pad bits (0x01)
+        assert!(!is_valid_standard_base64("AQI D"));
+        assert!(!is_valid_standard_base64("AQID-_=="));
+
+        let long_valid = "QUJD".repeat(1_200);
+        let kept = sanitize_value(json!({"encoding": "BASE64", "content": long_valid}));
+        assert_eq!(kept["content"].as_str(), Some(long_valid.as_str()));
+
+        let untrusted = "QUJD".repeat(1_200);
+        let truncated = sanitize_value(json!({"content": untrusted}));
+        assert!(truncated["content"].as_str().unwrap().len() < untrusted.len());
+
+        let invalid = format!("{}====", "QUJD".repeat(1_200));
+        let truncated_bad = sanitize_value(json!({"encoding": "base64", "content": invalid}));
+        assert!(truncated_bad["content"].as_str().unwrap().len() < invalid.len());
     }
 }

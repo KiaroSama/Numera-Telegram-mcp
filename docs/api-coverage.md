@@ -86,6 +86,12 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-26, v3.11.0)
+
+- Fix the two-stage `receive_secret_media` inline base64 (`max_bytes`) bug: check `object.get("content").is_some_and(Value::is_array)` before removing `"content"` in `src/server/results.rs::build_call_tool_result` (keeping `ContentBlock` array handling and error behavior intact while leaving non-array `"content"` untouched in text JSON and `structured_content`), and preserve `"content"` without truncation in `src/sanitize.rs::sanitize_with_body_limit` only when sibling `"encoding"` is `"base64"` (case-insensitive) and `"content"` passes strict RFC 4648 Section 4 validation (`is_valid_standard_base64`). `"content"` stays excluded from `TRUSTED_METADATA_KEYS`, and `guard.redact_tool_result` runs before and after projection.
+- Add unit tests covering string `"content"` preservation, valid and invalid `ContentBlock` arrays, end-to-end 16 KB+ inline base64 round-trip fidelity, untrusted/invalid `"content"` truncation, and RFC 4648 padding checks.
+- Speed up `src/safeguard/sealed.rs` (`Seals::redact_text` skips regex passes and per-char scans when no seal material/codes/legacy header apply; `redact_object` pre-allocates its output map and avoids cloning uncollided keys) and `src/safeguard/taint.rs` (single-pass `normalized_chars` replacing four intermediate allocations in `windows`).
+
 ### Release notes (2026-12-25, v3.10.16)
 
 - Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v0.9.9`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.9) (`9bde24927cae7befd9609d8a3c3b689ccc914232`): picks up 27 Layer 151+ incoming TL compatibility constructors (`schema/end-to-end.tl`, 90 -> 117, `MAX_LAYER = 144` unchanged), non-secret `WireDiagnostic` logging, `PauseReason::Protocol` for `mark_nonresumable`, `StickerMasked`/`VideoModern` caption guards, and 2.86x faster wire validation.

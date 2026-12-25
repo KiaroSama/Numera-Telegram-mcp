@@ -383,26 +383,37 @@ impl Seals {
     fn redact_text(&self, text: &str) -> String {
         static LEGACY_BODY: OnceLock<Option<Regex>> = OnceLock::new();
         static LEGACY_HEAD: OnceLock<Option<Regex>> = OnceLock::new();
+        let has_legacy = text.contains("Approval ");
+        if self.redaction_material.is_empty() && self.codes.is_empty() && !has_legacy {
+            return text.to_owned();
+        }
         let mut text = text.to_owned();
-        let mut bodies: Vec<_> = self.redaction_material.iter().collect();
-        bodies.sort_by_key(|body| std::cmp::Reverse(body.len()));
-        for body in bodies {
-            text = text.replace(body.as_str(), HIDDEN_REQUEST);
-            if let Ok(escaped) = serde_json::to_string(body) {
-                text = text.replace(&escaped[1..escaped.len() - 1], HIDDEN_REQUEST);
+        if !self.redaction_material.is_empty() {
+            let mut bodies: Vec<_> = self.redaction_material.iter().collect();
+            bodies.sort_by_key(|body| std::cmp::Reverse(body.len()));
+            for body in bodies {
+                text = text.replace(body.as_str(), HIDDEN_REQUEST);
+                if let Ok(escaped) = serde_json::to_string(body) {
+                    text = text.replace(&escaped[1..escaped.len() - 1], HIDDEN_REQUEST);
+                }
             }
         }
-        if let Some(pattern) = LEGACY_BODY.get_or_init(|| {
-            Regex::new(r"(?s)Approval [A-Za-z0-9]{4}: .*?from another device\.").ok()
-        }) {
-            text = pattern.replace_all(&text, HIDDEN_REQUEST).into_owned();
+        if has_legacy {
+            if let Some(pattern) = LEGACY_BODY.get_or_init(|| {
+                Regex::new(r"(?s)Approval [A-Za-z0-9]{4}: .*?from another device\.").ok()
+            }) {
+                text = pattern.replace_all(&text, HIDDEN_REQUEST).into_owned();
+            }
+            if let Some(pattern) =
+                LEGACY_HEAD.get_or_init(|| Regex::new(r"Approval [A-Za-z0-9]{4}:").ok())
+            {
+                text = pattern
+                    .replace_all(&text, "Approval [hidden]:")
+                    .into_owned();
+            }
         }
-        if let Some(pattern) =
-            LEGACY_HEAD.get_or_init(|| Regex::new(r"Approval [A-Za-z0-9]{4}:").ok())
-        {
-            text = pattern
-                .replace_all(&text, "Approval [hidden]:")
-                .into_owned();
+        if self.codes.is_empty() {
+            return text;
         }
         let mut output = String::with_capacity(text.len());
         let mut start = 0;
@@ -460,16 +471,26 @@ impl Seals {
         map: &serde_json::Map<String, Value>,
         redact: impl Fn(&Value) -> Value,
     ) -> Value {
-        let mut cleaned = serde_json::Map::new();
+        let mut cleaned = serde_json::Map::with_capacity(map.len());
         for (key, item) in map {
             let redacted = self.redact_text(key);
-            let mut label = redacted.clone();
-            let mut suffix = 1;
-            while cleaned.contains_key(&label) || (label != *key && map.contains_key(&label)) {
-                suffix += 1;
-                label = format!("{redacted} ({suffix})");
-            }
-            cleaned.insert(label, redact(item));
+            let mut label = if !cleaned.contains_key(&redacted)
+                && (redacted == *key || !map.contains_key(&redacted))
+            {
+                redacted
+            } else {
+                let mut suffix = 2;
+                loop {
+                    let candidate = format!("{redacted} ({suffix})");
+                    if !cleaned.contains_key(&candidate)
+                        && (candidate == *key || !map.contains_key(&candidate))
+                    {
+                        break candidate;
+                    }
+                    suffix += 1;
+                }
+            };
+            cleaned.insert(std::mem::take(&mut label), redact(item));
         }
         Value::Object(cleaned)
     }
