@@ -59,6 +59,19 @@ fn cases() -> Vec<(&'static str, Category, Value)> {
             json!({"chat_id": 42, "file_path": "fixture.jpg"}),
         ),
         (
+            "send_secret_external_document",
+            Send,
+            json!({
+                "chat_id": 42,
+                "id": "1234567890123456789",
+                "access_hash": "-987654321098765432",
+                "date": 1700000000,
+                "mime_type": "image/webp",
+                "size": 4096,
+                "dc_id": 2
+            }),
+        ),
+        (
             "read_secret_messages",
             Free,
             json!({"chat_id": 42, "limit": 3}),
@@ -236,7 +249,7 @@ async fn exposed(mode: &str) -> Vec<Value> {
 #[tokio::test]
 async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     let expected: BTreeSet<_> = cases().into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(expected.len(), 39);
+    assert_eq!(expected.len(), 40);
     assert_eq!(
         secret::TOOL_NAMES.iter().copied().collect::<BTreeSet<_>>(),
         expected
@@ -244,7 +257,7 @@ async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     assert_eq!(secret::TOOL_NAMES.len(), expected.len());
 
     let all = exposed("all").await;
-    assert_eq!(all.len(), 410);
+    assert_eq!(all.len(), 411);
     let all_names: BTreeSet<_> = all
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())

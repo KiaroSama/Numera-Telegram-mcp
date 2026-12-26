@@ -8,6 +8,7 @@ mod runtime;
 
 pub use export::ExportFormat;
 pub use history::SecretHistory;
+pub(crate) use history::external::parse_external_document_value;
 #[cfg(test)]
 pub(crate) use migration::open_store;
 pub use migration::{

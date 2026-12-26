@@ -1,6 +1,5 @@
 use super::{accept::snapshot, arguments::*, *};
 use crate::{secret::history::message_date, time::PersistedDate};
-use base64::{Engine, engine::general_purpose::STANDARD};
 
 use numera_grammers_secret_chat::{
     enums::SendMessageAction,
@@ -271,66 +270,14 @@ impl SecretRuntime {
                 };
                 Ok(json!({"messages":self.history.search(id, string(&args,"query")?,limit())?}))
             }
+            "send_secret_external_document" => self.send_external_document(id()?, &args).await,
             "receive_secret_media" if !args["max_bytes"].is_null() => {
-                let id = id()?;
-                let message = required_int(&args, "message_id")?;
-                let maximum = usize::try_from(required_int(&args, "max_bytes")?)?;
-                ensure!(
-                    (1..=MAX_BYTES).contains(&maximum),
-                    "Secret media byte budget must be between 1 byte and 64 MiB"
-                );
-                let reference = self.history.media(id, message)?;
-                let bytes = Zeroizing::new(
-                    self.manager
-                        .receive_file_with_limit(&reference, maximum)
-                        .await?,
-                );
-                Ok(
-                    json!({"secret_chat_id":id,"chat_id":lifted(id),"message_id":message,"message_id_str":message.to_string(),"encoding":"base64","content":STANDARD.encode(&*bytes),"bytes":bytes.len(),"max_bytes":maximum,"content_file_created":false,"acknowledged":false}),
-                )
+                self.receive_media_inline(id()?, &args).await
             }
             "save_secret_media" | "receive_secret_media" => {
-                let id = id()?;
-                let message = required_int(&args, "message_id")?;
-                let honour = method == "receive_secret_media"
-                    || args["honour_sender_restriction"].as_bool().unwrap_or(false);
-                let reference = self.history.media_with_restriction(id, message, honour)?;
-                let (saved_path, durable) = self
-                    .write_media(&reference, message, path(&args, "destination"))
-                    .await?;
-                let mut out = json!({"chat_id":lifted(id),"secret_chat_id":id,"message_id":message,"message_id_str":message.to_string(),"saved":true,"path":saved_path,"durability_confirmed":durable});
-                if !durable {
-                    out["warning"] = json!(
-                        "Destination was published, but directory durability could not be confirmed."
-                    );
-                }
-                Ok(out)
+                self.save_media_to_disk(id()?, method, &args).await
             }
-            "forward_secret_media" => {
-                let from = chat_id(&args, "from_chat_id")?;
-                let to = chat_id(&args, "to_chat_id")?;
-                let reference = self
-                    .history
-                    .media(from, required_int(&args, "message_id")?)?;
-                let caption = args["caption"].as_str().unwrap_or_default();
-                let id = self
-                    .manager
-                    .forward_file(
-                        to,
-                        &reference,
-                        caption,
-                        integer(&args, "reply_to_message_id"),
-                    )
-                    .await?;
-                Ok(self.sent_result(
-                    to,
-                    id,
-                    caption,
-                    true,
-                    integer(&args, "reply_to_message_id"),
-                    None,
-                ))
-            }
+            "forward_secret_media" => self.forward_media(&args).await,
             "copy_into_secret_chat" => {
                 let target = alias_chat(&args, "to_chat_id", "to_secret_chat_id")?;
                 let peer = api.resolve_peer(&args["from_chat_id"]).await?;
@@ -374,7 +321,7 @@ impl SecretRuntime {
                     .manager
                     .send_message(target, text, Some(Vec::new()), None)
                     .await?;
-                Ok(self.sent_result(target, sent, text, false, None, None))
+                Ok(self.sent_result(target, sent, text, None, None, None))
             }
             "delete_secret_message" => {
                 let id = id()?;
@@ -509,10 +456,10 @@ impl SecretRuntime {
                     .into_iter()
                     .find(|delivery| delivery.seq_no == seq)
                 {
-                    let (row, reference) = delivery_snapshot(&delivery)?
+                    let (row, stored) = delivery_snapshot(&delivery)?
                         .context("No message snapshot for this secret-chat delivery")?;
                     self.history
-                        .commit_delivery(id, seq, row, reference.as_ref())?;
+                        .commit_delivery_stored(id, seq, row, stored.as_ref())?;
                     self.manager.acknowledge_delivery(id, seq)?;
                 } else {
                     ensure!(
@@ -596,6 +543,9 @@ impl SecretRuntime {
                 );
             }
         }
+        let outgoing_kind = source.as_deref().zip(options.as_ref()).map(|(path, opts)| {
+            external::resolve_outgoing_media_kind(path, opts).unwrap_or("document")
+        });
         let sent = if let Some((path, options)) = source.zip(options) {
             self.manager
                 .send_file(id, FileSource::Path { path, name: None }, options)
@@ -626,7 +576,14 @@ impl SecretRuntime {
             }
         };
         let mut result = if observed_ttl == 0 {
-            self.sent_result(id, msg, &formatted, media, reply, entities.as_deref())
+            self.sent_result(
+                id,
+                msg,
+                &formatted,
+                outgoing_kind,
+                reply,
+                entities.as_deref(),
+            )
         } else {
             let mut out = json!({"chat_id":id,"message_id":msg,"message_id_str":msg.to_string()});
             if let Some(reply_id) = reply {
@@ -707,23 +664,26 @@ impl SecretRuntime {
         })
     }
 
-    fn sent_result(
+    pub(super) fn sent_result(
         &self,
         id: i32,
         random_id: i64,
         text: &str,
-        media: bool,
+        media_kind: Option<&str>,
         reply_to: Option<i64>,
         entities: Option<&[tl::enums::MessageEntity]>,
     ) -> Value {
         let mut result =
             json!({"chat_id":id,"message_id":random_id,"message_id_str":random_id.to_string()});
+        if let Some(kind) = media_kind {
+            result["type"] = json!(kind);
+        }
         if let Some(reply_id) = reply_to {
             result["reply_to_message_id"] = json!(reply_id);
             result["reply_to_message_id_str"] = json!(reply_id.to_string());
         }
         if self
-            .record_sent(id, random_id, text, media, reply_to, entities)
+            .record_sent(id, random_id, text, media_kind, reply_to, entities)
             .is_err()
         {
             result["history_warning"] =
@@ -737,12 +697,12 @@ impl SecretRuntime {
         id: i32,
         random_id: i64,
         text: &str,
-        media: bool,
+        media_kind: Option<&str>,
         reply_to: Option<i64>,
         entities: Option<&[tl::enums::MessageEntity]>,
     ) -> Result<()> {
         if self.manager.status(id)?.ttl == 0 {
-            let mut row = row(random_id, true, text, 0, media);
+            let mut row = row_with_kind(random_id, true, text, 0, media_kind);
             if let Some(reply_id) = reply_to {
                 row["reply_to_message_id"] = json!(reply_id);
                 row["reply_to_message_id_str"] = json!(reply_id.to_string());

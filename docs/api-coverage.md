@@ -1,6 +1,6 @@
 # Native API coverage
 
-The native catalogue has 410 tools: 371 cloud tools and 39 secret-chat tools.
+The native catalogue has 411 tools: 371 cloud tools and 40 secret-chat tools.
 Before startup, the server checks that every advertised tool has a native dispatch
 route. The Rust tests exercise requests, responses and failures. The route check
 alone does not establish parity.
@@ -55,13 +55,13 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.9) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.10) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
 and migrates it after verifying authorization identity and before normal update
 consumption. See the [migration notes](MIGRATION.md#secret-chat-store-migration)
-and the [39 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
+and the [40 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
 backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
@@ -85,6 +85,13 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-26, v3.12.0)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v0.9.10`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.10) (`984e943f3b00b0c8d2965b47044df41dfe010635`): native `DecryptedMessageMedia::Photo` with automatic PNG/JPEG/WebP dimension sniffing, `Animation` `duration` support, TDLib-aligned attribute lists, `Error::Capacity` for size-limit refusals, and `ExternalDocument` send/receive/save helpers.
+- Add `src/secret/history/external.rs` and `src/secret/runtime/external.rs`: preserve full-precision `access_hash`, dimensions (`w`, `h`), and attribute summaries on `ExternalDocument` rows; separate `can_be_saved` (`ttl == 0`) from `has_encrypted_file`/`can_download` so non-expiring stickers and geo points remain visible in `read_secret_messages` while timed rows stay excluded; persist `StoredSecretMedia::ExternalDocument` for `receive_secret_media`, `save_secret_media`, and `forward_secret_media`; add `send_secret_external_document` (`410 -> 411` tools); record exact outgoing media `type` via `guess_mime` + `resolve_kind`; and map `Error::Capacity` to a clear `max_bytes` message (never `paused`).
+- Rate-limit repeated non-fatal `"Secret-chat ingress replay deferred"` warnings per `(account, reason)` with a 5-minute cooldown in `src/backend/updates/deferral_log.rs`, downgrading repeats to `debug` and clearing state on recovery.
+- Fix Telegram `richMessage` capture and sanitization gaps verified across six live posts: preserve inter-span whitespace in `textPlain` and empty `messageEntityPre.language` in `src/sanitize.rs`; extract `textAutoUrl` and `pageBlockButtonRow` URLs, skip blank `quote_sources`, expose `rtl`/`buttons`/`title_text`/`caption_text` and GFM header separators in `src/tools/messaging/rich_quote.rs`; surface styled `pageBlockButtonRow` buttons and custom emoji icon resolution in `inspect_buttons`/`list_inline_buttons`; fix `download_rich_media` default first-media-block selection and `max_bytes` error copy; attach `rich_media` in `get_media_info` and match `rich_message` photos/links in `matches_media`; and render `pageBlockButtonRow` as safe static HTML in `src/export/rich.rs`.
 
 ### Release notes (2026-12-26, v3.11.0)
 

@@ -24,6 +24,11 @@ use grammers_tl_types as tl;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+#[path = "updates/deferral_log.rs"]
+mod deferral_log;
+
+use deferral_log::{ReplayDeferralLogGate, secret_deferral_reason};
+
 struct MessageContext {
     chat_id: String,
     chat_type: &'static str,
@@ -676,6 +681,7 @@ pub(super) async fn run_with_secret(
         handle.quit();
         return;
     };
+    let mut deferral_log = ReplayDeferralLogGate::default();
     loop {
         let (batch, users, chats) = match read_batch(&mut stream, &session).await {
             Ok(batch) => batch,
@@ -710,33 +716,48 @@ pub(super) async fn run_with_secret(
                 deliver_message(&client, &session, &state, &policy, &account, &peers, raw)
             })
             .await?;
-            if let Some(active) = secret.active_runtime()
-                && let Err(error) = active.manager().drain_ingress().await
-            {
-                use numera_grammers_secret_chat::error::Error;
-                let cause = match &error {
-                    Error::Context(context) => context.refusal(),
-                    error => error,
-                };
-                if matches!(
-                    cause,
-                    Error::ManagerStopping
-                        | Error::NotRunning
-                        | Error::Authorization
-                        | Error::InvalidState
-                ) {
-                    let refusal = crate::secret::CustodyUpgradeRefusal::CustodyUnavailable;
-                    super::secret_isolation::mark_degraded(&account, refusal);
-                    if let Some(runtime) = secret.isolate(refusal) {
-                        let _ = runtime.stop().await;
+            if let Some(active) = secret.active_runtime() {
+                match active.manager().drain_ingress().await {
+                    Ok(()) => deferral_log.clear_account(&account),
+                    Err(error) => {
+                        use numera_grammers_secret_chat::error::Error;
+                        let cause = match &error {
+                            Error::Context(context) => context.refusal(),
+                            error => error,
+                        };
+                        if matches!(
+                            cause,
+                            Error::ManagerStopping
+                                | Error::NotRunning
+                                | Error::Authorization
+                                | Error::InvalidState
+                        ) {
+                            let refusal = crate::secret::CustodyUpgradeRefusal::CustodyUnavailable;
+                            super::secret_isolation::mark_degraded(&account, refusal);
+                            if let Some(runtime) = secret.isolate(refusal) {
+                                let _ = runtime.stop().await;
+                            }
+                            tracing::warn!(
+                                "Secret-chat ingress stopped; isolating secret-chat backend while standard Telegram operations remain active"
+                            );
+                        } else {
+                            let reason = secret_deferral_reason(cause);
+                            if deferral_log.should_warn(&account, reason, std::time::Instant::now())
+                            {
+                                tracing::warn!(
+                                    account = %account,
+                                    reason,
+                                    "Secret-chat ingress replay deferred; cloud updates remain active"
+                                );
+                            } else {
+                                tracing::debug!(
+                                    account = %account,
+                                    reason,
+                                    "Secret-chat ingress replay still deferred; cloud updates remain active"
+                                );
+                            }
+                        }
                     }
-                    tracing::warn!(
-                        "Secret-chat ingress stopped; isolating secret-chat backend while standard Telegram operations remain active"
-                    );
-                } else {
-                    tracing::warn!(
-                        "Secret-chat ingress replay deferred; cloud updates remain active"
-                    );
                 }
             }
             Ok::<_, anyhow::Error>(())

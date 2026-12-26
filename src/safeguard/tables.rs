@@ -133,6 +133,7 @@ pub const SEND: &[&str] = &[
     "send_voice",
     "copy_into_secret_chat",
     "forward_secret_media",
+    "send_secret_external_document",
     "send_secret_media",
     "send_secret_message",
     "send_timed_secret_media",

@@ -5,7 +5,7 @@ use std::path::Path;
 pub(super) struct MediaDetails<'a> {
     pub(super) kind: &'static str,
     pub(super) caption: &'a str,
-    pub(super) is_external: bool,
+    pub(super) is_external_document: bool,
     pub(super) extra_field: Option<(&'static str, Value)>,
 }
 
@@ -16,83 +16,70 @@ pub(super) fn media_details(media: &DecryptedMessageMedia) -> Option<MediaDetail
         Media::Photo(photo) => Some(MediaDetails {
             kind: "photo",
             caption: photo.caption.as_str(),
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::PhotoLegacy32798a8c(_) => Some(MediaDetails {
             kind: "photo",
             caption: "",
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::Video(video) => Some(MediaDetails {
             kind: "video",
             caption: video.caption.as_str(),
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::VideoLegacy524a415d(_) | Media::VideoLegacy4cee6ef3(_) => Some(MediaDetails {
             kind: "video",
             caption: "",
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::Audio(_) | Media::AudioLegacy6080758f(_) => Some(MediaDetails {
             kind: "audio",
             caption: "",
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::Document(document) => Some(MediaDetails {
             kind: document_kind(&document.attributes),
             caption: &document.caption,
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::DocumentLegacy7afe8ae2(document) => Some(MediaDetails {
             kind: document_kind(&document.attributes),
             caption: &document.caption,
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
         Media::DocumentLegacyb095434b(_) => Some(MediaDetails {
             kind: "document",
             caption: "",
-            is_external: false,
+            is_external_document: false,
             extra_field: None,
         }),
-        Media::ExternalDocument(ext) => {
-            let mut meta = json!({
-                "id": ext.id.to_string(),
-                "dc_id": ext.dc_id,
-                "mime_type": ext.mime_type,
-                "size": ext.size,
-                "date": ext.date,
-                "storage": "cloud_external",
-            });
-            if let Some(file_name) = attr_filename(&ext.attributes) {
-                meta["file_name"] = json!(file_name);
-            }
-            if let Some(alt) = attr_sticker_alt(&ext.attributes) {
-                meta["sticker_alt"] = json!(alt);
-            }
-            Some(MediaDetails {
-                kind: document_kind(&ext.attributes),
-                caption: "",
-                is_external: true,
-                extra_field: Some(("external_document", meta)),
-            })
-        }
+        Media::ExternalDocument(ext) => Some(MediaDetails {
+            kind: document_kind(&ext.attributes),
+            caption: "",
+            is_external_document: true,
+            extra_field: Some((
+                "external_document",
+                super::external::external_document_metadata(ext),
+            )),
+        }),
         Media::GeoPoint(geo) => Some(MediaDetails {
             kind: "geo_point",
             caption: "",
-            is_external: true,
+            is_external_document: false,
             extra_field: Some(("geo", json!({"lat": geo.lat, "long": geo.long}))),
         }),
         Media::Venue(venue) => Some(MediaDetails {
             kind: "venue",
             caption: "",
-            is_external: true,
+            is_external_document: false,
             extra_field: Some((
                 "venue",
                 json!({
@@ -108,7 +95,7 @@ pub(super) fn media_details(media: &DecryptedMessageMedia) -> Option<MediaDetail
         Media::Contact(contact) => Some(MediaDetails {
             kind: "contact",
             caption: "",
-            is_external: true,
+            is_external_document: false,
             extra_field: Some((
                 "contact",
                 json!({
@@ -122,13 +109,13 @@ pub(super) fn media_details(media: &DecryptedMessageMedia) -> Option<MediaDetail
         Media::WebPage(page) => Some(MediaDetails {
             kind: "web_page",
             caption: "",
-            is_external: true,
+            is_external_document: false,
             extra_field: Some(("web_page", json!({"url": page.url}))),
         }),
     }
 }
 
-pub(super) fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
+pub(in crate::secret) fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
     use DocumentAttribute as Attribute;
     if attributes.iter().any(|attribute| {
         matches!(
@@ -179,14 +166,14 @@ pub(super) fn document_kind(attributes: &[DocumentAttribute]) -> &'static str {
     "document"
 }
 
-fn attr_filename(attributes: &[DocumentAttribute]) -> Option<&str> {
+pub(super) fn attr_filename(attributes: &[DocumentAttribute]) -> Option<&str> {
     attributes.iter().find_map(|attr| match attr {
         DocumentAttribute::Filename(name) => Some(name.file_name.as_str()),
         _ => None,
     })
 }
 
-fn attr_sticker_alt(attributes: &[DocumentAttribute]) -> Option<&str> {
+pub(super) fn attr_sticker_alt(attributes: &[DocumentAttribute]) -> Option<&str> {
     attributes.iter().find_map(|attr| match attr {
         DocumentAttribute::Sticker(sticker) if !sticker.alt.is_empty() => {
             Some(sticker.alt.as_str())
@@ -502,11 +489,11 @@ mod tests {
             });
         let gif = media_details(&ext_gif).unwrap();
         assert_eq!(gif.kind, "animation");
-        assert!(gif.is_external);
+        assert!(gif.is_external_document);
         let (_, meta) = gif.extra_field.unwrap();
         assert_eq!(meta["id"], "987654321012345678");
         assert_eq!(meta["storage"], "cloud_external");
-        assert!(meta.get("access_hash").is_none());
+        assert_eq!(meta["access_hash"], "11");
 
         let geo = media_details(&DecryptedMessageMedia::GeoPoint(
             DecryptedMessageMediaGeoPoint {
@@ -516,7 +503,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(geo.kind, "geo_point");
-        assert!(geo.is_external);
+        assert!(!geo.is_external_document);
 
         let venue_media = DecryptedMessageMedia::Venue(DecryptedMessageMediaVenue {
             lat: 35.0,

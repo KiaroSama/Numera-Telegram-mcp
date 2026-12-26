@@ -86,20 +86,69 @@ fn describe(api: &dyn Telegram, a: &Value, p: &Value, m: &Value) -> Result<Vec<V
     }
     Ok(out)
 }
+fn describe_rich_buttons(m: &Value) -> Vec<Value> {
+    let extracted = crate::tools::messaging::rich_quote::extract_buttons(&m["rich_message"]);
+    extracted
+        .into_iter()
+        .map(|mut item| {
+            let raw = item["text"].as_str().unwrap_or_default().to_owned();
+            let text = label(&raw);
+            item["text"] = json!(text);
+            item["keyboard_type"] = json!("richMessageButtons");
+            item["is_glass"] = json!(true);
+            item["source"] = json!("rich_message");
+            item["pressable"] = json!(false);
+            item["press_with"] = Value::Null;
+            item["duplicate_label"] = json!(false);
+            item["text_collision"] = json!(false);
+            item["text_altered"] = json!(raw != text);
+            let btn_type = item["type"].clone();
+            copy_optional(
+                &mut item,
+                &btn_type,
+                &[
+                    ("url", "url"),
+                    ("copy_text", "copy_text"),
+                    ("query", "query"),
+                ],
+            );
+            let icon = item["style"]
+                .get("icon")
+                .or_else(|| item["style"].get("icon_document_id"))
+                .filter(|v| !v.is_null())
+                .cloned()
+                .or_else(|| item["custom_emoji_ids"].as_array()?.first().cloned());
+            if let Some(icon) = icon {
+                item["icon_custom_emoji_id"] = icon;
+            }
+            item
+        })
+        .collect()
+}
+
 pub(super) async fn inspect(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     let p = args::peer(api, a, "chat_id").await?;
     let (mut m, recent) = keyboard_message(api, &p, a).await?;
     if name == "list_inline_buttons" && a["message_id"].is_null() {
-        if let Some(found) = recent
-            .iter()
-            .find(|m| m["reply_markup"]["_"] == "replyInlineMarkup")
-        {
+        if let Some(found) = recent.iter().find(|m| {
+            m["reply_markup"]["_"] == "replyInlineMarkup"
+                || !crate::tools::messaging::rich_quote::extract_buttons(&m["rich_message"])
+                    .is_empty()
+        }) {
             m = found.clone();
         } else {
             return Ok(json!({"message_id":null,"buttons":[]}));
         }
     }
     let mut primary = describe(api, a, &p, &m)?;
+    let mut from_rich = false;
+    if primary.is_empty() {
+        let rich = describe_rich_buttons(&m);
+        if !rich.is_empty() {
+            primary = rich;
+            from_rich = true;
+        }
+    }
     let active = recent.iter().find(|m| {
         visible(m)
             && matches!(
@@ -187,7 +236,51 @@ pub(super) async fn inspect(api: &dyn Telegram, name: &str, a: &Value) -> Result
             }
         }
     }
+    let keyboard_type = if from_rich {
+        json!("richMessageButtons")
+    } else {
+        m["reply_markup"]["_"].clone()
+    };
+    let is_glass = from_rich || m["reply_markup"]["_"] == "replyInlineMarkup";
     Ok(
-        json!({"message_id":m["id"],"buttons":primary,"keyboard_type":m["reply_markup"]["_"],"is_glass":m["reply_markup"]["_"]=="replyInlineMarkup","active_reply_keyboard":active.map(|m|json!({"message_id":m["id"],"markup":m["reply_markup"],"buttons":secondary,"state":match m["reply_markup"]["_"].as_str(){Some("replyKeyboardMarkup")=>"shown",Some("replyKeyboardHide")=>"hidden",_=>"force_reply"}}))}),
+        json!({"message_id":m["id"],"buttons":primary,"keyboard_type":keyboard_type,"is_glass":is_glass,"active_reply_keyboard":active.map(|m|json!({"message_id":m["id"],"markup":m["reply_markup"],"buttons":secondary,"state":match m["reply_markup"]["_"].as_str(){Some("replyKeyboardMarkup")=>"shown",Some("replyKeyboardHide")=>"hidden",_=>"force_reply"}}))}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describe_rich_buttons_surfaces_styled_links_and_custom_emoji() {
+        let message = json!({
+            "id": 5174515,
+            "rich_message": {
+                "_": "richMessage",
+                "blocks": [{
+                    "_": "pageBlockButtonRow",
+                    "buttons": [{
+                        "_": "pageButton",
+                        "text": {"_": "textConcat", "texts": [
+                            {"_": "textCustomEmoji", "document_id": "5188678912883827293", "alt": "🤖"},
+                            {"_": "textPlain", "text": " پشتیبانی"}
+                        ]},
+                        "type": {"_": "inlineButtonTypeUrl", "url": "https://t.me/Parhamlol"},
+                        "style": {"_": "richButtonStyle", "bg_danger": true}
+                    }]
+                }]
+            }
+        });
+        let buttons = describe_rich_buttons(&message);
+        assert_eq!(buttons.len(), 1);
+        assert_eq!(buttons[0]["keyboard_type"], json!("richMessageButtons"));
+        assert_eq!(buttons[0]["is_glass"], json!(true));
+        assert_eq!(buttons[0]["url"], json!("https://t.me/Parhamlol"));
+        assert_eq!(buttons[0]["style"]["bg_danger"], json!(true));
+        assert_eq!(
+            buttons[0]["icon_custom_emoji_id"],
+            json!("5188678912883827293")
+        );
+        assert_eq!(buttons[0]["pressable"], json!(false));
+    }
 }

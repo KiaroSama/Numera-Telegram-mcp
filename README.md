@@ -20,7 +20,7 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
 [![M8ven Agent Verified](https://m8ven.ai/api/agent-verify/badge?score=75)](https://m8ven.ai/verified/verify?id=6bf8a0d29e8c8bae)
 [![M8ven Verified](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp?variant=verified)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
-[![410 native MCP tools](https://img.shields.io/badge/tools-410%20native-7c3aed?style=flat-square)](docs/api-coverage.md)
+[![411 native MCP tools](https://img.shields.io/badge/tools-411%20native-7c3aed?style=flat-square)](docs/api-coverage.md)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
@@ -29,7 +29,7 @@ Numera Telegram mcp reads and searches chats, sends messages, handles media, and
 
 ## Releases and tags
 
-The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.11.0` fixes the two-stage `receive_secret_media` inline base64 (`max_bytes`) bug so string `"content"` payloads are no longer stripped by `build_call_tool_result` or truncated at 4,096 characters by `sanitize_with_body_limit` (while keeping untrusted `"content"` fields sanitized and seal redaction active), speeds up `safeguard::sealed` and `safeguard::taint` hot paths, and syncs all 16 plugin manifests and active docs. Earlier releases appear in [docs/api-coverage.md](docs/api-coverage.md#upstream-sync).
+The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.12.0` upgrades `numera-grammers-secret-chat` to `v0.9.10` (`send_secret_external_document`, full `ExternalDocument` metadata and history visibility for `ttl == 0` stickers, `Error::Capacity` mapping, exact outgoing media types, and rate-limited `replay deferred` warnings) and fixes Telegram `richMessage` capture across tables, styled buttons, auto-URLs, media summaries, whitespace sanitization, and HTML export. Earlier releases appear in [docs/api-coverage.md](docs/api-coverage.md#upstream-sync).
 
 ## Install
 
@@ -122,7 +122,7 @@ The native `supervise` and `manage` subcommands write `logs/start-mcp_YYYY-MM-DD
 
 ## Tools and access
 
-The server has 410 native tools: 371 cloud tools, including stories feed (`list_stories`, `get_stories_feed`), post comments (`get_post_comments`), extended recurring & send-when-online scheduling, folder/blocklist access filters (`TELEGRAM_ALLOWED_FOLDERS`, `TELEGRAM_BLOCKED_CHAT_IDS`), profile saved music (`get_user_saved_music`, `download_user_saved_music`), Stars paid messages and paid media (`get_paid_message_requirement`, `inspect_paid_media`, `buy_paid_media`), `list_peer_gifts`, and standalone `transcribe_audio`, plus 39 secret-chat tools. See the [command catalogue](docs/COMMANDS.md) and [API coverage](docs/api-coverage.md). Use [exposure filters](docs/exposed-tools-groups.md) to choose which tools a client can call. Telegram permissions, Premium requirements and server limits still apply.
+The server has 411 native tools: 371 cloud tools, including stories feed (`list_stories`, `get_stories_feed`), post comments (`get_post_comments`), extended recurring & send-when-online scheduling, folder/blocklist access filters (`TELEGRAM_ALLOWED_FOLDERS`, `TELEGRAM_BLOCKED_CHAT_IDS`), profile saved music (`get_user_saved_music`, `download_user_saved_music`), Stars paid messages and paid media (`get_paid_message_requirement`, `inspect_paid_media`, `buy_paid_media`), `list_peer_gifts`, rich-message tables/buttons/media (`read_rich_message`, `download_rich_media`, `inspect_buttons`), and standalone `transcribe_audio`, plus 40 secret-chat tools. See the [command catalogue](docs/COMMANDS.md) and [API coverage](docs/api-coverage.md). Use [exposure filters](docs/exposed-tools-groups.md) to choose which tools a client can call. Telegram permissions, Premium requirements and server limits still apply.
 
 `view_video` returns sampled frames with an optional local Whisper transcript. The stdio bridge reconnects after owner restart or session expiry. If the owner may have executed a mutation but its reply was lost, inspect the result before retrying.
 
@@ -146,13 +146,13 @@ If the bot is unset or the service cannot deliver a prompt to any owner, use `Nu
 
 ### Secret chats
 
-[Numera Grammers Secret Chat v0.9.9](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.9) provides native MTProto 2.0 secret chats over the same account connection as ordinary chats. The server commits incoming encrypted updates to durable storage before acknowledging them. All [39 secret-chat tools](docs/COMMANDS.md#secret-chat-tools) (including `rekey_secret_chat`, `retry_pending_secret_messages`, `send_secret_screenshot_notification`, and `set_secret_accepting_requests`) are subject to the same MCP exposure filters and safeguards. When the connected backend receives a `ChatRequested` update, it automatically attempts the incoming handshake. Use `accept_secret_chat` with a known `chat_id` to accept a pending incoming request explicitly. This tool changes chat state and is subject to owner approval.
+[Numera Grammers Secret Chat v0.9.10](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.10) provides native MTProto 2.0 secret chats over the same account connection as ordinary chats. The server commits incoming encrypted updates to durable storage before acknowledging them. All [40 secret-chat tools](docs/COMMANDS.md#secret-chat-tools) (including `send_secret_external_document`, `rekey_secret_chat`, `retry_pending_secret_messages`, `send_secret_screenshot_notification`, and `set_secret_accepting_requests`) are subject to the same MCP exposure filters and safeguards. When the connected backend receives a `ChatRequested` update, it automatically attempts the incoming handshake. Use `accept_secret_chat` with a known `chat_id` to accept a pending incoming request explicitly. This tool changes chat state and is subject to owner approval.
 
 On first open of an account with a supported legacy secret-chat store, the server verifies the authorization identity, makes a read-only backup and migrates the store before starting normal update consumption. An imported session without a cached self identity may first need a request that suppresses updates to verify its owner. See [secret-chat store migration](docs/MIGRATION.md#secret-chat-store-migration).
 
 ## Numera Telegram Operator plugin
 
-This checkout contains the `numera-telegram-operator` 3.11.0 plugin. In Claude Code 2.1.275 or later, install it in one step with `/plugin install numera-telegram-operator --marketplace KiaroSama/Numera-Telegram-mcp`. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
+This checkout contains the `numera-telegram-operator` 3.12.0 plugin. In Claude Code 2.1.275 or later, install it in one step with `/plugin install numera-telegram-operator --marketplace KiaroSama/Numera-Telegram-mcp`. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
 
 ## Docker
 

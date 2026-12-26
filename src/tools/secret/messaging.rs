@@ -10,6 +10,7 @@ use std::path::Path;
 pub const TOOL_NAMES: &[&str] = &[
     "send_secret_message",
     "send_secret_media",
+    "send_secret_external_document",
     "read_secret_messages",
     "save_secret_media",
     "forward_secret_media",
@@ -42,16 +43,27 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             params
         }
         "send_secret_media" => media_payload(args)?,
+        "send_secret_external_document" => external_document_payload(args)?,
         "read_secret_messages" => json!({
             "chat_id": chat_id(args, "chat_id")?,
             "limit": history_limit(args)?,
         }),
-        "save_secret_media" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "message_id": required_integer(args, "message_id")?,
-            "destination": optional_path(args, "destination")?,
-            "honour_sender_restriction": args::boolean(args, "honour_sender_restriction", false)?,
-        }),
+        "save_secret_media" => {
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "message_id": required_integer(args, "message_id")?,
+                "destination": optional_path(args, "destination")?,
+                "honour_sender_restriction": args::boolean(args, "honour_sender_restriction", false)?,
+            });
+            if let Some(raw) = args.get("max_bytes").filter(|v| !v.is_null()) {
+                let max_bytes = raw
+                    .as_i64()
+                    .filter(|n| (1..=64 * 1024 * 1024).contains(n))
+                    .context("max_bytes must be an integer from 1 to 67108864")?;
+                params["max_bytes"] = json!(max_bytes);
+            }
+            params
+        }
         "forward_secret_media" => json!({
             "from_chat_id": chat_id(args, "from_chat_id")?,
             "message_id": required_integer(args, "message_id")?,
@@ -62,6 +74,30 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         _ => bail!("Unknown secret-chat messaging tool"),
     };
     with_account(params, args)
+}
+
+fn external_document_payload(args: &Value) -> Result<Value> {
+    let target = chat_id(args, "chat_id")?;
+    let mut params = args
+        .as_object()
+        .cloned()
+        .context("Tool arguments must be an object")?;
+    params.insert("chat_id".into(), json!(target));
+    if let Some(reply_to) = optional_integer(args, "reply_to_message_id")? {
+        params.insert("reply_to_message_id".into(), json!(reply_to));
+    }
+    let has_ref = args.get("from_chat_id").is_some_and(|v| !v.is_null())
+        && args.get("message_id").is_some_and(|v| !v.is_null());
+    if has_ref {
+        params.insert("from_chat_id".into(), json!(chat_id(args, "from_chat_id")?));
+        params.insert(
+            "message_id".into(),
+            json!(required_integer(args, "message_id")?),
+        );
+    } else {
+        crate::secret::parse_external_document_value(args)?;
+    }
+    Ok(Value::Object(params))
 }
 
 fn media_payload(args: &Value) -> Result<Value> {

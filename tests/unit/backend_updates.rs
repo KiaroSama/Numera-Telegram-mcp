@@ -554,5 +554,29 @@ async fn read_batch_classifies_retiring_and_updates_only_stream_stops() {
     ));
 }
 
+#[test]
+fn replay_deferral_log_gate_rate_limits_per_account_and_reason() {
+    use std::time::Instant;
+    let mut gate = ReplayDeferralLogGate::new(Duration::from_secs(300));
+    let start = Instant::now();
+    assert!(gate.should_warn("acct_a", "paused", start));
+    assert!(!gate.should_warn("acct_a", "paused", start + Duration::from_secs(10)));
+    assert!(gate.should_warn("acct_a", "capacity", start + Duration::from_secs(10)));
+    assert!(gate.should_warn("acct_b", "paused", start + Duration::from_secs(10)));
+    assert!(gate.should_warn("acct_a", "paused", start + Duration::from_secs(300)));
+    assert!(!gate.should_warn("acct_a", "paused", start + Duration::from_secs(310)));
+    gate.clear_account("acct_a");
+    assert!(gate.should_warn("acct_a", "paused", start + Duration::from_secs(311)));
+    assert!(!gate.should_warn("acct_b", "paused", start + Duration::from_secs(200)));
+    assert_eq!(
+        secret_deferral_reason(&numera_grammers_secret_chat::error::Error::Capacity),
+        "capacity"
+    );
+    assert_eq!(
+        secret_deferral_reason(&numera_grammers_secret_chat::error::Error::Paused),
+        "paused"
+    );
+}
+
 // Keep the fully qualified names used by the CI test inventory.
 include!("backend_updates/checkpoint.rs");

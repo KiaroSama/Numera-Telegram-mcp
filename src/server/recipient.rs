@@ -36,6 +36,7 @@ pub(super) fn secret_chat_fields(name: &str) -> &'static [&'static str] {
         "clear_secret_history" => &["chat_id", "confirm_chat_id"],
         "copy_into_secret_chat" => &["to_chat_id"],
         "forward_secret_media" => &["from_chat_id", "to_chat_id"],
+        "send_secret_external_document" => &["chat_id", "from_chat_id"],
         "accept_secret_chat"
         | "delete_secret_message"
         | "mark_secret_read"

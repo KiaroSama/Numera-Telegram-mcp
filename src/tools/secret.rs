@@ -39,6 +39,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "save_secret_media",
     "search_secret_messages",
     "secret_chat_status",
+    "send_secret_external_document",
     "send_secret_media",
     "send_secret_message",
     "send_secret_screenshot_notification",

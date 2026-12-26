@@ -2,20 +2,40 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 pub fn plain(node: &Value) -> Result<String> {
+    let mut out = String::new();
+    plain_into(node, &mut out)?;
+    Ok(out)
+}
+
+fn plain_into(node: &Value, out: &mut String) -> Result<()> {
     match node["_"].as_str().unwrap_or("") {
-        "textEmpty" => Ok(String::new()),
-        "textPlain" => Ok(node["text"].as_str().unwrap_or("").to_owned()),
-        "textConcat" => node["texts"]
-            .as_array()
-            .context("Rich text concat is missing its children")?
-            .iter()
-            .map(plain)
-            .collect::<Result<Vec<_>>>()
-            .map(|parts| parts.join("")),
-        "textCustomEmoji" => Ok(node["alt"].as_str().unwrap_or("").to_owned()),
-        "textMath" => Ok(node["source"].as_str().unwrap_or("").to_owned()),
-        "textImage" => Ok("\u{fffc}".to_owned()),
-        _ if node["text"].is_object() => plain(&node["text"]),
+        "textEmpty" => Ok(()),
+        "textPlain" => {
+            out.push_str(node["text"].as_str().unwrap_or(""));
+            Ok(())
+        }
+        "textConcat" => {
+            let children = node["texts"]
+                .as_array()
+                .context("Rich text concat is missing its children")?;
+            for child in children {
+                plain_into(child, out)?;
+            }
+            Ok(())
+        }
+        "textCustomEmoji" => {
+            out.push_str(node["alt"].as_str().unwrap_or(""));
+            Ok(())
+        }
+        "textMath" => {
+            out.push_str(node["source"].as_str().unwrap_or(""));
+            Ok(())
+        }
+        "textImage" => {
+            out.push('\u{fffc}');
+            Ok(())
+        }
+        _ if node["text"].is_object() => plain_into(&node["text"], out),
         _ => bail!("This rich text cannot be quoted faithfully"),
     }
 }
@@ -82,7 +102,7 @@ fn sources(blocks: &[Value]) -> Vec<Source> {
         column: Option<usize>,
     ) {
         if let Ok(text) = plain(node)
-            && !text.is_empty()
+            && !text.trim().is_empty()
         {
             let base = out
                 .last()
@@ -214,6 +234,147 @@ pub fn select(rich: &Value, a: &Value) -> Result<(Vec<Value>, usize)> {
     Ok((vec![fragment], offset))
 }
 
+fn collect_custom_emoji_ids(node: &Value, out: &mut Vec<String>) {
+    match node {
+        Value::Object(obj) => {
+            if node["_"].as_str() == Some("textCustomEmoji")
+                && let Some(id) = obj.get("document_id").and_then(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .or_else(|| v.as_i64().map(|n| n.to_string()))
+                })
+            {
+                out.push(id);
+            }
+            for v in obj.values() {
+                collect_custom_emoji_ids(v, out);
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                collect_custom_emoji_ids(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn extract_buttons(rich: &Value) -> Vec<Value> {
+    let Some(blocks) = rich["blocks"].as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    let mut row_idx = 0usize;
+    for (block_index, block) in blocks.iter().enumerate() {
+        if block["_"].as_str() != Some("pageBlockButtonRow") {
+            continue;
+        }
+        let Some(buttons) = block["buttons"].as_array() else {
+            continue;
+        };
+        for (col_idx, btn) in buttons.iter().enumerate() {
+            let label = plain(&btn["text"]).unwrap_or_default();
+            let kind = btn["type"]["_"].as_str().unwrap_or("");
+            let url = btn["type"]
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let mut emoji_ids = Vec::new();
+            collect_custom_emoji_ids(&btn["text"], &mut emoji_ids);
+            let mut entry = json!({
+                "index": index,
+                "button_index": index,
+                "block_index": block_index,
+                "row": row_idx,
+                "column": col_idx,
+                "text": label,
+                "kind": kind,
+                "type": btn["type"],
+                "style": btn["style"],
+            });
+            if let Some(url) = url {
+                entry["url"] = json!(url);
+            }
+            if !emoji_ids.is_empty() {
+                entry["custom_emoji_ids"] = json!(emoji_ids);
+            }
+            out.push(entry);
+            index += 1;
+        }
+        row_idx += 1;
+    }
+    out
+}
+
+pub(crate) fn rich_media_summary(rich: &Value) -> Vec<Value> {
+    let Some(blocks) = rich["blocks"].as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (block_index, block) in blocks.iter().enumerate() {
+        for (key, kind, table) in [
+            ("photo_id", "photo", "photos"),
+            ("video_id", "video", "documents"),
+            ("audio_id", "audio", "documents"),
+            ("document_id", "document", "documents"),
+        ] {
+            if key == "document_id" && block["_"] != "pageBlockDocument" {
+                continue;
+            }
+            if let Some(id) = block.get(key).filter(|v| !v.is_null()) {
+                let available = rich[table]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|item| item["id"] == *id);
+                let mut item = json!({
+                    "block_index": block_index,
+                    "kind": kind,
+                    "id": id,
+                    "available": available,
+                });
+                if let Some(caption) = block
+                    .get("caption")
+                    .and_then(|c| plain(c.get("text").unwrap_or(c)).ok())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    item["caption"] = json!(caption);
+                }
+                out.push(item);
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn rich_has_links(rich: &Value) -> bool {
+    fn walk(node: &Value) -> bool {
+        match node {
+            Value::Object(obj) => {
+                if matches!(
+                    node["_"].as_str(),
+                    Some(
+                        "textUrl"
+                            | "textAutoUrl"
+                            | "inlineButtonTypeUrl"
+                            | "inlineButtonTypeWebView"
+                            | "inlineButtonTypeSimpleWebView"
+                    )
+                ) {
+                    return true;
+                }
+                obj.values().any(walk)
+            }
+            Value::Array(items) => items.iter().any(walk),
+            _ => false,
+        }
+    }
+    rich["blocks"]
+        .as_array()
+        .is_some_and(|bs| bs.iter().any(walk))
+}
+
 pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
     let m = response["messages"]
         .as_array()
@@ -239,8 +400,25 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
             Value::Object(obj) => {
                 let link = match node["_"].as_str() {
                     Some("textUrl") => node["url"].as_str().map(str::to_owned),
+                    Some("textAutoUrl") => plain(node).ok().map(|raw| {
+                        let trimmed = raw.trim();
+                        if trimmed.contains("://") {
+                            trimmed.to_owned()
+                        } else {
+                            format!("https://{trimmed}")
+                        }
+                    }),
+                    Some(
+                        "inlineButtonTypeUrl"
+                        | "inlineButtonTypeWebView"
+                        | "inlineButtonTypeSimpleWebView",
+                    ) => node["url"].as_str().map(str::to_owned),
                     Some("textEmail") => node["email"].as_str().map(|s| format!("mailto:{s}")),
                     Some("textPhone") => node["phone"].as_str().map(|s| format!("tel:{s}")),
+                    Some("pageBlockPhoto" | "pageBlockEmbed") => node["url"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
                     _ => None,
                 };
                 if let Some(raw) = link.filter(|s| !s.chars().any(char::is_control)) {
@@ -284,8 +462,115 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
     for block in blocks {
         walk(block, rich, &mut links, &mut media);
     }
-    let quotes=sources(blocks).into_iter().map(|s|json!({"block_index":s.block,"row":s.row,"column":s.column,"offset":s.base,"text":s.text,"length":s.text.encode_utf16().count()})).collect::<Vec<_>>();
-    let records=blocks.iter().map(|b|{let mut row=b.clone();let kind=b["_"].as_str().unwrap_or("").trim_start_matches("pageBlock").to_lowercase();row["type"]=json!(kind);if kind=="table"{let cells=b["rows"].as_array().into_iter().flatten().map(|r|r["cells"].as_array().into_iter().flatten().map(|c|json!({"text":plain(&c["text"]).unwrap_or_default(),"header":c["header"]==true,"colspan":c["colspan"],"rowspan":c["rowspan"]})).collect::<Vec<_>>()).collect::<Vec<_>>();let md=cells.iter().map(|r|format!("| {} |",r.iter().map(|c|c["text"].as_str().unwrap_or_default().replace('|',"\\|")).collect::<Vec<_>>().join(" | "))).collect::<Vec<_>>().join("\n");row["row_count"]=json!(cells.len());row["column_count"]=json!(cells.iter().map(Vec::len).max().unwrap_or(0));row["rows"]=json!(cells);row["markdown"]=json!(md);}else if b["text"].is_object(){row["rich_text"]=b["text"].clone();row["text"]=json!(plain(&b["text"]).unwrap_or_default());}row}).collect::<Vec<_>>();
+    let rich_buttons = extract_buttons(rich);
+    let quotes = sources(blocks)
+        .into_iter()
+        .map(|s| {
+            json!({
+                "block_index": s.block,
+                "row": s.row,
+                "column": s.column,
+                "offset": s.base,
+                "text": s.text,
+                "length": s.text.encode_utf16().count(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let records = blocks
+        .iter()
+        .map(|b| {
+            let mut row = b.clone();
+            let kind = b["_"]
+                .as_str()
+                .unwrap_or("")
+                .trim_start_matches("pageBlock")
+                .to_lowercase();
+            row["type"] = json!(kind);
+            if kind == "table" {
+                let title_text = plain(&b["title"]).unwrap_or_default();
+                let cells: Vec<Vec<Value>> = b["rows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|r| {
+                        r["cells"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|c| {
+                                let mut cell = json!({
+                                    "text": plain(&c["text"]).unwrap_or_default(),
+                                    "header": c["header"] == true,
+                                    "colspan": c["colspan"],
+                                    "rowspan": c["rowspan"],
+                                });
+                                if c["align_center"] == true {
+                                    cell["align_center"] = json!(true);
+                                }
+                                if c["align_right"] == true {
+                                    cell["align_right"] = json!(true);
+                                }
+                                cell
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let mut md_lines = Vec::with_capacity(cells.len() + 2);
+                if !title_text.trim().is_empty() {
+                    row["title_text"] = json!(title_text);
+                    md_lines.push(title_text);
+                }
+                for (row_idx, r) in cells.iter().enumerate() {
+                    let line = r
+                        .iter()
+                        .map(|c| c["text"].as_str().unwrap_or_default().replace('|', "\\|"))
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    md_lines.push(format!("| {line} |"));
+                    if row_idx == 0 && r.iter().any(|c| c["header"] == true) {
+                        let sep = vec!["---"; r.len()].join(" | ");
+                        md_lines.push(format!("| {sep} |"));
+                    }
+                }
+                row["row_count"] = json!(cells.len());
+                row["column_count"] = json!(cells.iter().map(Vec::len).max().unwrap_or(0));
+                row["rows"] = json!(cells);
+                row["markdown"] = json!(md_lines.join("\n"));
+            } else if kind == "buttonrow" {
+                if let Some(btns) = b["buttons"].as_array() {
+                    let enriched: Vec<Value> = btns
+                        .iter()
+                        .map(|btn| {
+                            let mut item = btn.clone();
+                            item["label"] = json!(plain(&btn["text"]).unwrap_or_default());
+                            if let Some(url) = btn["type"]["url"].as_str() {
+                                item["url"] = json!(url);
+                            }
+                            let mut emoji_ids = Vec::new();
+                            collect_custom_emoji_ids(&btn["text"], &mut emoji_ids);
+                            if !emoji_ids.is_empty() {
+                                item["custom_emoji_ids"] = json!(emoji_ids);
+                            }
+                            item
+                        })
+                        .collect();
+                    row["buttons"] = json!(enriched);
+                }
+            } else if matches!(kind.as_str(), "photo" | "video" | "audio" | "document") {
+                if let Some(caption) = b
+                    .get("caption")
+                    .and_then(|c| plain(c.get("text").unwrap_or(c)).ok())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    row["caption_text"] = json!(caption);
+                }
+            } else if b["text"].is_object() {
+                row["rich_text"] = b["text"].clone();
+                row["text"] = json!(plain(&b["text"]).unwrap_or_default());
+            }
+            row
+        })
+        .collect::<Vec<_>>();
     let reply = &m["reply_to"];
     let fragments = reply["quote_rich"].as_array();
     let quote = if let Some(parts) = fragments.filter(|xs| !xs.is_empty()) {
@@ -295,9 +580,110 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
     } else {
         reply.get("quote_text").filter(|v|!v.is_null()).map(|v|json!({"text":v,"offset":reply["quote_offset"],"entities":reply["quote_entities"],"message_id":reply["reply_to_msg_id"]}))
     };
-    let mut view = json!({"message_id":mid,"content_type":rich.get("_"),"block_count":blocks.len(),"blocks":records,"links":links,"media":media,"quote_sources":quotes,"reply_quote":quote});
+    let mut view = json!({
+        "message_id": mid,
+        "content_type": rich.get("_"),
+        "rtl": rich["rtl"] == true,
+        "block_count": blocks.len(),
+        "blocks": records,
+        "buttons": rich_buttons,
+        "links": links,
+        "media": media,
+        "quote_sources": quotes,
+        "reply_quote": quote,
+    });
     if let Some(link) = m.get("permalink") {
         view["permalink"] = link.clone();
     }
     Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rich_message_view_extracts_auto_urls_buttons_table_headers_and_skips_blank_quotes() {
+        let peer = json!({"_": "peerChannel", "channel_id": "2032650056"});
+        let response = json!({
+            "messages": [{
+                "id": 5174515,
+                "peer_id": peer,
+                "rich_message": {
+                    "_": "richMessage",
+                    "rtl": true,
+                    "blocks": [
+                        {
+                            "_": "pageBlockPhoto",
+                            "photo_id": "5836935979644686695",
+                            "caption": {"_": "pageCaption", "text": {"_": "textPlain", "text": "پرماسایت"}, "credit": {"_": "textEmpty"}}
+                        },
+                        {
+                            "_": "pageBlockParagraph",
+                            "text": {"_": "textPlain", "text": "   "}
+                        },
+                        {
+                            "_": "pageBlockParagraph",
+                            "text": {"_": "textAutoUrl", "text": {"_": "textPlain", "text": "www.radianserver.com"}}
+                        },
+                        {
+                            "_": "pageBlockTable",
+                            "title": {"_": "textPlain", "text": "تعرفه ها:"},
+                            "rows": [
+                                {"cells": [
+                                    {"text": {"_": "textPlain", "text": "قیمت"}, "header": true},
+                                    {"text": {"_": "textPlain", "text": "محصول"}, "header": true}
+                                ]},
+                                {"cells": [
+                                    {"text": {"_": "textPlain", "text": "2,000"}, "header": false},
+                                    {"text": {"_": "textPlain", "text": "پنل"}, "header": false}
+                                ]}
+                            ]
+                        },
+                        {
+                            "_": "pageBlockButtonRow",
+                            "buttons": [{
+                                "_": "pageButton",
+                                "text": {"_": "textConcat", "texts": [
+                                    {"_": "textCustomEmoji", "document_id": "5188678912883827293", "alt": "🤖"},
+                                    {"_": "textPlain", "text": " ربات ویژه"}
+                                ]},
+                                "type": {"_": "inlineButtonTypeUrl", "url": "https://t.me/PermaSyteBot"},
+                                "style": {"_": "richButtonStyle", "bg_primary": true}
+                            }]
+                        }
+                    ],
+                    "photos": [{"id": "5836935979644686695"}],
+                    "documents": []
+                }
+            }]
+        });
+        let result = view(&response, &peer, 5174515).unwrap();
+        assert_eq!(result["rtl"], json!(true));
+        let links: Vec<&str> = result["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(links.contains(&"https://www.radianserver.com"));
+        assert!(links.contains(&"https://t.me/PermaSyteBot"));
+        assert_eq!(result["buttons"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            result["buttons"][0]["custom_emoji_ids"],
+            json!(["5188678912883827293"])
+        );
+        assert_eq!(result["blocks"][0]["caption_text"], json!("پرماسایت"));
+        assert_eq!(result["blocks"][3]["title_text"], json!("تعرفه ها:"));
+        let md = result["blocks"][3]["markdown"].as_str().unwrap();
+        assert!(md.starts_with("تعرفه ها:\n| قیمت | محصول |\n| --- | --- |"));
+        assert!(
+            result["quote_sources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| !s["text"].as_str().unwrap().trim().is_empty())
+        );
+        assert!(rich_has_links(&response["messages"][0]["rich_message"]));
+    }
 }

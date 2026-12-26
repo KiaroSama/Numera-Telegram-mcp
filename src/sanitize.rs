@@ -385,6 +385,8 @@ pub(crate) fn sanitize_with_body_limit(
                     .get("content")
                     .and_then(Value::as_str)
                     .is_some_and(is_valid_standard_base64);
+            let is_text_plain = map.get("_").and_then(Value::as_str) == Some("textPlain");
+            let is_pre_entity = map.get("_").and_then(Value::as_str) == Some("messageEntityPre");
             let mut out = Map::with_capacity(map.len());
             for (key, val) in map {
                 let sanitized = if (draft
@@ -394,6 +396,22 @@ pub(crate) fn sanitize_with_body_limit(
                         && ((key == primary && paired && !draft)
                             || (key == "quote_text" && quote_paired)))
                 {
+                    val
+                } else if is_text_plain && key == "text" {
+                    match val {
+                        Value::String(s) => {
+                            let opts = ProjectionOptions {
+                                trim: false,
+                                empty_placeholder: false,
+                                ..ProjectionOptions::sanitized(options.max_length)
+                            };
+                            Value::String(
+                                project_with_redactor(Some(&s), &[], opts, options.redactor).text,
+                            )
+                        }
+                        other => sanitize_with_body_limit(other, options, body_limit),
+                    }
+                } else if is_pre_entity && key == "language" && val == "" {
                     val
                 } else if options.trusted_keys.contains(&key.as_str())
                     || (inline_base64_content && key == "content")
@@ -676,5 +694,44 @@ mod tests {
         let invalid = format!("{}====", "QUJD".repeat(1_200));
         let truncated_bad = sanitize_value(json!({"encoding": "base64", "content": invalid}));
         assert!(truncated_bad["content"].as_str().unwrap().len() < invalid.len());
+    }
+
+    #[test]
+    fn text_plain_preserves_spaces_and_empty_pre_language_stays_empty() {
+        let rich = json!({
+            "_": "textConcat",
+            "texts": [
+                {"_": "textCustomEmoji", "document_id": "1", "alt": "☑️"},
+                {"_": "textPlain", "text": " "},
+                {"_": "textBold", "text": {"_": "textPlain", "text": "سرور"}}
+            ]
+        });
+        let sanitized = sanitize_value(rich);
+        assert_eq!(sanitized["texts"][1]["text"], json!(" "));
+
+        let redactor = FnRedactor(|s: &str| s.contains("SECRET").then(|| "[REDACTED]".to_owned()));
+        let opts = SanitizeValueOptions {
+            redactor: Some(&redactor),
+            ..Default::default()
+        };
+        let redacted =
+            sanitize_value_with_options(json!({"_": "textPlain", "text": "token SECRET"}), &opts);
+        assert_eq!(redacted["text"], json!("[REDACTED]"));
+
+        let pre_empty = sanitize_value(json!({
+            "_": "messageEntityPre",
+            "language": "",
+            "offset": 0,
+            "length": 10
+        }));
+        assert_eq!(pre_empty["language"], json!(""));
+
+        let pre_lang = sanitize_value(json!({
+            "_": "messageEntityPre",
+            "language": "rust",
+            "offset": 0,
+            "length": 10
+        }));
+        assert_eq!(pre_lang["language"], json!("rust"));
     }
 }

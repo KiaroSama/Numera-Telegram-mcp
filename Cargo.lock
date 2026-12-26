@@ -1104,7 +1104,7 @@ dependencies = [
 [[package]]
 name = "grammers-client"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=984e943f3b00b0c8d2965b47044df41dfe010635#984e943f3b00b0c8d2965b47044df41dfe010635"
 dependencies = [
  "futures-util",
  "grammers-crypto",
@@ -1157,7 +1157,7 @@ dependencies = [
 [[package]]
 name = "grammers-mtsender"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=984e943f3b00b0c8d2965b47044df41dfe010635#984e943f3b00b0c8d2965b47044df41dfe010635"
 dependencies = [
  "bytes",
  "grammers-mtproto",
@@ -1175,7 +1175,7 @@ dependencies = [
 [[package]]
 name = "grammers-session"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=984e943f3b00b0c8d2965b47044df41dfe010635#984e943f3b00b0c8d2965b47044df41dfe010635"
 dependencies = [
  "grammers-tl-types",
  "tracing",
@@ -2125,8 +2125,8 @@ dependencies = [
 
 [[package]]
 name = "numera-grammers-secret-chat"
-version = "0.9.9"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=9bde24927cae7befd9609d8a3c3b689ccc914232#9bde24927cae7befd9609d8a3c3b689ccc914232"
+version = "0.9.10"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=984e943f3b00b0c8d2965b47044df41dfe010635#984e943f3b00b0c8d2965b47044df41dfe010635"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-mcp"
-version = "3.11.0"
+version = "3.12.0"
 dependencies = [
  "aes",
  "aes-gcm",

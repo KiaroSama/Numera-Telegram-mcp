@@ -18,12 +18,24 @@ impl SecretHistory {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in crate::secret) fn commit_delivery(
         &self,
         chat_id: i32,
         seq: i32,
         row: Value,
         reference: Option<&MediaReference>,
+    ) -> Result<()> {
+        let stored = reference.cloned().map(StoredSecretMedia::Encrypted);
+        self.commit_delivery_stored(chat_id, seq, row, stored.as_ref())
+    }
+
+    pub(in crate::secret) fn commit_delivery_stored(
+        &self,
+        chat_id: i32,
+        seq: i32,
+        row: Value,
+        media: Option<&StoredSecretMedia>,
     ) -> Result<()> {
         let id = message_id(&row).context("Secret-chat delivery has no message ID")?;
         ensure!(
@@ -47,7 +59,7 @@ impl SecretHistory {
                 "Secret-chat delivery identity changed"
             );
         }
-        self.append_locked(chat, row, reference)?;
+        self.append_locked(chat, row, media)?;
         receipts
             .as_object_mut()
             .context("Invalid secret-chat delivery receipts")?

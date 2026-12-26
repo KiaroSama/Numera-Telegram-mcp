@@ -1,5 +1,8 @@
+pub(crate) mod external;
 pub(crate) mod format;
 mod receipts;
+
+pub(crate) use external::StoredSecretMedia;
 
 use super::{MAX_BYTES, metadata, read_private, write_atomic};
 use crate::state::{FileAccess, State};
@@ -68,6 +71,16 @@ impl SecretHistory {
         row: Value,
         reference: Option<&MediaReference>,
     ) -> Result<()> {
+        let stored = reference.cloned().map(StoredSecretMedia::Encrypted);
+        self.append_stored(chat_id, row, stored.as_ref())
+    }
+
+    pub(crate) fn append_stored(
+        &self,
+        chat_id: i32,
+        row: Value,
+        media: Option<&StoredSecretMedia>,
+    ) -> Result<()> {
         ensure!(
             chat_id != 0 && row.is_object(),
             "Invalid secret-chat history entry"
@@ -77,18 +90,18 @@ impl SecretHistory {
         if forgotten(&load(&self.settings)?, &key) {
             return Ok(());
         }
-        self.append_locked(key, row, reference)
+        self.append_locked(key, row, media)
     }
 
     fn append_locked(
         &self,
         key: String,
         row: Value,
-        reference: Option<&MediaReference>,
+        media_entry: Option<&StoredSecretMedia>,
     ) -> Result<()> {
         let id = message_id(&row);
         let ttl = row["self_destructs_after_seconds"].as_u64().unwrap_or(0);
-        if let Some(reference) = reference {
+        if let Some(media_entry) = media_entry {
             let id = id.context("Secret-chat media entry needs a message ID")?;
             let mut media = load(&self.media)?;
             let records = media.entry(&key).or_insert_with(|| json!({}));
@@ -96,14 +109,26 @@ impl SecretHistory {
                 .as_object_mut()
                 .context("Invalid secret-chat media registry")?;
             let id = id.to_string();
-            let reference = reference.to_json()?;
-            if !records.get(&id).is_some_and(|saved| {
-                saved["reference"] == reference && saved["ttl"].as_u64() == Some(ttl)
-            }) {
-                records.insert(
-                    id,
-                    json!({"reference": reference, "ttl": ttl, "received_at": row["date"]}),
-                );
+            let payload = match media_entry {
+                StoredSecretMedia::Encrypted(reference) => json!({
+                    "reference": reference.to_json()?,
+                    "ttl": ttl,
+                    "received_at": row["date"],
+                }),
+                StoredSecretMedia::ExternalDocument(doc) => json!({
+                    "external_document_bytes": external::encode_external_document(doc),
+                    "ttl": ttl,
+                    "received_at": row["date"],
+                }),
+            };
+            let unchanged = records.get(&id).is_some_and(|saved| {
+                saved["ttl"] == payload["ttl"]
+                    && saved.get("reference") == payload.get("reference")
+                    && saved.get("external_document_bytes")
+                        == payload.get("external_document_bytes")
+            });
+            if !unchanged {
+                records.insert(id, payload);
                 save(&self.media, &media)?;
             }
         }
@@ -196,6 +221,20 @@ impl SecretHistory {
         message_id: i64,
         honour: bool,
     ) -> Result<MediaReference> {
+        match self.stored_media(chat_id, message_id, honour)? {
+            StoredSecretMedia::Encrypted(reference) => Ok(reference),
+            StoredSecretMedia::ExternalDocument(_) => {
+                anyhow::bail!("This secret-chat message holds a cloud external document")
+            }
+        }
+    }
+
+    pub(crate) fn stored_media(
+        &self,
+        chat_id: i32,
+        message_id: i64,
+        honour: bool,
+    ) -> Result<StoredSecretMedia> {
         let _guard = self.guard()?;
         let records = load(&self.media)?;
         let key = chat_id.to_string();
@@ -207,13 +246,21 @@ impl SecretHistory {
             !honour || record["ttl"].as_u64().unwrap_or(0) == 0,
             "This message arrived under a self-destruct timer"
         );
+        if let Some(encoded) = record
+            .get("external_document_bytes")
+            .and_then(Value::as_str)
+        {
+            return Ok(StoredSecretMedia::ExternalDocument(
+                external::decode_external_document(encoded)?,
+            ));
+        }
         let reference = MediaReference::from_json(record["reference"].clone())
             .context("This saved media reference is not compatible with the native backend")?;
         ensure!(
             reference.chat_id == chat_id,
             "Saved secret media belongs to a different chat"
         );
-        Ok(reference)
+        Ok(StoredSecretMedia::Encrypted(reference))
     }
 
     pub fn delete_saved(&self, chat_id: i32, ids: Option<&[i64]>) -> Result<usize> {
@@ -484,11 +531,8 @@ impl SecretHistory {
             message.entities.as_deref(),
             message.reply_to,
         );
-        self.append(
-            message.chat_id,
-            row.clone(),
-            message.media_reference.as_ref(),
-        )?;
+        let stored = StoredSecretMedia::from_received(message);
+        self.append_stored(message.chat_id, row.clone(), stored.as_ref())?;
         Ok(row)
     }
 
@@ -579,15 +623,17 @@ pub(super) fn received_row(
     let mut row = row(id, false, caption, ttl, is_media);
     if let Some(details) = details {
         row["type"] = json!(details.kind);
-        if details.is_external || !has_file {
-            row["can_be_saved"] = json!(false);
-        }
+        row["has_encrypted_file"] = json!(has_file);
+        row["can_download"] = json!(has_file || details.is_external_document);
         if let Some((field, value)) = details.extra_field {
             row[field] = value;
         }
         if !text.is_empty() && text != caption {
             row["text"] = json!(text);
         }
+    } else if has_file {
+        row["has_encrypted_file"] = json!(true);
+        row["can_download"] = json!(true);
     }
     if let Some(entities) = entities.filter(|list| !list.is_empty()) {
         row["entities"] = json!(format::serialize_entities(entities));
@@ -615,13 +661,24 @@ pub(super) fn normalize_row_ids(row: &mut Value) {
 }
 
 pub(super) fn row(id: i64, outgoing: bool, text: &str, ttl: i32, media: bool) -> Value {
+    row_with_kind(id, outgoing, text, ttl, media.then_some("document"))
+}
+
+pub(super) fn row_with_kind(
+    id: i64,
+    outgoing: bool,
+    text: &str,
+    ttl: i32,
+    media_kind: Option<&str>,
+) -> Value {
+    let media = media_kind.is_some();
     let mut row = json!({
         "message_id": id,
         "message_id_str": id.to_string(),
         "is_outgoing": outgoing,
         "can_be_saved": ttl == 0,
         "date": crate::time::now_utc_rfc3339(),
-        "type": if media { "document" } else { "text" },
+        "type": media_kind.unwrap_or("text"),
     });
     row[if media { "caption" } else { "text" }] = json!(text);
     if ttl > 0 {

@@ -331,6 +331,41 @@ fn block_inner(value: &Value, ctx: &RichCtx<'_>, depth: usize) -> Result<String>
             "<pre class=\"math\">{}</pre>",
             html_escape(value["source"].as_str().unwrap_or(""))
         ),
+        "pageBlockButtonRow" => {
+            let buttons = value["buttons"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let mut result = String::with_capacity(32 + buttons.len() * 96);
+            result.push_str("<div class=\"rich-button-row\">");
+            for btn in buttons {
+                let mut classes = String::from("rich-button");
+                let style = &btn["style"];
+                if style["bg_primary"] == true {
+                    classes.push_str(" btn-primary");
+                }
+                if style["bg_danger"] == true {
+                    classes.push_str(" btn-danger");
+                }
+                if style["bg_success"] == true {
+                    classes.push_str(" btn-success");
+                }
+                if style["link"] == true {
+                    classes.push_str(" btn-link");
+                }
+                let inner = text(&btn["text"], files, depth + 1)?;
+                let href = btn["type"]["url"].as_str().and_then(safe_href);
+                match href {
+                    Some(href) => result.push_str(&format!(
+                        "<a class=\"{classes}\" rel=\"noreferrer noopener\" href=\"{}\">{inner}</a>",
+                        html_escape(&href)
+                    )),
+                    None => result.push_str(&format!("<span class=\"{classes}\">{inner}</span>")),
+                }
+            }
+            result.push_str("</div>");
+            result
+        }
         "pageBlockAnchor" => String::new(),
         _ => format!(
             "<details><summary>Telegram block {}</summary><pre>{}</pre></details>",
@@ -354,4 +389,38 @@ pub fn message(value: &Value, files: &Value) -> Result<String> {
 
 pub fn message_with_thumbs(value: &Value, files: &Value, thumbs: &Value) -> Result<String> {
     children(value, "blocks", &RichCtx { files, thumbs }, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn button_row_renders_safe_html_with_styles_and_sanitized_links() {
+        let doc = json!({
+            "blocks": [{
+                "_": "pageBlockButtonRow",
+                "buttons": [
+                    {
+                        "text": {"_": "textPlain", "text": "Open Bot"},
+                        "type": {"_": "inlineButtonTypeUrl", "url": "https://t.me/PermaSyteBot"},
+                        "style": {"bg_primary": true}
+                    },
+                    {
+                        "text": {"_": "textPlain", "text": "Unsafe"},
+                        "type": {"_": "inlineButtonTypeUrl", "url": "javascript:alert(1)"},
+                        "style": {"bg_danger": true}
+                    }
+                ]
+            }]
+        });
+        let html = message(&doc, &Value::Null).unwrap();
+        assert!(html.contains("<div class=\"rich-button-row\">"));
+        assert!(html.contains("btn-primary"));
+        assert!(html.contains("https://t.me/PermaSyteBot"));
+        assert!(html.contains("btn-danger"));
+        assert!(!html.contains("javascript:"));
+        assert!(!html.contains("Telegram block"));
+    }
 }

@@ -306,6 +306,13 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             if let Some(paid) = super::paid::paid_media_summary(&msg["media"]) {
                 details["paid_media"] = paid;
             }
+            if msg["rich_message"].is_object() {
+                let rich_media = super::rich_quote::rich_media_summary(&msg["rich_message"]);
+                details["has_rich_media"] = json!(!rich_media.is_empty());
+                if !rich_media.is_empty() {
+                    details["rich_media"] = json!(rich_media);
+                }
+            }
             copy_optional(
                 &mut details,
                 &msg,
@@ -610,17 +617,29 @@ fn matches_media(message: &Value, kind: &str) -> bool {
             a["_"] == "documentAttributeVideo" && a["round_message"].as_bool().unwrap_or(false)
         })
     });
-    let photo = media["_"] == "messageMediaPhoto" || media.get("photo").is_some();
+    let rich_media = if message["rich_message"].is_object() {
+        super::rich_quote::rich_media_summary(&message["rich_message"])
+    } else {
+        Vec::new()
+    };
+    let has_rich_kind = |wanted: &str| {
+        rich_media
+            .iter()
+            .any(|item| item["kind"].as_str() == Some(wanted))
+    };
+    let photo =
+        media["_"] == "messageMediaPhoto" || media.get("photo").is_some() || has_rich_kind("photo");
     match kind {
         "photos" => photo,
-        "videos" => video && !round,
-        "media" => photo || video && !round,
+        "videos" => (video && !round) || has_rich_kind("video"),
+        "media" => photo || (video && !round) || has_rich_kind("video"),
         "files" => {
-            document.is_some()
+            (document.is_some()
                 && !audio
                 && !video
                 && !has("documentAttributeAnimated")
-                && !has("documentAttributeSticker")
+                && !has("documentAttributeSticker"))
+                || has_rich_kind("document")
         }
         "music" => audio && !voice,
         "voice" => voice,
@@ -649,6 +668,8 @@ fn matches_media(message: &Value, kind: &str) -> bool {
                         )
                     })
                 })
+                || (message["rich_message"].is_object()
+                    && super::rich_quote::rich_has_links(&message["rich_message"]))
         }
         _ => false,
     }

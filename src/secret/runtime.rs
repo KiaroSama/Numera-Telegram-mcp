@@ -2,11 +2,12 @@ mod accept;
 mod arguments;
 mod calls;
 mod checkpoint;
+mod external;
 mod lifecycle;
 
 use super::{
     ExportFormat, MAX_BYTES, export,
-    history::{SecretHistory, message_id, row},
+    history::{SecretHistory, StoredSecretMedia, message_id, row_with_kind},
     write_atomic,
 };
 use crate::{
@@ -265,7 +266,8 @@ impl SecretRuntime {
         let bytes = Zeroizing::new(
             self.manager
                 .receive_file_with_limit(reference, MAX_BYTES)
-                .await?,
+                .await
+                .map_err(|error| external::map_media_error(error, MAX_BYTES, true))?,
         );
         let media = {
             use grammers_tl_types::Deserializable;
@@ -433,7 +435,7 @@ impl SecretRuntime {
 
 fn delivery_snapshot(
     delivery: &numera_grammers_secret_chat::custody::RelayDelivery,
-) -> Result<Option<(Value, Option<MediaReference>)>> {
+) -> Result<Option<(Value, Option<StoredSecretMedia>)>> {
     use grammers_tl_types::Deserializable;
     use numera_grammers_secret_chat::enums::DecryptedMessage as Message;
     let message = numera_grammers_secret_chat::framing::unwrap(&delivery.message.body)?.message;
@@ -471,19 +473,21 @@ fn delivery_snapshot(
         }
         _ => None,
     };
+    let stored = StoredSecretMedia::from_decrypted_media(media.as_ref(), reference);
+    let has_file = matches!(stored, Some(StoredSecretMedia::Encrypted(_)));
     let mut row = super::history::received_row(
         id,
         &text,
         ttl,
         media.as_ref(),
-        reference.is_some(),
+        has_file,
         entities.as_deref(),
         reply_to,
     );
     let date = jiff::Timestamp::from_second(i64::from(delivery.message.date))
         .context("Invalid secret-chat delivery date")?;
     row["date"] = serde_json::json!(crate::time::format_utc_rfc3339(date));
-    Ok(Some((row, reference)))
+    Ok(Some((row, stored)))
 }
 
 fn startup_error(stage: &str, error: SecretError) -> anyhow::Error {
@@ -713,7 +717,10 @@ mod tests {
         assert_eq!(row["caption"], "A recorded reminder");
         assert_eq!(row["type"], "voice_note");
         assert_eq!(row["date"], "2026-01-01T00:00:00+00:00");
-        assert_eq!(reference.unwrap().file_id, 501);
+        match reference.unwrap() {
+            StoredSecretMedia::Encrypted(r) => assert_eq!(r.file_id, 501),
+            StoredSecretMedia::ExternalDocument(_) => panic!("expected encrypted reference"),
+        }
 
         let full = UpdatesState {
             pts: 11,

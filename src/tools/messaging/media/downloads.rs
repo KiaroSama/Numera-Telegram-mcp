@@ -56,7 +56,7 @@ pub async fn download_bytes(
 ) -> Result<Vec<u8>> {
     ensure!(
         (1..=512 * 1024 * 1024).contains(&max_bytes),
-        "max_bytes must be between1and512MiB"
+        "max_bytes must be between 1 and 512 MiB"
     );
     let data = api.download_memory(location, max_bytes).await?;
     ensure!(
@@ -225,11 +225,15 @@ pub async fn run_with_state(
                 .get(index as usize)
                 .context("block_index is outside the rich body")?
         } else {
-            ensure!(
-                blocks.len() == 1,
-                "Specify block_index to select one rich media block"
-            );
-            &blocks[0]
+            blocks
+                .iter()
+                .find(|block| {
+                    block.get("photo_id").is_some_and(|v| !v.is_null())
+                        || block.get("document_id").is_some_and(|v| !v.is_null())
+                        || block.get("video_id").is_some_and(|v| !v.is_null())
+                        || block.get("audio_id").is_some_and(|v| !v.is_null())
+                })
+                .context("The rich message contains no downloadable media block")?
         };
         let photo = selected.get("photo_id");
         let doc = selected
