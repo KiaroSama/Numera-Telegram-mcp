@@ -146,8 +146,9 @@ impl Bridge {
         let record = self.state.read_json(DISCOVERY, Value::Null)?;
         Ok((!session.stale.load(Ordering::Acquire)
             && !session.remote.is_closed()
-            && session.identity.0 == record)
-            .then_some(session))
+            && session.identity.0 == record
+            && !startup::owner_lease_released(&self.state)?)
+        .then_some(session))
     }
 
     async fn connection(&self) -> std::result::Result<Arc<BridgeSession>, rmcp::ErrorData> {

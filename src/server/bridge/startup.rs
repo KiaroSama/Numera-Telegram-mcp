@@ -41,6 +41,23 @@ fn occupied(file: &File) -> Result<bool> {
         Err(error) => Err(error.into()),
     }
 }
+
+pub(super) fn owner_lease_released(state: &State) -> Result<bool> {
+    let path = state.root().join("http-service.lock");
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match options.open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(!occupied(&file)?)
+}
 fn contended(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::WouldBlock
         || error.raw_os_error() == fs2::lock_contended_error().raw_os_error()

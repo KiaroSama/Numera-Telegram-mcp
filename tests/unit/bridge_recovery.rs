@@ -520,3 +520,14 @@ async fn lost_acknowledgement_does_not_replay_and_the_next_call_reconnects() {
     assert_eq!(inits.load(Ordering::Relaxed), 1);
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
+
+#[tokio::test]
+async fn released_owner_lease_invalidates_cached_session_even_with_stale_discovery() {
+    let (_temp, state) = state();
+    let lease = owner_lease(&state);
+    let (owner, owner_record, _, _) = fixture_owner(&state, TEST_TOKEN, None).await;
+    let bridge = bridge_for(Arc::clone(&state), &owner, owner_record).await;
+    assert!(bridge.current().unwrap().is_some());
+    drop(lease);
+    assert!(bridge.current().unwrap().is_none());
+}
