@@ -745,13 +745,11 @@ pub(super) async fn run_with_secret(
                             if deferral_log.should_warn(&account, reason, std::time::Instant::now())
                             {
                                 tracing::warn!(
-                                    account = %account,
                                     reason,
                                     "Secret-chat ingress replay deferred; cloud updates remain active"
                                 );
                             } else {
                                 tracing::debug!(
-                                    account = %account,
                                     reason,
                                     "Secret-chat ingress replay still deferred; cloud updates remain active"
                                 );

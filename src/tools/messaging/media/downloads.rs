@@ -225,15 +225,24 @@ pub async fn run_with_state(
                 .get(index as usize)
                 .context("block_index is outside the rich body")?
         } else {
-            blocks
+            let media_blocks: Vec<_> = blocks
                 .iter()
-                .find(|block| {
+                .filter(|block| {
                     block.get("photo_id").is_some_and(|v| !v.is_null())
                         || block.get("document_id").is_some_and(|v| !v.is_null())
                         || block.get("video_id").is_some_and(|v| !v.is_null())
                         || block.get("audio_id").is_some_and(|v| !v.is_null())
                 })
-                .context("The rich message contains no downloadable media block")?
+                .collect();
+            ensure!(
+                !media_blocks.is_empty(),
+                "The rich message contains no downloadable media block"
+            );
+            ensure!(
+                media_blocks.len() == 1,
+                "Specify block_index to select one rich media block"
+            );
+            media_blocks[0]
         };
         let photo = selected.get("photo_id");
         let doc = selected
