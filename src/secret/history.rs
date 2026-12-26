@@ -697,9 +697,6 @@ pub(super) fn normalize_row_ids(row: &mut Value) {
     {
         row["grouped_id_str"] = json!(group.to_string());
     }
-    if row.get("grouped_id").is_none() {
-        row["grouped_id"] = Value::Null;
-    }
 }
 
 pub(super) fn row(id: i64, outgoing: bool, text: &str, ttl: i32, media: bool) -> Value {
