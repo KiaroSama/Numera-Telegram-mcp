@@ -11,6 +11,10 @@ pub const TOOL_NAMES: &[&str] = &[
     "send_secret_message",
     "send_secret_media",
     "send_secret_external_document",
+    "send_secret_location",
+    "send_secret_venue",
+    "send_secret_contact",
+    "send_secret_batch",
     "read_secret_messages",
     "save_secret_media",
     "forward_secret_media",
@@ -44,6 +48,46 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         }
         "send_secret_media" => media_payload(args)?,
         "send_secret_external_document" => external_document_payload(args)?,
+        "send_secret_location" => json!({
+            "chat_id": chat_id(args, "chat_id")?,
+            "lat": required_coord(args, "lat", -90.0, 90.0)?,
+            "long": required_coord(args, "long", -180.0, 180.0)?,
+            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+        }),
+        "send_secret_venue" => json!({
+            "chat_id": chat_id(args, "chat_id")?,
+            "lat": required_coord(args, "lat", -90.0, 90.0)?,
+            "long": required_coord(args, "long", -180.0, 180.0)?,
+            "title": nonempty_text(args, "title")?,
+            "address": nonempty_text(args, "address")?,
+            "provider": optional_text(args, "provider")?.unwrap_or_default(),
+            "venue_id": optional_text(args, "venue_id")?.unwrap_or_default(),
+            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+        }),
+        "send_secret_contact" => json!({
+            "chat_id": chat_id(args, "chat_id")?,
+            "phone_number": nonempty_text(args, "phone_number")?,
+            "first_name": nonempty_text(args, "first_name")?,
+            "last_name": optional_text(args, "last_name")?.unwrap_or_default(),
+            "user_id": optional_integer(args, "user_id")?.unwrap_or(0),
+            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+        }),
+        "send_secret_batch" => {
+            let items = args["items"]
+                .as_array()
+                .context("items must be a non-empty array")?;
+            ensure!(
+                !items.is_empty() && items.len() <= 50,
+                "items must contain between 1 and 50 entries"
+            );
+            json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "items": items,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "group_media": args::boolean(args, "group_media", false)?,
+                "stop_on_error": args::boolean(args, "stop_on_error", true)?,
+            })
+        }
         "read_secret_messages" => json!({
             "chat_id": chat_id(args, "chat_id")?,
             "limit": history_limit(args)?,
@@ -150,6 +194,7 @@ fn media_payload(args: &Value) -> Result<Value> {
         "as_voice": as_voice,
         "caption": caption,
         "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+        "grouped_id": optional_integer(args, "grouped_id")?,
         "duration": media_dimension(args, "duration")?,
         "width": media_dimension(args, "width")?,
         "height": media_dimension(args, "height")?,
@@ -159,6 +204,18 @@ fn media_payload(args: &Value) -> Result<Value> {
         "sticker_alt": optional_text(args, "sticker_alt")?,
         "waveform": waveform,
     }))
+}
+
+fn required_coord(args: &Value, key: &str, min: f64, max: f64) -> Result<f64> {
+    let val = args
+        .get(key)
+        .and_then(Value::as_f64)
+        .with_context(|| format!("{key} must be a finite number"))?;
+    ensure!(
+        val.is_finite() && (min..=max).contains(&val),
+        "{key} must be between {min} and {max}"
+    );
+    Ok(val)
 }
 
 fn media_dimension(args: &Value, key: &str) -> Result<Option<i64>> {
@@ -225,7 +282,7 @@ pub(super) fn validate_media_kind(
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => {
             &["video", "video_note", "animation", "document"]
         }
-        "mp3" | "m4a" | "flac" | "wav" | "aac" => &["audio", "document"],
+        "mp3" | "m4a" | "flac" | "wav" | "aac" => &["audio", "voice_note", "document"],
         "ogg" | "oga" | "opus" => &["voice_note", "audio", "document"],
         "gif" => &["animation", "video", "document"],
         "tgs" => &["sticker", "document"],

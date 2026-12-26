@@ -47,6 +47,7 @@ pub(super) fn on_chat_closed(
         tracing::warn!(chat_id, reason, history_deleted, "Secret chat closed");
         // Ingress retains non-resumable paused custody even after a terminal event.
         transport.unregister_chat(chat_id);
+        let _ = history.mark_closed_tombstone(chat_id);
         let cleared = if history_deleted {
             history.clear(chat_id).map(|_| ())
         } else {
@@ -199,22 +200,10 @@ impl SecretRuntime {
                 }
                 Ok(status)
             }
-            "secret_chat_status" => {
-                let id = id()?;
-                let mut status = snapshot(self.status(id)?);
-                status["suspended"] = json!(self.manager.is_suspended(id)?);
-                status["key_picture_path"] = json!(self.key_picture(id).await?);
-                Ok(status)
-            }
+            "secret_chat_status" => self.chat_status_json(id()?).await,
             "rekey_secret_chat" => self.rekey_chat(id()?).await,
             "list_secret_chats" => {
-                let mut rows = Vec::new();
-                for chat in self.manager.list()? {
-                    if !self.history.is_forgotten(chat.id)? {
-                        rows.push(snapshot(chat));
-                    }
-                }
-                Ok(json!({"chats":rows}))
+                self.list_chats_json(args["include_closed"].as_bool().unwrap_or(false))
             }
             "create_secret_chat" => {
                 let peer = api.resolve_peer(&args["user_id"]).await?;
@@ -271,6 +260,10 @@ impl SecretRuntime {
                 Ok(json!({"messages":self.history.search(id, string(&args,"query")?,limit())?}))
             }
             "send_secret_external_document" => self.send_external_document(id()?, &args).await,
+            "send_secret_location" => self.send_location(id()?, &args).await,
+            "send_secret_venue" => self.send_venue(id()?, &args).await,
+            "send_secret_contact" => self.send_contact(id()?, &args).await,
+            "send_secret_batch" => self.send_batch(id()?, &args).await,
             "receive_secret_media" if !args["max_bytes"].is_null() => {
                 self.receive_media_inline(id()?, &args).await
             }
@@ -321,7 +314,7 @@ impl SecretRuntime {
                     .manager
                     .send_message(target, text, Some(Vec::new()), None)
                     .await?;
-                Ok(self.sent_result(target, sent, text, None, None, None))
+                Ok(self.sent_result(target, sent, text, None, None, None, None))
             }
             "delete_secret_message" => {
                 let id = id()?;
@@ -440,7 +433,9 @@ impl SecretRuntime {
             "list_secret_deliveries" => {
                 let id = id()?;
                 let offset = integer(&args, "offset").unwrap_or_default().clamp(0, 4096) as usize;
-                let rows: Vec<_> = self.manager.pending_deliveries(id)?.into_iter().skip(offset).take(limit()).map(|delivery| {
+                let mut pending = self.manager.pending_deliveries(id)?;
+                pending.sort_by_key(|d| d.seq_no);
+                let rows: Vec<_> = pending.into_iter().skip(offset).take(limit()).map(|delivery| {
                     let message = delivery_snapshot(&delivery)?.map(|(row, _)| row);
                     Ok::<_, anyhow::Error>(json!({"chat_id":lifted(id),"secret_chat_id":id,"seq_no":delivery.seq_no,"message":message}))
                 }).collect::<Result<_>>()?;
@@ -473,7 +468,7 @@ impl SecretRuntime {
         }
     }
 
-    async fn send(&self, id: i32, method: &str, args: &Value) -> Result<Value> {
+    pub(super) async fn send(&self, id: i32, method: &str, args: &Value) -> Result<Value> {
         let media = method.ends_with("media");
         let text = if media {
             args["caption"].as_str().unwrap_or_default()
@@ -543,12 +538,32 @@ impl SecretRuntime {
                 );
             }
         }
-        let outgoing_kind = source.as_deref().zip(options.as_ref()).map(|(path, opts)| {
-            external::resolve_outgoing_media_kind(path, opts).unwrap_or("document")
-        });
-        let sent = if let Some((path, options)) = source.zip(options) {
+        let (outgoing_kind, grouped_id) = match (source.as_deref(), options.as_ref()) {
+            (Some(path), Some(opts)) => (
+                Some(external::resolve_outgoing_media_kind(path, opts).unwrap_or("document")),
+                opts.grouped_id,
+            ),
+            _ => (None, None),
+        };
+        let sent = if let Some((path, mut options)) = source.zip(options) {
+            let (upload_path, _temp_voice) =
+                media_prep::prepare_outgoing_media(&path, &mut options)?;
+            let orig_name = if _temp_voice.is_some() {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!("{s}.ogg"))
+            } else {
+                None
+            };
             self.manager
-                .send_file(id, FileSource::Path { path, name: None }, options)
+                .send_file(
+                    id,
+                    FileSource::Path {
+                        path: upload_path,
+                        name: orig_name,
+                    },
+                    options,
+                )
                 .await
         } else {
             self.manager
@@ -583,6 +598,7 @@ impl SecretRuntime {
                 outgoing_kind,
                 reply,
                 entities.as_deref(),
+                grouped_id,
             )
         } else {
             let mut out = json!({"chat_id":id,"message_id":msg,"message_id_str":msg.to_string()});
@@ -592,6 +608,10 @@ impl SecretRuntime {
             }
             out
         };
+        if let Some(group) = grouped_id {
+            result["grouped_id"] = json!(group);
+            result["grouped_id_str"] = json!(group.to_string());
+        }
         if !dropped.is_empty() {
             result["negotiated_layer"] = json!(negotiated_layer);
             result["dropped_entities"] = json!(dropped);
@@ -640,10 +660,9 @@ impl SecretRuntime {
             ..Default::default()
         };
         if !args["waveform"].is_null() {
-            metadata.waveform = Some(
-                serde_json::from_value(args["waveform"].clone())
-                    .context("Invalid voice waveform")?,
-            );
+            let raw: Vec<u8> = serde_json::from_value(args["waveform"].clone())
+                .context("Invalid voice waveform")?;
+            metadata.waveform = Some(super::super::history::meta::pack_waveform_samples(&raw));
         }
         if let Some(path) = path(args, "thumbnail_path") {
             let path = self.state.resolve_file(path, FileAccess::Read)?;
@@ -659,11 +678,13 @@ impl SecretRuntime {
             caption: text.into(),
             kind,
             reply_to,
+            grouped_id: integer(args, "grouped_id"),
             metadata,
             ..Default::default()
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn sent_result(
         &self,
         id: i32,
@@ -672,6 +693,7 @@ impl SecretRuntime {
         media_kind: Option<&str>,
         reply_to: Option<i64>,
         entities: Option<&[tl::enums::MessageEntity]>,
+        grouped_id: Option<i64>,
     ) -> Value {
         let mut result =
             json!({"chat_id":id,"message_id":random_id,"message_id_str":random_id.to_string()});
@@ -683,7 +705,9 @@ impl SecretRuntime {
             result["reply_to_message_id_str"] = json!(reply_id.to_string());
         }
         if self
-            .record_sent(id, random_id, text, media_kind, reply_to, entities)
+            .record_sent(
+                id, random_id, text, media_kind, reply_to, entities, grouped_id,
+            )
             .is_err()
         {
             result["history_warning"] =
@@ -692,6 +716,7 @@ impl SecretRuntime {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_sent(
         &self,
         id: i32,
@@ -700,6 +725,7 @@ impl SecretRuntime {
         media_kind: Option<&str>,
         reply_to: Option<i64>,
         entities: Option<&[tl::enums::MessageEntity]>,
+        grouped_id: Option<i64>,
     ) -> Result<()> {
         if self.manager.status(id)?.ttl == 0 {
             let mut row = row_with_kind(random_id, true, text, 0, media_kind);
@@ -722,6 +748,10 @@ impl SecretRuntime {
                     ));
                 }
             }
+            if let Ok(seq) = self.history.next_outgoing_seq(id) {
+                row["seq_no"] = json!(seq);
+            }
+            super::super::history::apply_delivery_meta(&mut row, None, grouped_id);
             self.history.append(id, row.clone(), None)?;
             self.history.archive_row(&self.state, id, &row)?;
         }

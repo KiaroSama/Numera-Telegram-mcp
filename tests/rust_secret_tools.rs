@@ -72,6 +72,26 @@ fn cases() -> Vec<(&'static str, Category, Value)> {
             }),
         ),
         (
+            "send_secret_location",
+            Send,
+            json!({"chat_id": 42, "lat": 35.6892, "long": 51.3890}),
+        ),
+        (
+            "send_secret_venue",
+            Send,
+            json!({"chat_id": 42, "lat": 35.6892, "long": 51.3890, "title": "Square", "address": "Main St"}),
+        ),
+        (
+            "send_secret_contact",
+            Send,
+            json!({"chat_id": 42, "phone_number": "+980000000000", "first_name": "Alice"}),
+        ),
+        (
+            "send_secret_batch",
+            Send,
+            json!({"chat_id": 42, "items": [{"action": "message", "message": "hi"}]}),
+        ),
+        (
             "read_secret_messages",
             Free,
             json!({"chat_id": 42, "limit": 3}),
@@ -249,7 +269,7 @@ async fn exposed(mode: &str) -> Vec<Value> {
 #[tokio::test]
 async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     let expected: BTreeSet<_> = cases().into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(expected.len(), 40);
+    assert_eq!(expected.len(), 44);
     assert_eq!(
         secret::TOOL_NAMES.iter().copied().collect::<BTreeSet<_>>(),
         expected
@@ -257,7 +277,7 @@ async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     assert_eq!(secret::TOOL_NAMES.len(), expected.len());
 
     let all = exposed("all").await;
-    assert_eq!(all.len(), 411);
+    assert_eq!(all.len(), 416);
     let all_names: BTreeSet<_> = all
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())

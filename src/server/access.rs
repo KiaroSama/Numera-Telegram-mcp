@@ -369,6 +369,7 @@ impl AccessPolicy {
                     name,
                     "create_poll"
                         | "send_contact"
+                        | "send_location"
                         | "send_scheduled_message"
                         | "schedule_message"
                         | "forward_message"
@@ -419,6 +420,7 @@ impl AccessPolicy {
                         | "send_message"
                         | "create_poll"
                         | "send_contact"
+                        | "send_location"
                         | "send_scheduled_message"
                         | "schedule_message"
                         | "forward_message"

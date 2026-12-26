@@ -61,7 +61,9 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             );
             json!({"user_id": user})
         }
-        "list_secret_chats" => json!({}),
+        "list_secret_chats" => json!({
+            "include_closed": args::boolean(args, "include_closed", false)?,
+        }),
         "rekey_secret_chat" => json!({"chat_id": chat_id(args, "chat_id")?}),
         "set_secret_chat_timer" => {
             let chat_id = chat_id(args, "chat_id")?;

@@ -387,6 +387,11 @@ pub(crate) fn sanitize_with_body_limit(
                     .is_some_and(is_valid_standard_base64);
             let is_text_plain = map.get("_").and_then(Value::as_str) == Some("textPlain");
             let is_pre_entity = map.get("_").and_then(Value::as_str) == Some("messageEntityPre");
+            let is_page_block_text = map
+                .get("_")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind.starts_with("pageBlock"))
+                || map.contains_key("rich_text");
             let mut out = Map::with_capacity(map.len());
             for (key, val) in map {
                 let sanitized = if (draft
@@ -397,7 +402,7 @@ pub(crate) fn sanitize_with_body_limit(
                             || (key == "quote_text" && quote_paired)))
                 {
                     val
-                } else if is_text_plain && key == "text" {
+                } else if (is_text_plain || is_page_block_text) && key == "text" {
                     match val {
                         Value::String(s) => {
                             let opts = ProjectionOptions {
@@ -733,5 +738,12 @@ mod tests {
             "length": 10
         }));
         assert_eq!(pre_lang["language"], json!("rust"));
+
+        let para_sep = sanitize_value(json!({
+            "_": "pageBlockParagraph",
+            "text": "\n",
+            "rich_text": {"_": "textPlain", "text": "\n"}
+        }));
+        assert_eq!(para_sep["text"], json!("\n"));
     }
 }

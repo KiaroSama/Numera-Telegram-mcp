@@ -75,4 +75,129 @@ impl SecretHistory {
             .and_then(Value::as_i64)
             .is_some())
     }
+
+    pub(in crate::secret) fn mark_closed_tombstone(&self, chat_id: i32) -> Result<()> {
+        let _guard = self.guard()?;
+        let mut settings = load(&self.settings)?;
+        let entry = settings
+            .entry("closed_tombstones")
+            .or_insert_with(|| json!({}));
+        entry
+            .as_object_mut()
+            .context("Invalid closed_tombstones map")?
+            .insert(chat_id.to_string(), json!(true));
+        save(&self.settings, &settings)
+    }
+
+    pub(in crate::secret) fn is_closed_tombstone(&self, chat_id: i32) -> Result<bool> {
+        let _guard = self.guard()?;
+        Ok(load(&self.settings)?
+            .get("closed_tombstones")
+            .and_then(|m| m.get(chat_id.to_string()))
+            .and_then(Value::as_bool)
+            .unwrap_or(false))
+    }
+
+    /// Assign a strictly increasing per-chat sequence number for outgoing history rows
+    /// so sequential sends within the same second always stay in send order.
+    pub(in crate::secret) fn next_outgoing_seq(&self, chat_id: i32) -> Result<i64> {
+        let _guard = self.guard()?;
+        let mut settings = load(&self.settings)?;
+        let map = settings
+            .entry("outgoing_seq")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("Invalid outgoing_seq map")?;
+        let key = chat_id.to_string();
+        let next = map.get(&key).and_then(Value::as_i64).unwrap_or(0) + 1;
+        map.insert(key, json!(next));
+        save(&self.settings, &settings)?;
+        Ok(next)
+    }
+
+    /// Resolve the per-chat auto-save directory for incoming media files, including
+    /// timed/self-destructing media (`ttl > 0`). Does not write plaintext chat JSON.
+    pub(in crate::secret) fn auto_save_dir_for_media(
+        &self,
+        state: &State,
+        chat_id: i32,
+    ) -> Result<Option<PathBuf>> {
+        let _guard = self.guard()?;
+        let settings = load(&self.settings)?;
+        if forgotten(&settings, &chat_id.to_string()) {
+            return Ok(None);
+        }
+        let Some(folder) = settings.get("folder").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        Ok(Some(mkdir(
+            state,
+            &Path::new(folder).join(chat_id.to_string()),
+        )?))
+    }
+
+    /// Record the preserved on-disk filename on an archived non-timed JSON row so
+    /// `export_secret_chat` locates original-filename downloads without renaming them.
+    pub(in crate::secret) fn record_saved_media_file(
+        &self,
+        state: &State,
+        chat_id: i32,
+        id: i64,
+        file_name: &str,
+    ) -> Result<()> {
+        let _guard = self.guard()?;
+        let settings = load(&self.settings)?;
+        let Some(folder) = settings.get("folder").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let row_path = Path::new(folder)
+            .join(chat_id.to_string())
+            .join(format!("{id}.json"));
+        let Ok(resolved) = state.resolve_file(&row_path, FileAccess::Write) else {
+            return Ok(());
+        };
+        let Some(bytes) = read_private(&resolved, MAX_BYTES)? else {
+            return Ok(());
+        };
+        let mut row: Value = serde_json::from_slice(&bytes)?;
+        if row.get("saved_media_file").and_then(Value::as_str) == Some(file_name) {
+            return Ok(());
+        }
+        row["saved_media_file"] = json!(file_name);
+        write_atomic(&resolved, &serde_json::to_vec_pretty(&row)?, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn tracks_closed_tombstones_outgoing_seq_and_timed_media_autosave_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_dir = dir.path().join("state");
+        let files_dir = dir.path().join("files");
+        std::fs::create_dir_all(&files_dir).unwrap();
+        let state = State::at(state_dir, vec![files_dir.clone()]).unwrap();
+        let hist = SecretHistory::open(dir.path(), "tomb_test", &BTreeMap::new()).unwrap();
+
+        assert!(!hist.is_closed_tombstone(1777113207).unwrap());
+        hist.mark_closed_tombstone(1777113207).unwrap();
+        assert!(hist.is_closed_tombstone(1777113207).unwrap());
+
+        assert_eq!(hist.next_outgoing_seq(42).unwrap(), 1);
+        assert_eq!(hist.next_outgoing_seq(42).unwrap(), 2);
+        assert_eq!(hist.next_outgoing_seq(43).unwrap(), 1);
+
+        let folder = files_dir.join("auto");
+        hist.set_auto_save_folder(&state, Some(&folder)).unwrap();
+        let media_dir = hist.auto_save_dir_for_media(&state, 42).unwrap().unwrap();
+        assert_eq!(
+            media_dir,
+            std::fs::canonicalize(&folder).unwrap().join("42")
+        );
+        hist.forget_chat(42).unwrap();
+        assert!(hist.auto_save_dir_for_media(&state, 42).unwrap().is_none());
+    }
 }

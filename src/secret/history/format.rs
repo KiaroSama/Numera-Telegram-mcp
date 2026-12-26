@@ -446,6 +446,9 @@ pub(crate) fn media_filename(
     media: Option<&DecryptedMessageMedia>,
     bytes: Option<&[u8]>,
 ) -> String {
+    if let Some(original) = media.and_then(super::meta::media_original_filename) {
+        return original;
+    }
     format!(
         "secret-{chat_id}-{message_id}.{}",
         media_extension(media, bytes)

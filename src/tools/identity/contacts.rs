@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "export_contacts",
     "get_blocked_users",
     "send_contact",
+    "send_location",
     "resolve_phone",
 ];
 
@@ -266,6 +267,58 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             let first = text(a, "first_name")?;
             let p = peer(api, a, "chat_id").await?;
             let mut request = json!({"peer":p,"media":{"_":"inputMediaContact","phone_number":phone,"first_name":first,"last_name":string(a,"last_name","")?,"vcard":string(a,"vcard","")?},"message":"","random_id":crate::args::random_id(),"silent":boolean(a,"silent",false)?});
+            if let Some(reply) = crate::tools::messaging::helpers::reply(a, None)? {
+                request["reply_to"] = reply;
+            }
+            let random_id = request["random_id"].clone();
+            let response = api.invoke("messages.sendMedia", request).await?;
+            Ok(crate::tools::messaging::helpers::with_sent_message_id(
+                response, &random_id,
+            ))
+        }
+        "send_location" => {
+            let lat = a
+                .get("lat")
+                .or_else(|| a.get("latitude"))
+                .and_then(Value::as_f64)
+                .context("lat must be a finite number")?;
+            let long = a
+                .get("long")
+                .or_else(|| a.get("longitude"))
+                .and_then(Value::as_f64)
+                .context("long must be a finite number")?;
+            ensure!(
+                lat.is_finite() && (-90.0..=90.0).contains(&lat),
+                "lat must be between -90 and 90"
+            );
+            ensure!(
+                long.is_finite() && (-180.0..=180.0).contains(&long),
+                "long must be between -180 and 180"
+            );
+            let p = peer(api, a, "chat_id").await?;
+            let geo_point = json!({"_":"inputGeoPoint","lat":lat,"long":long});
+            let title = string(a, "title", "")?;
+            let address = string(a, "address", "")?;
+            let media = if !title.is_empty() || !address.is_empty() {
+                json!({
+                    "_": "inputMediaVenue",
+                    "geo_point": geo_point,
+                    "title": title,
+                    "address": address,
+                    "provider": string(a, "provider", "")?,
+                    "venue_id": string(a, "venue_id", "")?,
+                    "venue_type": string(a, "venue_type", "")?,
+                })
+            } else {
+                json!({"_":"inputMediaGeoPoint","geo_point":geo_point})
+            };
+            let mut request = json!({
+                "peer": p,
+                "media": media,
+                "message": "",
+                "random_id": crate::args::random_id(),
+                "silent": boolean(a, "silent", false)?,
+            });
             if let Some(reply) = crate::tools::messaging::helpers::reply(a, None)? {
                 request["reply_to"] = reply;
             }

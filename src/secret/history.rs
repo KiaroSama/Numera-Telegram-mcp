@@ -1,5 +1,6 @@
 pub(crate) mod external;
 pub(crate) mod format;
+pub(crate) mod meta;
 mod receipts;
 
 pub(crate) use external::StoredSecretMedia;
@@ -235,6 +236,15 @@ impl SecretHistory {
         message_id: i64,
         honour: bool,
     ) -> Result<StoredSecretMedia> {
+        Ok(self.stored_media_with_ttl(chat_id, message_id, honour)?.0)
+    }
+
+    pub(crate) fn stored_media_with_ttl(
+        &self,
+        chat_id: i32,
+        message_id: i64,
+        honour: bool,
+    ) -> Result<(StoredSecretMedia, u64)> {
         let _guard = self.guard()?;
         let records = load(&self.media)?;
         let key = chat_id.to_string();
@@ -242,16 +252,18 @@ impl SecretHistory {
             .get(&key)
             .and_then(|rows| rows.get(message_id.to_string()))
             .context("No secret-chat media is saved for this message")?;
+        let ttl = record["ttl"].as_u64().unwrap_or(0);
         ensure!(
-            !honour || record["ttl"].as_u64().unwrap_or(0) == 0,
+            !honour || ttl == 0,
             "This message arrived under a self-destruct timer"
         );
         if let Some(encoded) = record
             .get("external_document_bytes")
             .and_then(Value::as_str)
         {
-            return Ok(StoredSecretMedia::ExternalDocument(
-                external::decode_external_document(encoded)?,
+            return Ok((
+                StoredSecretMedia::ExternalDocument(external::decode_external_document(encoded)?),
+                ttl,
             ));
         }
         let reference = MediaReference::from_json(record["reference"].clone())
@@ -260,7 +272,7 @@ impl SecretHistory {
             reference.chat_id == chat_id,
             "Saved secret media belongs to a different chat"
         );
-        Ok(StoredSecretMedia::Encrypted(reference))
+        Ok((StoredSecretMedia::Encrypted(reference), ttl))
     }
 
     pub fn delete_saved(&self, chat_id: i32, ids: Option<&[i64]>) -> Result<usize> {
@@ -522,7 +534,7 @@ impl SecretHistory {
     }
 
     pub(crate) fn record_message(&self, message: &MessageReceived) -> Result<Value> {
-        let row = received_row(
+        let mut row = received_row(
             message.random_id,
             &message.text,
             message.ttl,
@@ -531,6 +543,7 @@ impl SecretHistory {
             message.entities.as_deref(),
             message.reply_to,
         );
+        apply_delivery_meta(&mut row, Some(message.seq_no), message.grouped_id);
         let stored = StoredSecretMedia::from_received(message);
         self.append_stored(message.chat_id, row.clone(), stored.as_ref())?;
         Ok(row)
@@ -628,6 +641,9 @@ pub(super) fn received_row(
         if let Some((field, value)) = details.extra_field {
             row[field] = value;
         }
+        if let Some(media) = media {
+            meta::populate_media_fields(&mut row, media);
+        }
         if !text.is_empty() && text != caption {
             row["text"] = json!(text);
         }
@@ -642,7 +658,23 @@ pub(super) fn received_row(
         row["reply_to_message_id"] = json!(reply_id);
         row["reply_to_message_id_str"] = json!(reply_id.to_string());
     }
+    row["grouped_id"] = Value::Null;
     row
+}
+
+pub(super) fn apply_delivery_meta(row: &mut Value, seq_no: Option<i32>, grouped_id: Option<i64>) {
+    if let Some(seq) = seq_no {
+        row["seq_no"] = json!(seq);
+    }
+    match grouped_id {
+        Some(group) => {
+            row["grouped_id"] = json!(group);
+            row["grouped_id_str"] = json!(group.to_string());
+        }
+        None => {
+            row["grouped_id"] = Value::Null;
+        }
+    }
 }
 
 pub(super) fn normalize_row_ids(row: &mut Value) {
@@ -657,6 +689,16 @@ pub(super) fn normalize_row_ids(row: &mut Value) {
         && row.get("reply_to_message_id_str").is_none()
     {
         row["reply_to_message_id_str"] = json!(reply.to_string());
+    }
+    if let Some(group) = row
+        .get("grouped_id")
+        .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
+        && row.get("grouped_id_str").is_none()
+    {
+        row["grouped_id_str"] = json!(group.to_string());
+    }
+    if row.get("grouped_id").is_none() {
+        row["grouped_id"] = Value::Null;
     }
 }
 

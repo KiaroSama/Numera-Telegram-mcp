@@ -93,6 +93,19 @@ struct Source {
     column: Option<usize>,
     base: usize,
 }
+fn has_visible_text(text: &str) -> bool {
+    text.chars().any(|c| {
+        !c.is_whitespace()
+            && !matches!(
+                c,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
+}
+
 fn sources(blocks: &[Value]) -> Vec<Source> {
     fn add(
         out: &mut Vec<Source>,
@@ -102,7 +115,7 @@ fn sources(blocks: &[Value]) -> Vec<Source> {
         column: Option<usize>,
     ) {
         if let Ok(text) = plain(node)
-            && !text.trim().is_empty()
+            && has_visible_text(&text)
         {
             let base = out
                 .last()
@@ -566,7 +579,12 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
                 }
             } else if b["text"].is_object() {
                 row["rich_text"] = b["text"].clone();
-                row["text"] = json!(plain(&b["text"]).unwrap_or_default());
+                let rendered = plain(&b["text"]).unwrap_or_default();
+                row["text"] = json!(if has_visible_text(&rendered) {
+                    rendered
+                } else {
+                    String::new()
+                });
             }
             row
         })
@@ -685,5 +703,28 @@ mod tests {
                 .all(|s| !s["text"].as_str().unwrap().trim().is_empty())
         );
         assert!(rich_has_links(&response["messages"][0]["rich_message"]));
+    }
+
+    #[test]
+    fn skips_bidi_and_newline_only_paragraph_blocks_without_empty_placeholder() {
+        let peer = json!({"_": "peerChat", "chat_id": 1});
+        let response = json!({
+            "messages": [{
+                "id": 882227,
+                "peer_id": peer,
+                "rich_message": {
+                    "_": "richMessage",
+                    "rtl": true,
+                    "blocks": [
+                        {"_": "pageBlockParagraph", "text": {"_": "textPlain", "text": "سلام"}},
+                        {"_": "pageBlockParagraph", "text": {"_": "textPlain", "text": "\u{200F}\n\u{2069}"}}
+                    ]
+                }
+            }]
+        });
+        let result = view(&response, &peer, 882227).unwrap();
+        assert_eq!(result["blocks"][1]["text"], "");
+        assert_eq!(result["quote_sources"].as_array().unwrap().len(), 1);
+        assert_eq!(result["quote_sources"][0]["text"], "سلام");
     }
 }

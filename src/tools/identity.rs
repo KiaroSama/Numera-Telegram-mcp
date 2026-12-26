@@ -160,6 +160,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "search_my_chats",
     "search_public_chats",
     "send_contact",
+    "send_location",
     "set_anti_spam",
     "set_authorization_calls",
     "set_authorization_secret_chats",

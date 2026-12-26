@@ -213,6 +213,7 @@ mod tests {
             media: Some(media),
             file: Some(file),
             reply_to: None,
+            grouped_id: None,
             media_reference: Some(reference),
         }
     }
@@ -564,6 +565,7 @@ mod tests {
             media: None,
             file: None,
             reply_to: None,
+            grouped_id: None,
             media_reference: None,
         };
         let recorded = hist.record_message(&incoming).unwrap();

@@ -1,9 +1,11 @@
 mod accept;
 mod arguments;
+mod batch;
 mod calls;
 mod checkpoint;
 mod external;
 mod lifecycle;
+mod media_prep;
 
 use super::{
     ExportFormat, MAX_BYTES, export,
@@ -282,7 +284,12 @@ impl SecretRuntime {
             media.as_ref(),
             Some(&bytes),
         );
-        let path = export::output(&self.state, destination, &filename)?;
+        let dir_mode = destination.is_none_or(Path::is_dir);
+        let mut path = export::output(&self.state, destination, &filename)?;
+        if dir_mode && super::plain_file(&path)? {
+            let unique = super::history::meta::disambiguate_filename(&filename, &id.to_string());
+            path = export::output(&self.state, destination, &unique)?;
+        }
         ensure!(
             !super::plain_file(&path)?,
             "Secret-chat media destination already exists"
@@ -439,7 +446,7 @@ fn delivery_snapshot(
     use grammers_tl_types::Deserializable;
     use numera_grammers_secret_chat::enums::DecryptedMessage as Message;
     let message = numera_grammers_secret_chat::framing::unwrap(&delivery.message.body)?.message;
-    let (id, text, ttl, media, entities, reply_to) = match message {
+    let (id, text, ttl, media, entities, reply_to, grouped_id) = match message {
         Message::Message(m) => (
             m.random_id,
             m.message,
@@ -447,6 +454,7 @@ fn delivery_snapshot(
             m.media,
             m.entities,
             m.reply_to_random_id,
+            m.grouped_id,
         ),
         Message::Legacy36b091de(m) => (
             m.random_id,
@@ -455,9 +463,18 @@ fn delivery_snapshot(
             m.media,
             m.entities,
             m.reply_to_random_id,
+            None,
         ),
-        Message::Legacy204d3878(m) => (m.random_id, m.message, m.ttl, Some(m.media), None, None),
-        Message::Legacy1f814f1f(m) => (m.random_id, m.message, 0, Some(m.media), None, None),
+        Message::Legacy204d3878(m) => (
+            m.random_id,
+            m.message,
+            m.ttl,
+            Some(m.media),
+            None,
+            None,
+            None,
+        ),
+        Message::Legacy1f814f1f(m) => (m.random_id, m.message, 0, Some(m.media), None, None, None),
         _ => return Ok(None),
     };
     let reference = match (media.as_ref(), delivery.message.file.as_deref()) {
@@ -484,6 +501,7 @@ fn delivery_snapshot(
         entities.as_deref(),
         reply_to,
     );
+    super::history::apply_delivery_meta(&mut row, Some(delivery.seq_no), grouped_id);
     let date = jiff::Timestamp::from_second(i64::from(delivery.message.date))
         .context("Invalid secret-chat delivery date")?;
     row["date"] = serde_json::json!(crate::time::format_utc_rfc3339(date));
@@ -593,29 +611,7 @@ impl Prepared {
                     let Event::MessageReceived(message) = event else {
                         return Ok(());
                     };
-                    let row = runtime
-                        .history
-                        .record_message(&message)
-                        .map_err(|_| SecretError::Storage)?;
-                    if let Some(folder) = runtime
-                        .history
-                        .archive_row(&runtime.state, message.chat_id, &row)
-                        .map_err(|_| SecretError::Storage)?
-                        && let Some(reference) = &message.media_reference
-                        && super::history::find_archived_media(
-                            &folder,
-                            message.chat_id,
-                            message.random_id,
-                            None,
-                        )
-                        .map_err(|_| SecretError::Storage)?
-                        .is_none()
-                    {
-                        runtime
-                            .write_media(reference, message.random_id, Some(&folder))
-                            .await
-                            .map_err(|_| SecretError::Storage)?;
-                    }
+                    runtime.auto_save_message_media(&message).await?;
                     Ok(())
                 }
             })

@@ -20,14 +20,62 @@ impl SecretRuntime {
         )
     }
 
+    pub(super) fn is_chat_closed_tombstone(&self, chat: &ChatSnapshot) -> bool {
+        chat.state == ChatState::Closed
+            || self.history.is_closed_tombstone(chat.id).unwrap_or(false)
+            || (chat.paused
+                && self
+                    .manager
+                    .pause_status(chat.id)
+                    .ok()
+                    .is_some_and(|p| p.paused && !p.resumable))
+    }
+
+    pub(super) fn list_chats_json(&self, include_closed: bool) -> Result<Value> {
+        let mut rows = Vec::new();
+        let mut hidden = 0usize;
+        for chat in self.manager.list()? {
+            if self.history.is_forgotten(chat.id)? {
+                continue;
+            }
+            let closed = self.is_chat_closed_tombstone(&chat);
+            if closed && !include_closed {
+                hidden += 1;
+                continue;
+            }
+            let mut row = super::accept::snapshot(chat);
+            if closed {
+                row["state"] = json!("closed");
+                row["closed"] = json!(true);
+                row["protocol_tombstone_retained"] = json!(true);
+            }
+            rows.push(row);
+        }
+        Ok(json!({"chats":rows,"closed_tombstones_hidden":hidden}))
+    }
+
+    pub(super) async fn chat_status_json(&self, id: i32) -> Result<Value> {
+        let chat = self.status(id)?;
+        let suspended = self.manager.is_suspended(id)?;
+        let closed = self.is_chat_closed_tombstone(&chat);
+        let mut status = super::accept::snapshot(chat);
+        status["suspended"] = json!(suspended);
+        if closed {
+            status["state"] = json!("closed");
+            status["closed"] = json!(true);
+            status["protocol_tombstone_retained"] = json!(true);
+        }
+        status["key_picture_path"] = json!(self.key_picture(id).await?);
+        Ok(status)
+    }
+
     pub(super) async fn close_or_forget_chat(&self, method: &str, id: i32) -> Result<Value> {
         if method == "forget_secret_chat" {
-            forget_closed(
-                &self.transport,
-                &self.history,
-                id,
-                self.manager.status(id)?.state,
-            )?;
+            let state = self.manager.status(id)?.state;
+            let closed =
+                state == ChatState::Closed || self.history.is_closed_tombstone(id).unwrap_or(false);
+            ensure!(closed, "Only a closed secret chat can be forgotten");
+            forget_closed(&self.transport, &self.history, id, ChatState::Closed)?;
             self.cleanup_key_pictures(id);
             return Ok(
                 json!({"chat_id":id,"closed":true,"forgotten":true,"protocol_tombstone_retained":true,"messages_removed":0}),
@@ -35,6 +83,7 @@ impl SecretRuntime {
         }
         let both = method == "delete_secret_chat_both_sides";
         retire_after_close(&self.transport, id, self.manager.close(id)).await?;
+        let _ = self.history.mark_closed_tombstone(id);
         self.cleanup_key_pictures(id);
         let result = self
             .client

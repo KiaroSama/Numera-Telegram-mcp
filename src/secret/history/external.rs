@@ -213,19 +213,11 @@ pub(crate) fn external_document_filename(
     id: i64,
     doc: &types::DecryptedMessageMediaExternalDocument,
 ) -> String {
-    if let Some(name) = super::format::attr_filename(&doc.attributes) {
-        let cleaned: String = name
-            .chars()
-            .filter(|c| {
-                !c.is_control()
-                    && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-            })
-            .take(120)
-            .collect();
-        let trimmed = cleaned.trim().trim_matches('.');
-        if !trimmed.is_empty() {
-            return trimmed.to_owned();
-        }
+    let suffix = doc.id.to_string();
+    if let Some(name) = super::format::attr_filename(&doc.attributes)
+        .and_then(super::meta::sanitize_incoming_filename)
+    {
+        return super::meta::disambiguate_filename(&name, &suffix);
     }
     let ext = match doc.mime_type.as_str() {
         "image/webp" => "webp",
@@ -239,7 +231,7 @@ pub(crate) fn external_document_filename(
         "audio/mpeg" => "mp3",
         _ => "bin",
     };
-    format!("secret-{chat_id}-{id}.{ext}")
+    format!("ext-{}-{chat_id}-{id}.{ext}", doc.id)
 }
 
 fn parse_i64(value: &Value, field: &str) -> Result<i64> {
@@ -531,8 +523,25 @@ mod tests {
         assert_eq!(decoded.access_hash, ext.access_hash);
         assert_eq!(
             external_document_filename(42, 99, &ext),
-            "secret-42-99.webp"
+            format!("ext-{}-42-99.webp", ext.id)
         );
+        // Two stickers sharing the same filename attribute must never collide.
+        let mut s1 = ext.clone();
+        s1.id = 111_222_333;
+        s1.mime_type = "video/webm".into();
+        s1.attributes.push(
+            types::DocumentAttributeFilename {
+                file_name: "sticker.webm".into(),
+            }
+            .into(),
+        );
+        let mut s2 = s1.clone();
+        s2.id = 444_555_666;
+        let f1 = external_document_filename(42, 100, &s1);
+        let f2 = external_document_filename(42, 101, &s2);
+        assert_eq!(f1, "sticker-111222333.webm");
+        assert_eq!(f2, "sticker-444555666.webm");
+        assert_ne!(f1, f2);
 
         let media = DecryptedMessageMedia::ExternalDocument(ext.clone());
         let persistent_row = received_row(701, "", 0, Some(&media), false, None, None);

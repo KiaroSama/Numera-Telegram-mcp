@@ -1,6 +1,6 @@
 # Native API coverage
 
-The native catalogue has 411 tools: 371 cloud tools and 40 secret-chat tools.
+The native catalogue has 416 tools: 372 cloud tools and 44 secret-chat tools.
 Before startup, the server checks that every advertised tool has a native dispatch
 route. The Rust tests exercise requests, responses and failures. The route check
 alone does not establish parity.
@@ -55,13 +55,13 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.10) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.11) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
 and migrates it after verifying authorization identity and before normal update
 consumption. See the [migration notes](MIGRATION.md#secret-chat-store-migration)
-and the [40 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
+and the [44 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
 backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
@@ -85,6 +85,14 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-27, v3.13.0)
+
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v0.9.11`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.11) (`6132d8f60ea621a9b2b364a41b3711c4c104ed75`), adding part-0-guarded concurrent multi-part uploads, scaled `WorkKind::File` timeouts, in-place decryption, `grouped_id`, zero-upload geo/venue/contact senders, and pure-Rust Ogg Opus voice metadata extraction.
+- Preserve sanitized original incoming filenames in `media_filename` (disambiguating only on directory collisions), disambiguate `external_document_filename` using `document.id`, preserve `access_hash` across static/animated/video stickers, and allow local saving/auto-saving of timed incoming media (`ttl > 0`) while keeping TTL/privacy flags truthful.
+- Add `src/secret/runtime/media_prep.rs` (Android-safe JPEG thumbnails: `<= 100x100` / `<= 6000 B` for photos, `<= 320x320` / `<= 20000 B` for video/GIF/document; bounded `ffmpeg` frame extraction and Ogg Opus transcoding for `VoiceNote`), surface `duration`, `waveform`, `voice`, `grouped_id`, and `seq_no` on `read_secret_messages`, and enforce strict ascending `seq_no` order.
+- Add `src/secret/runtime/batch.rs` and register `send_location`, `send_secret_location`, `send_secret_venue`, `send_secret_contact`, and `send_secret_batch` (`411 -> 416` tools); distinguish/hide closed `protocol_tombstone_retained` chats as `"state": "closed"` behind `include_closed` in `list_secret_chats`.
+- Fix whitespace/bidi-only `pageBlockParagraph` `"[empty]"` fallbacks in `rich_quote.rs` and `sanitize.rs`, and update safe dependency `async-trait` to `0.1.95`.
 
 ### Release notes (2026-12-26, v3.12.0)
 

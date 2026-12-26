@@ -84,11 +84,81 @@ pub(super) fn parse_external_document_args(
 }
 
 impl SecretRuntime {
+    pub(super) async fn auto_save_message_media(
+        &self,
+        message: &numera_grammers_secret_chat::manager::MessageReceived,
+    ) -> std::result::Result<(), SecretError> {
+        let row = self
+            .history
+            .record_message(message)
+            .map_err(|_| SecretError::Storage)?;
+        let archived = self
+            .history
+            .archive_row(&self.state, message.chat_id, &row)
+            .map_err(|_| SecretError::Storage)?;
+        let media_dir = match archived {
+            Some(folder) => Some(folder),
+            None => self
+                .history
+                .auto_save_dir_for_media(&self.state, message.chat_id)
+                .map_err(|_| SecretError::Storage)?,
+        };
+        if let Some(folder) = media_dir {
+            if let Some(reference) = &message.media_reference
+                && crate::secret::history::find_archived_media(
+                    &folder,
+                    message.chat_id,
+                    message.random_id,
+                    None,
+                )
+                .map_err(|_| SecretError::Storage)?
+                .is_none()
+            {
+                let (saved, _) = self
+                    .write_media(reference, message.random_id, Some(&folder))
+                    .await
+                    .map_err(|_| SecretError::Storage)?;
+                if message.ttl == 0
+                    && let Some(name) = saved.file_name().and_then(|n| n.to_str())
+                {
+                    let _ = self.history.record_saved_media_file(
+                        &self.state,
+                        message.chat_id,
+                        message.random_id,
+                        name,
+                    );
+                }
+            } else if let Some(StoredSecretMedia::ExternalDocument(doc)) =
+                StoredSecretMedia::from_received(message)
+            {
+                let fname = external_document_filename(message.chat_id, message.random_id, &doc);
+                if let Ok(target) = export::output(&self.state, Some(&folder), &fname)
+                    && !crate::secret::plain_file(&target).unwrap_or(false)
+                    && self
+                        .manager
+                        .save_external_document(message.chat_id, &doc, &target, MAX_BYTES)
+                        .await
+                        .is_ok()
+                    && message.ttl == 0
+                {
+                    let _ = self.history.record_saved_media_file(
+                        &self.state,
+                        message.chat_id,
+                        message.random_id,
+                        &fname,
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn pending_stored_media(
         &self,
         id: i32,
         target_message_id: i64,
-    ) -> Result<Option<StoredSecretMedia>> {
+        honour: bool,
+    ) -> Result<Option<(StoredSecretMedia, u64)>> {
         for delivery in self.manager.pending_deliveries(id)? {
             let Some((row, stored)) = delivery_snapshot(&delivery)? else {
                 continue;
@@ -96,11 +166,12 @@ impl SecretRuntime {
             if message_id(&row) != Some(target_message_id) {
                 continue;
             }
+            let ttl = row["self_destructs_after_seconds"].as_u64().unwrap_or(0);
             ensure!(
-                row["self_destructs_after_seconds"].as_u64().unwrap_or(0) == 0,
+                !honour || ttl == 0,
                 "This message arrived under a self-destruct timer"
             );
-            return Ok(stored);
+            return Ok(stored.map(|media| (media, ttl)));
         }
         Ok(None)
     }
@@ -112,9 +183,11 @@ impl SecretRuntime {
             (1..=MAX_BYTES).contains(&maximum),
             "Secret media byte budget must be between 1 byte and 64 MiB"
         );
-        let stored = match self.history.stored_media(id, message, true) {
+        let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, true) {
             Ok(found) => found,
-            Err(history_err) => self.pending_stored_media(id, message)?.ok_or(history_err)?,
+            Err(history_err) => self
+                .pending_stored_media(id, message, true)?
+                .ok_or(history_err)?,
         };
         let (bytes, storage) = match stored {
             StoredSecretMedia::Encrypted(reference) => {
@@ -151,6 +224,11 @@ impl SecretRuntime {
         if storage == "cloud_external" {
             out["storage"] = json!(storage);
         }
+        if ttl > 0 {
+            out["self_destructs_after_seconds"] = json!(ttl);
+            out["timed_media"] = json!(true);
+            out["can_be_saved"] = json!(false);
+        }
         Ok(out)
     }
 
@@ -163,9 +241,11 @@ impl SecretRuntime {
         let message = required_int(args, "message_id")?;
         let honour = method == "receive_secret_media"
             || args["honour_sender_restriction"].as_bool().unwrap_or(false);
-        let stored = match self.history.stored_media(id, message, honour) {
+        let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, honour) {
             Ok(found) => found,
-            Err(history_err) => self.pending_stored_media(id, message)?.ok_or(history_err)?,
+            Err(history_err) => self
+                .pending_stored_media(id, message, honour)?
+                .ok_or(history_err)?,
         };
         let (saved_path, durable, storage) = match stored {
             StoredSecretMedia::Encrypted(reference) => {
@@ -217,6 +297,11 @@ impl SecretRuntime {
         if storage == "cloud_external" {
             out["storage"] = json!(storage);
         }
+        if ttl > 0 {
+            out["self_destructs_after_seconds"] = json!(ttl);
+            out["timed_media"] = json!(true);
+            out["can_be_saved"] = json!(false);
+        }
         if !durable {
             out["warning"] = json!(
                 "Destination was published, but directory durability could not be confirmed."
@@ -239,7 +324,7 @@ impl SecretRuntime {
                     .manager
                     .forward_file(to, &reference, caption, reply_to)
                     .await?;
-                Ok(self.sent_result(to, sent_id, caption, Some(kind), reply_to, None))
+                Ok(self.sent_result(to, sent_id, caption, Some(kind), reply_to, None, None))
             }
             StoredSecretMedia::ExternalDocument(document) => {
                 let sent_id = self
@@ -291,6 +376,10 @@ impl SecretRuntime {
                     row["reply_to_message_id"] = json!(reply_id);
                     row["reply_to_message_id_str"] = json!(reply_id.to_string());
                 }
+                if let Ok(seq) = self.history.next_outgoing_seq(id) {
+                    row["seq_no"] = json!(seq);
+                }
+                super::super::history::apply_delivery_meta(&mut row, None, None);
                 let stored = StoredSecretMedia::ExternalDocument(document.clone());
                 self.history.append_stored(id, row.clone(), Some(&stored))?;
                 self.history.archive_row(&self.state, id, &row)?;
