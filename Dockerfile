@@ -6,10 +6,7 @@ COPY docs/assets/ ./docs/assets/
 COPY src/ ./src/
 COPY resources/ ./resources/
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
-    CARGO_NET_RETRY=5 \
-    GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0=url.https://github.com/Lonami/grammers.insteadOf \
-    GIT_CONFIG_VALUE_0=https://codeberg.org/Lonami/grammers
+    CARGO_NET_RETRY=5
 RUN cargo build --locked --release --all-features --bin Numera-Telegram-mcp
 
 FROM debian:bookworm-slim AS runtime

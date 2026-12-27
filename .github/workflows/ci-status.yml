@@ -23,9 +23,6 @@ jobs:
     env:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_NET_RETRY: "5"
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: "url.https://github.com/Lonami/grammers.insteadOf"
-      GIT_CONFIG_VALUE_0: "https://codeberg.org/Lonami/grammers"
       VALIDATED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
