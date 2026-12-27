@@ -86,6 +86,10 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-27, v3.14.1)
+
+- Allocate temporary media/thumbnail files in writable roots (`hint_dir`, first configured file root, then system temp) with closed `TempPath` handles before `ffmpeg` runs, cap video-note transcode length at `59.5s` so AAC framing stays within Telegram's 60-second limit, and strip sensitive env vars in `run_bounded_ffmpeg`.
+
 ### Release notes (2026-12-27, v3.14.0)
 
 - Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.0`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.0) (`6132d8f60ea621a9b2b364a41b3711c4c104ed75`), adding part-0-guarded concurrent multi-part uploads, scaled `WorkKind::File` timeouts, in-place decryption, `grouped_id`, zero-upload geo/venue/contact senders, and pure-Rust Ogg Opus voice metadata extraction.

@@ -272,7 +272,7 @@ async fn uploaded_with_name(
     display_name: Option<&str>,
     custom_thumb: Option<&(Vec<u8>, i32, i32)>,
 ) -> Result<Value> {
-    let mut temp_media: Option<tempfile::NamedTempFile> = None;
+    let mut temp_media: Option<tempfile::TempPath> = None;
     let mut upload_path = path.to_path_buf();
     let mut effective_name = display_name.map(str::to_owned);
 
@@ -280,7 +280,7 @@ async fn uploaded_with_name(
         let header = crate::media_prep::read_prefix(path, 64 * 1024).unwrap_or_default();
         if !crate::media_prep::is_ogg_opus(&header) {
             let transcoded = crate::media_prep::transcode_to_ogg_opus(path)?;
-            upload_path = transcoded.path().to_path_buf();
+            upload_path = transcoded.to_path_buf();
             temp_media = Some(transcoded);
             if effective_name.is_none() {
                 effective_name = path
@@ -291,7 +291,7 @@ async fn uploaded_with_name(
         }
     } else if kind == "video_note" {
         let transcoded = crate::media_prep::transcode_to_video_note(path)?;
-        upload_path = transcoded.path().to_path_buf();
+        upload_path = transcoded.to_path_buf();
         temp_media = Some(transcoded);
         if effective_name.is_none() {
             effective_name = path
@@ -395,12 +395,10 @@ async fn uploaded_with_name(
         None => None,
     };
     if let Some(bytes) = thumb_bytes
-        && let Ok(mut thumb_tmp) = tempfile::Builder::new()
-            .prefix("thumb-")
-            .suffix(".jpg")
-            .tempfile()
-        && std::io::Write::write_all(&mut thumb_tmp, &bytes).is_ok()
-        && let Ok(uploaded_thumb) = api.upload(thumb_tmp.path()).await
+        && let Ok(thumb_tmp) =
+            crate::media_prep::allocate_temp_path(path.parent(), ".thumb-", ".jpg")
+        && std::fs::write(&thumb_tmp, &bytes).is_ok()
+        && let Ok(uploaded_thumb) = api.upload(&thumb_tmp).await
     {
         media["thumb"] = uploaded_thumb;
     }

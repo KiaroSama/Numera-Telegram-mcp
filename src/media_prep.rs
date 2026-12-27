@@ -12,7 +12,7 @@ use std::{
     process::{Command, Stdio},
     time::Duration,
 };
-use tempfile::NamedTempFile;
+use tempfile::TempPath;
 
 pub(crate) const PHOTO_THUMB_MAX_DIM: u32 = 90;
 #[cfg(test)]
@@ -152,8 +152,55 @@ pub(crate) fn read_prefix(path: &Path, limit: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// Allocate a temporary file path whose handle is closed immediately so external
+/// tools (such as `ffmpeg -y`) can write to it on Windows without locking conflicts.
+/// Falls back through `hint_dir`, the first configured file root, and `std::env::temp_dir()`.
+pub(crate) fn allocate_temp_path(
+    hint_dir: Option<&Path>,
+    prefix: &str,
+    suffix: &str,
+) -> Result<TempPath> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::with_capacity(3);
+    if let Some(dir) = hint_dir {
+        candidates.push(dir.to_path_buf());
+    }
+    if let Ok(state) = crate::state::State::global()
+        && let Some(root) = state.file_roots().first()
+    {
+        candidates.push(root.clone());
+    }
+    candidates.push(std::env::temp_dir());
+    let mut last_err = None;
+    for dir in candidates {
+        match tempfile::Builder::new()
+            .prefix(prefix)
+            .suffix(suffix)
+            .tempfile_in(&dir)
+        {
+            Ok(file) => return Ok(file.into_temp_path()),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err
+        .map(anyhow::Error::from)
+        .unwrap_or_else(|| anyhow::anyhow!("No writable temporary directory available")))
+    .context("Cannot allocate temporary media file")
+}
+
 fn run_bounded_ffmpeg(args: &[String], timeout: Duration, max_stdout: usize) -> Result<Vec<u8>> {
     let mut cmd = Command::new(FFMPEG_BIN);
+    for (key, _) in std::env::vars_os() {
+        let name = key.to_string_lossy().to_ascii_uppercase();
+        if name.starts_with("TELEGRAM_")
+            || name == "GH_TOKEN"
+            || name == "GITHUB_TOKEN"
+            || name.ends_with("_API_KEY")
+            || name.ends_with("_SECRET")
+            || name.ends_with("_PASSWORD")
+        {
+            cmd.env_remove(key);
+        }
+    }
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -193,12 +240,9 @@ fn run_bounded_ffmpeg(args: &[String], timeout: Duration, max_stdout: usize) -> 
 
 /// Transcode a non-Ogg-Opus audio file to a mono 48 kHz Ogg Opus temporary file
 /// so Telegram clients render it as a Voice Note with duration and waveform.
-pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<NamedTempFile> {
+pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<TempPath> {
     let canon_input = std::fs::canonicalize(input).context("Input audio file is unavailable")?;
-    let temp = tempfile::Builder::new()
-        .prefix("voice-")
-        .suffix(".ogg")
-        .tempfile()
+    let temp = allocate_temp_path(canon_input.parent(), ".voice-", ".ogg")
         .context("Cannot allocate temporary voice file")?;
     let args = vec![
         "-hide_banner".into(),
@@ -220,7 +264,7 @@ pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<NamedTempFile> {
         "48000".into(),
         "-f".into(),
         "ogg".into(),
-        temp.path().display().to_string(),
+        temp.display().to_string(),
     ];
     let _ = run_bounded_ffmpeg(&args, Duration::from_secs(30), 64 * 1024)?;
     Ok(temp)
@@ -228,12 +272,9 @@ pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<NamedTempFile> {
 
 /// Transcode an ordinary video into a Telegram-compliant square 1:1 H.264 MP4
 /// video note (max 480x480, max 60 seconds, faststart) in a temporary file.
-pub(crate) fn transcode_to_video_note(input: &Path) -> Result<NamedTempFile> {
+pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
     let canon_input = std::fs::canonicalize(input).context("Input video file is unavailable")?;
-    let temp = tempfile::Builder::new()
-        .prefix("vnote-")
-        .suffix(".mp4")
-        .tempfile()
+    let temp = allocate_temp_path(canon_input.parent(), ".vnote-", ".mp4")
         .context("Cannot allocate temporary video-note file")?;
     let args = vec![
         "-hide_banner".into(),
@@ -243,7 +284,7 @@ pub(crate) fn transcode_to_video_note(input: &Path) -> Result<NamedTempFile> {
         "-i".into(),
         canon_input.display().to_string(),
         "-t".into(),
-        "60".into(),
+        "59.5".into(),
         "-vf".into(),
         "crop=min(iw\\,ih):min(iw\\,ih),scale='min(480,iw)':'min(480,ih)'".into(),
         "-c:v".into(),
@@ -262,7 +303,7 @@ pub(crate) fn transcode_to_video_note(input: &Path) -> Result<NamedTempFile> {
         "+faststart".into(),
         "-f".into(),
         "mp4".into(),
-        temp.path().display().to_string(),
+        temp.display().to_string(),
     ];
     let _ = run_bounded_ffmpeg(&args, Duration::from_secs(60), 64 * 1024)?;
     Ok(temp)
@@ -379,5 +420,17 @@ mod tests {
         );
         assert_eq!(mime_to_extension("audio/ogg", false, true), "ogg");
         assert_eq!(mime_to_extension("image/webp", false, false), "webp");
+    }
+
+    #[test]
+    fn allocates_temp_path_in_hint_dir_and_cleans_up_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let temp = allocate_temp_path(Some(dir.path()), ".vtest-", ".tmp").unwrap();
+        let path = temp.to_path_buf();
+        assert_eq!(path.parent(), Some(dir.path()));
+        std::fs::write(&path, b"ok").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"ok");
+        drop(temp);
+        assert!(!path.exists());
     }
 }

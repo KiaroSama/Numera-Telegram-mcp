@@ -12,7 +12,7 @@ use numera_grammers_secret_chat::{
     media::{MediaKind, guess_mime, resolve_kind},
 };
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
+use tempfile::TempPath;
 
 /// Prepare outgoing secret-chat media:
 /// - Ensures `VoiceNote` carries Ogg Opus (transcoding via `ffmpeg` when needed) and drops `title`/`performer`.
@@ -23,7 +23,7 @@ use tempfile::NamedTempFile;
 pub(super) fn prepare_outgoing_media(
     file_path: &Path,
     options: &mut SendFileOptions,
-) -> Result<(PathBuf, Option<NamedTempFile>)> {
+) -> Result<(PathBuf, Option<TempPath>)> {
     let name = file_path
         .file_name()
         .and_then(|v| v.to_str())
@@ -35,7 +35,7 @@ pub(super) fn prepare_outgoing_media(
         None => resolve_kind(None, &mime, &options.caption, &header).unwrap_or(MediaKind::Document),
     };
 
-    let mut temp_file: Option<NamedTempFile> = None;
+    let mut temp_file: Option<TempPath> = None;
     let mut upload_path = file_path.to_path_buf();
 
     if effective_kind == MediaKind::VoiceNote {
@@ -44,14 +44,14 @@ pub(super) fn prepare_outgoing_media(
         options.metadata.performer = None;
         if !is_ogg_opus(&header) {
             let transcoded = transcode_to_ogg_opus(file_path)?;
-            upload_path = transcoded.path().to_path_buf();
+            upload_path = transcoded.to_path_buf();
             temp_file = Some(transcoded);
             options.mime_type = Some("audio/ogg".into());
         }
     } else if effective_kind == MediaKind::VideoNote {
         options.kind = Some(MediaKind::VideoNote);
         let transcoded = transcode_to_video_note(file_path)?;
-        upload_path = transcoded.path().to_path_buf();
+        upload_path = transcoded.to_path_buf();
         temp_file = Some(transcoded);
         options.mime_type = Some("video/mp4".into());
     }
