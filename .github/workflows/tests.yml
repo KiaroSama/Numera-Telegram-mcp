@@ -51,6 +51,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.1
+      - uses: ./.github/actions/seed-grammers-cache
       - name: Resolve only the committed dependency graph
         run: cargo metadata --locked --format-version 1 > /dev/null
       - name: Prove the manifest and lock did not change
@@ -274,6 +275,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
+      - uses: ./.github/actions/seed-grammers-cache
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest@0.9.152,cargo-llvm-cov@0.9.1
@@ -477,6 +479,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: renderer-${{ matrix.label }}
+      - uses: ./.github/actions/seed-grammers-cache
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest@0.9.152,cargo-llvm-cov@0.9.1
@@ -628,6 +631,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: launchers-${{ matrix.target }}
+      - uses: ./.github/actions/seed-grammers-cache
       - name: Run the Rust account-manager and PowerShell launcher integration tests
         run: cargo test --locked --test rust_launchers
 
@@ -663,6 +667,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/seed-grammers-cache
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: case-record-*
@@ -685,6 +690,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/seed-grammers-cache
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: case-record-*
@@ -707,6 +713,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/seed-grammers-cache
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*

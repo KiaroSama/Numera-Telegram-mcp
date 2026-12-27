@@ -91,6 +91,7 @@ jobs:
             if (-not $llvm) { throw 'Native Windows ARM64 crypto dependencies require clang and clang-cl.' }
             $llvm | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           }
+      - uses: ./.github/actions/seed-grammers-cache
       - name: Build and verify the native executables
         shell: pwsh
         run: |

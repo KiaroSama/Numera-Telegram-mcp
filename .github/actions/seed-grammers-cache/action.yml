@@ -1,0 +1,23 @@
+name: Seed pinned grammers Git cache
+description: Pre-populate Cargo's grammers bare git DB with the exact pinned commit from GitHub when absent so CI does not stall on Codeberg 504s.
+
+runs:
+  using: composite
+  steps:
+    - name: Seed pinned grammers commit into Cargo git cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+        if command -v cygpath >/dev/null 2>&1; then
+          cargo_home="$(cygpath -u "$cargo_home")"
+        fi
+        db="${cargo_home}/git/db/grammers-8937e3b5288aa015"
+        rev="24326e69044e08bd66e6eb3175f65903be6d1a10"
+        if [ -d "$db" ] && git -C "$db" cat-file -e "${rev}^{commit}" 2>/dev/null; then
+          exit 0
+        fi
+        mkdir -p "$db"
+        git -C "$db" init --bare -q
+        git -C "$db" fetch --depth 1 https://github.com/Lonami/grammers.git "$rev"
+        git -C "$db" update-ref refs/heads/pinned "$rev"

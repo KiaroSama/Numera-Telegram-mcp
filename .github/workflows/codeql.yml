@@ -43,6 +43,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.1
+      - uses: ./.github/actions/seed-grammers-cache
       # Official current CodeQL docs support Rust with build-mode none.
       # rust-analyzer still runs build scripts and macros; this is not a build gate.
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

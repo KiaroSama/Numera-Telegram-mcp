@@ -7,7 +7,11 @@ COPY src/ ./src/
 COPY resources/ ./resources/
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
     CARGO_NET_RETRY=5
-RUN cargo build --locked --release --all-features --bin Numera-Telegram-mcp
+RUN mkdir -p "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" \
+    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" init --bare -q \
+    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" fetch --depth 1 https://github.com/Lonami/grammers.git 24326e69044e08bd66e6eb3175f65903be6d1a10 \
+    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" update-ref refs/heads/pinned 24326e69044e08bd66e6eb3175f65903be6d1a10 \
+    && cargo build --locked --release --all-features --bin Numera-Telegram-mcp
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
