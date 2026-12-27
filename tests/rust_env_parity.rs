@@ -101,6 +101,20 @@ fn safe_suffix_and_download_paths_enforce_denylist_windows_normalization_and_syn
             "send_voice",
             std::path::Path::new("voice.oga"),
         )
+        .is_ok()
+    );
+    assert!(
+        numera_telegram_mcp::tools::messaging::media::uploads::ensure_extension_allowed(
+            "send_voice",
+            std::path::Path::new("voice.mp3"),
+        )
+        .is_ok()
+    );
+    assert!(
+        numera_telegram_mcp::tools::messaging::media::uploads::ensure_extension_allowed(
+            "send_voice",
+            std::path::Path::new("voice.txt"),
+        )
         .is_err()
     );
     assert!(
@@ -129,7 +143,6 @@ fn safe_suffix_and_download_paths_enforce_denylist_windows_normalization_and_syn
         "~alice/out.txt",
         "dir/*.txt",
         "dir/a?.txt",
-        "dir/[a].txt",
         "doc.txt:hidden",
     ] {
         assert!(
@@ -137,6 +150,10 @@ fn safe_suffix_and_download_paths_enforce_denylist_windows_normalization_and_syn
             "must reject {bad}"
         );
     }
+    assert!(
+        validate_path_syntax(Path::new("dir/[a].txt")).is_ok(),
+        "must allow literal brackets"
+    );
 
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("files");

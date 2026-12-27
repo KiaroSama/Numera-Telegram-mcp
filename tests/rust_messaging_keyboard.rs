@@ -381,8 +381,10 @@ fn custom_rich_emoji_cannot_be_partially_quoted() {
     assert_eq!(q[0]["document_id"], "777");
 }
 #[test]
-fn explicit_voice_kind_rejects_mp3() {
-    assert!(uploads::validate_kind(std::path::Path::new("voice.mp3"), "voice_note", "").is_err());
+fn explicit_voice_kind_allows_audio_and_rejects_non_audio() {
+    assert!(uploads::validate_kind(std::path::Path::new("voice.mp3"), "voice_note", "").is_ok());
+    assert!(uploads::validate_kind(std::path::Path::new("voice.oga"), "voice_note", "").is_ok());
+    assert!(uploads::validate_kind(std::path::Path::new("voice.txt"), "voice_note", "").is_err());
 }
 #[test]
 fn sticker_caption_is_refused_instead_of_dropped() {

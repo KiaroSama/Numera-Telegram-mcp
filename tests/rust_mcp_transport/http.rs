@@ -189,11 +189,29 @@ fn tls_files(fixture: &Fixture) -> (std::path::PathBuf, std::path::PathBuf, Vec<
 
 #[tokio::test]
 async fn http_discovery_publishes_the_effective_owner_timeout_policy() {
-    for (raw, ordinary, export) in [
-        (None, json!(55.0), json!(120.0)),
-        (Some("600.25"), json!(600.25), json!(600.25)),
-        (Some("0"), Value::Null, Value::Null),
-        (Some("1e300"), json!(55.0), json!(120.0)),
+    for (raw, ordinary, export, transfer, batch) in [
+        (None, json!(55.0), json!(120.0), json!(180.0), json!(600.0)),
+        (
+            Some("600.25"),
+            json!(600.25),
+            json!(600.25),
+            json!(600.25),
+            json!(600.25),
+        ),
+        (
+            Some("0"),
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ),
+        (
+            Some("1e300"),
+            json!(55.0),
+            json!(120.0),
+            json!(180.0),
+            json!(600.0),
+        ),
     ] {
         let fixture = Fixture::new();
         let mut command = fixture.command(&["serve", "--http", "127.0.0.1:0"]);
@@ -210,7 +228,14 @@ async fn http_discovery_publishes_the_effective_owner_timeout_policy() {
         server.stop(&fixture).await;
         assert_eq!(
             discovery["request_timeouts"],
-            json!({"version":1,"ordinary_seconds":ordinary,"export_seconds":export,"approval_seconds":300.0}),
+            json!({
+                "version": 1,
+                "ordinary_seconds": ordinary,
+                "export_seconds": export,
+                "transfer_seconds": transfer,
+                "batch_seconds": batch,
+                "approval_seconds": 300.0
+            }),
             "The owner published a different timeout policy for {raw:?}"
         );
     }
