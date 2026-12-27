@@ -5,6 +5,8 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
 COPY docs/assets/ ./docs/assets/
 COPY src/ ./src/
 COPY resources/ ./resources/
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_NET_RETRY=5
 RUN cargo build --locked --release --all-features --bin Numera-Telegram-mcp
 
 FROM debian:bookworm-slim AS runtime

@@ -11,6 +11,8 @@ permissions:
   contents: read
 
 env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_NET_RETRY: "5"
   VALIDATED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

@@ -12,6 +12,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_NET_RETRY: "5"
   CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/coverage
   VALIDATED_SHA: ${{ github.sha }}
 
