@@ -292,7 +292,7 @@ fn case_fixture(label: &str, leg: &NativeLeg) -> Record {
         platform: leg.platform.clone(),
         architecture: leg.architecture.clone(),
         target: leg.target.clone(),
-        rustc: "rustc 1.100.1 (synthetic fixture)".into(),
+        rustc: "rustc 1.101.0 (synthetic fixture)".into(),
         commit: "ab".repeat(20),
         lock_sha256: "cd".repeat(32),
         total: 1,

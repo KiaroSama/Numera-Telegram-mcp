@@ -1,7 +1,11 @@
 # The runtime contains the compiled Rust service and native media tools.
 FROM rust:1.100.1-bookworm AS builder
 WORKDIR /build
-COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
+COPY rust-toolchain.toml ./
+# Bootstrap Rust 1.101.0 via rustup until docker.io/library/rust:1.101.0-bookworm is published.
+RUN rustup toolchain install 1.101.0 --profile minimal --no-self-update \
+    && rustup default 1.101.0
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY docs/assets/ ./docs/assets/
 COPY src/ ./src/
 COPY resources/ ./resources/

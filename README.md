@@ -11,7 +11,7 @@
 [![Gitleaks secret scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Telegram-mcp/gitleaks.yml?branch=main&style=flat-square&label=Gitleaks)](https://github.com/KiaroSama/Numera-Telegram-mcp/actions/workflows/gitleaks.yml)
 [![GPL-3.0-or-later license](https://img.shields.io/github/license/KiaroSama/Numera-Telegram-mcp?style=flat-square&color=2563eb)](LICENSE)
 [![Latest release tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Telegram-mcp?sort=semver&style=flat-square&color=ea580c&label=tag)](https://github.com/KiaroSama/Numera-Telegram-mcp/tags)
-[![Built with Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![Built with Rust 1.101.0](https://img.shields.io/badge/Rust-1.101.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Supported platforms: Linux and Windows 64-bit](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%2064--bit-0891b2?style=flat-square)](.github/workflows/release.yml)
 [![Install from GitHub Releases](https://img.shields.io/badge/install-signed%20release-4f46e5?style=flat-square)](docs/INSTALL.md)
 [![Command and migration documentation](https://img.shields.io/badge/docs-commands%20%7C%20migration-0284c7?style=flat-square)](docs/COMMANDS.md)

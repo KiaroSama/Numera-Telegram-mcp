@@ -19,7 +19,7 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $false
-        $toolchain = '1.100.1-aarch64-pc-windows-msvc'
+        $toolchain = '1.101.0-aarch64-pc-windows-msvc'
         $version = & rustc "+$toolchain" -vV
         if ($LASTEXITCODE -ne 0 -or -not ($version -contains 'host: aarch64-pc-windows-msvc')) {
           throw 'The coverage probe must use the pinned native ARM64 Rust host.'

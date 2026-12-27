@@ -41,7 +41,7 @@
       "spam_reports_require_explicit_peer_eligibility_and_confirmation"
     ],
     "media_transfer": [
-      "explicit_voice_kind_rejects_mp3",
+      "explicit_voice_kind_allows_audio_and_rejects_non_audio",
       "sticker_caption_is_refused_instead_of_dropped",
       "ogg_with_title_is_music_instead_of_voice"
     ],
