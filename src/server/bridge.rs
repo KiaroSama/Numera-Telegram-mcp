@@ -63,6 +63,14 @@ impl BridgeSession {
         }
         let ordinary = owner_tool_budget(policy.get("ordinary_seconds")?)?;
         let export = owner_tool_budget(policy.get("export_seconds")?)?;
+        let transfer = policy
+            .get("transfer_seconds")
+            .and_then(owner_tool_budget)
+            .unwrap_or(ordinary);
+        let batch = policy
+            .get("batch_seconds")
+            .and_then(owner_tool_budget)
+            .unwrap_or(export);
         let approval = policy.get("approval_seconds")?.as_f64()?;
         if !(5.0..=3600.0).contains(&approval) {
             return None;
@@ -70,6 +78,20 @@ impl BridgeSession {
         let approval = Duration::try_from_secs_f64(approval).ok()?;
         let budget = if name.starts_with("export_") {
             export?
+        } else if matches!(name, "send_secret_batch" | "send_album") {
+            batch?
+        } else if matches!(
+            name,
+            "send_file"
+                | "send_voice"
+                | "send_secret_media"
+                | "send_timed_secret_media"
+                | "save_secret_media"
+                | "receive_secret_media"
+                | "download_media"
+                | "upload_file"
+        ) {
+            transfer?
         } else {
             ordinary?
         };

@@ -138,8 +138,10 @@ impl SecretRuntime {
         result
     }
 
-    /// Execute 1..=50 secret-chat send items strictly sequentially under the runtime
-    /// mutations lock so arrival order is preserved on Official Telegram clients.
+    /// Execute 1..=50 secret-chat send items in strict `0..N` order.
+    /// Contiguous non-timed `media` runs use `v1.0.0`'s concurrent `send_files_batch`
+    /// under semaphore backpressure while committing messages in exact input order.
+    /// Supports chunked continuation (`start_index`, `max_items`) and string 64-bit IDs.
     pub(super) async fn send_batch(&self, id: i32, args: &Value) -> Result<Value> {
         let items = args["items"]
             .as_array()
@@ -148,6 +150,21 @@ impl SecretRuntime {
             !items.is_empty() && items.len() <= 50,
             "items must contain between 1 and 50 entries"
         );
+        let start_index = usize::try_from(integer(args, "start_index").unwrap_or(0))
+            .context("start_index must be a non-negative integer")?;
+        ensure!(
+            start_index < items.len(),
+            "start_index must be smaller than items length"
+        );
+        let max_items = match integer(args, "max_items") {
+            Some(n) => {
+                let parsed = usize::try_from(n)?;
+                ensure!((1..=50).contains(&parsed), "max_items must be 1..=50");
+                parsed
+            }
+            None => items.len() - start_index,
+        };
+        let end_index = start_index.saturating_add(max_items).min(items.len());
         let stop_on_error = args["stop_on_error"].as_bool().unwrap_or(true);
         let group_media = args["group_media"].as_bool().unwrap_or(false);
         let shared_group = integer(args, "grouped_id").or_else(|| {
@@ -156,11 +173,12 @@ impl SecretRuntime {
                 i64::from_le_bytes(bytes).abs().max(1)
             })
         });
-        let mut results = Vec::with_capacity(items.len());
+        let mut results = Vec::with_capacity(end_index - start_index);
         let mut sent = 0usize;
         let mut failed = 0usize;
-        for (index, item) in items.iter().enumerate() {
-            let mut item_args = item.clone();
+        let mut index = start_index;
+        while index < end_index {
+            let mut item_args = items[index].clone();
             let Some(obj) = item_args.as_object_mut() else {
                 bail!("Batch item {index} must be an object");
             };
@@ -171,11 +189,70 @@ impl SecretRuntime {
                 .and_then(Value::as_str)
                 .unwrap_or("message")
                 .to_owned();
+            // Coerce decimal-string 64-bit IDs to avoid float64 rounding in JSON.
+            for id_key in ["grouped_id", "reply_to_message_id", "message_id"] {
+                if let Some(parsed) = obj
+                    .get(id_key)
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<i64>().ok())
+                {
+                    obj.insert(id_key.into(), json!(parsed));
+                }
+            }
             if kind == "media"
                 && let Some(group) = shared_group
                 && !obj.contains_key("grouped_id")
             {
                 obj.insert("grouped_id".into(), json!(group));
+            }
+            // Fast path: coalesce contiguous non-timed `media` items via `send_files_batch`.
+            if kind == "media" && stop_on_error && self.is_concurrent_batch_media(&item_args) {
+                let run_start = index;
+                let mut run_end = index + 1;
+                while run_end < end_index {
+                    let Some(next_obj) = items[run_end].as_object() else {
+                        break;
+                    };
+                    let next_kind = next_obj
+                        .get("action")
+                        .or_else(|| next_obj.get("type"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("message");
+                    if next_kind == "media" && self.is_concurrent_batch_media(&items[run_end]) {
+                        run_end += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if run_end - run_start >= 2 {
+                    match self
+                        .send_media_run_concurrent(id, &items[run_start..run_end], shared_group)
+                        .await
+                    {
+                        Ok(values) => {
+                            for (offset, val) in values.into_iter().enumerate() {
+                                sent += 1;
+                                results.push(json!({
+                                    "index": run_start + offset,
+                                    "ok": true,
+                                    "result": val,
+                                }));
+                            }
+                            index = run_end;
+                            continue;
+                        }
+                        Err(error) => {
+                            failed += 1;
+                            results.push(json!({
+                                "index": run_start,
+                                "ok": false,
+                                "error": error.to_string(),
+                            }));
+                            index = run_start;
+                            break;
+                        }
+                    }
+                }
             }
             let outcome = match kind.as_str() {
                 "message" | "text" => self.send(id, "send_secret_message", &item_args).await,
@@ -197,20 +274,122 @@ impl SecretRuntime {
                     failed += 1;
                     results.push(json!({"index": index, "ok": false, "error": error.to_string()}));
                     if stop_on_error {
+                        index += 1;
                         break;
                     }
                 }
             }
+            index += 1;
         }
         let _ = required_int(&json!({"chat_id": id}), "chat_id");
-        Ok(json!({
+        let mut out = json!({
             "chat_id": id,
             "total": items.len(),
+            "start_index": start_index,
+            "next_index": index,
+            "has_more": index < items.len(),
             "sent": sent,
             "failed": failed,
             "grouped_id": shared_group,
             "results": results,
-        }))
+        });
+        if let Some(group) = shared_group {
+            out["grouped_id_str"] = json!(group.to_string());
+        }
+        Ok(out)
+    }
+
+    fn is_concurrent_batch_media(&self, item: &Value) -> bool {
+        integer(item, "self_destruct_seconds").unwrap_or(0) == 0
+            && integer(item, "seconds").unwrap_or(0) == 0
+            && item["file_path"].as_str().is_some_and(|s| !s.is_empty())
+    }
+
+    async fn send_media_run_concurrent(
+        &self,
+        id: i32,
+        slice: &[Value],
+        shared_group: Option<i64>,
+    ) -> Result<Vec<Value>> {
+        use numera_grammers_secret_chat::{
+            manager::BatchFileItem,
+            media::{FileSource, MediaKind},
+        };
+        let mut batch_items = Vec::with_capacity(slice.len());
+        let mut _temps = Vec::with_capacity(slice.len());
+        let mut meta = Vec::with_capacity(slice.len());
+        for raw in slice {
+            let mut item_args = raw.clone();
+            if let Some(obj) = item_args.as_object_mut() {
+                for id_key in ["grouped_id", "reply_to_message_id", "message_id"] {
+                    if let Some(parsed) = obj
+                        .get(id_key)
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse::<i64>().ok())
+                    {
+                        obj.insert(id_key.into(), json!(parsed));
+                    }
+                }
+                if let Some(group) = shared_group
+                    && !obj.contains_key("grouped_id")
+                {
+                    obj.insert("grouped_id".into(), json!(group));
+                }
+            }
+            let file_path = self.state.resolve_file(
+                std::path::Path::new(string(&item_args, "file_path")?),
+                crate::state::FileAccess::Read,
+            )?;
+            let caption = item_args["caption"].as_str().unwrap_or_default().to_owned();
+            let reply_to = integer(&item_args, "reply_to_message_id");
+            let mut options = self.file_options(&item_args, &caption, reply_to)?;
+            let (upload_path, temp) =
+                super::media_prep::prepare_outgoing_media(&file_path, &mut options)?;
+            let orig_name = if temp.is_some() {
+                let ext = if options.kind == Some(MediaKind::VideoNote) {
+                    "mp4"
+                } else {
+                    "ogg"
+                };
+                file_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!("{s}.{ext}"))
+            } else {
+                None
+            };
+            let kind_label = super::external::resolve_outgoing_media_kind(&file_path, &options)
+                .unwrap_or("document");
+            let group = options.grouped_id;
+            batch_items.push(BatchFileItem {
+                source: FileSource::Path {
+                    path: upload_path,
+                    name: orig_name,
+                },
+                options,
+            });
+            _temps.push(temp);
+            meta.push((caption, kind_label, reply_to, group));
+        }
+        let ids = self.manager.send_files_batch(id, batch_items).await?;
+        let mut out = Vec::with_capacity(ids.len());
+        for (msg_id, (caption, kind_label, reply_to, group)) in ids.into_iter().zip(meta) {
+            let mut val = self.sent_result(
+                id,
+                msg_id,
+                &caption,
+                Some(kind_label),
+                reply_to,
+                None,
+                group,
+            );
+            if let Some(g) = group {
+                val["grouped_id"] = json!(g);
+                val["grouped_id_str"] = json!(g.to_string());
+            }
+            out.push(val);
+        }
+        Ok(out)
     }
 }
 

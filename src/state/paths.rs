@@ -106,7 +106,7 @@ pub fn sanitize_download_filename(name: &str) -> Result<String> {
     ensure!(
         !name
             .chars()
-            .any(|c| matches!(c, '\0' | '/' | '\\' | '*' | '?' | '[' | ']' | ':' | '~')),
+            .any(|c| matches!(c, '\0' | '/' | '\\' | '*' | '?' | ':' | '~')),
         "Download filename contains forbidden characters"
     );
     let had_trailing_dot = name.ends_with('.');
@@ -156,10 +156,7 @@ pub fn validate_path_syntax(path: &Path) -> Result<()> {
             }
             Component::Normal(segment) => {
                 let text = segment.to_string_lossy();
-                if text
-                    .chars()
-                    .any(|c| matches!(c, '*' | '?' | '[' | ']' | ':'))
-                {
+                if text.chars().any(|c| matches!(c, '*' | '?' | ':')) {
                     bail!("Wildcards and alternate data streams are not allowed in a file path");
                 }
             }

@@ -1826,6 +1826,36 @@
             }
           ],
           "default": null
+        },
+        "upload_workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Concurrent part workers per secret upload (1..=16, default 8)."
+        },
+        "download_workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Concurrent chunk workers per secret download (1..=16, default 8)."
+        },
+        "max_concurrent_transfers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Concurrent files in batch upload/save helpers (1..=16, default 4)."
+        },
+        "part_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Transient retries per failed part/chunk (0..=8, default 3)."
+        },
+        "max_flood_wait_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Maximum seconds to sleep per FLOOD_WAIT (0..=120, default 30)."
         }
       },
       "required": [
@@ -4160,7 +4190,7 @@
   },
   {
     "name": "download_media",
-    "description": "Download media from a message in a chat.\n\nThe transfer runs inside a private directory this call creates for itself\nunder the resolved destination, and the file is moved into place only once it\nhas finished, been size-checked and been flushed to storage. A failure, a\ncancellation or an over-cap stream therefore leaves nothing behind, and an\nexisting file is never overwritten -- a colliding name gets a `-1`, `-2`\nsuffix.\n\nArgs:\n    chat_id: The chat ID or username.\n    message_id: The message ID containing media. Omit when using story_id.\n    story_id: Download this accessible story instead of a message; exactly one ID\n        is required. Does not register a view. Inaccessible/deleted/live stories refuse.\n    file_path: Optional absolute or relative path under allowed roots.\n        If omitted, saves into the project's private `files/downloads/`.\n        Configured roots grant access, not a change to this default destination.\n    max_bytes: Ceiling for this download, in bytes. Defaults to 200 MB.\n        Telegram advertises the size up front, so an oversized file is\n        refused before anything is fetched; a stream that outgrows the cap\n        anyway is stopped mid-flight.",
+    "description": "Download media from a message or story inside allowed roots. Preserves literal [ and ] in Telegram filenames, derives real extensions (e.g. .mp4 for video notes), and marks downloaded video notes as watermark_free: true.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15529,6 +15559,10 @@
             }
           ],
           "default": null
+        },
+        "include_timed_notices": {
+          "type": "boolean",
+          "description": "When true, include metadata-only notices for auto-saved timed media (zero plaintext text or caption)."
         }
       },
       "required": [
@@ -15578,6 +15612,10 @@
             }
           ],
           "default": null
+        },
+        "honour_sender_restriction": {
+          "type": "boolean",
+          "description": "When true, refuse timed (ttl > 0) media. Defaults to false for parity with save_secret_media and auto_save."
         }
       },
       "required": [
@@ -17555,11 +17593,30 @@
           "minimum": 1,
           "maximum": 67108864,
           "description": "Optional maximum byte budget (defaults to 64 MiB)."
+        },
+        "message_ids": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 50,
+          "description": "Optional list of 64-bit encrypted message IDs to save concurrently in strict input order."
+        },
+        "file_name": {
+          "type": "string",
+          "description": "Optional sanitized output filename override for single-file saves."
         }
       },
       "required": [
-        "chat_id",
-        "message_id"
+        "chat_id"
       ],
       "additionalProperties": false
     },
@@ -18728,6 +18785,18 @@
           ],
           "default": false,
           "description": "Upload as an uncompressed document file rather than compressed photo/video."
+        },
+        "thumbnail_path": {
+          "type": "string",
+          "description": "Optional custom thumbnail image path (up to 15 MiB), auto-resized to <= 320x320 JPEG (<= 20000 B)."
+        },
+        "as_voice": {
+          "type": "boolean",
+          "description": "Send audio as a voice note (auto-transcodes non-Ogg-Opus files to mono 48 kHz Ogg Opus)."
+        },
+        "as_video_note": {
+          "type": "boolean",
+          "description": "Send video as a square 1:1 round video note (max 480x480, 60s)."
         }
       },
       "required": [
@@ -19534,10 +19603,10 @@
               "type": "integer"
             },
             {
-              "type": "null"
+              "type": "string"
             }
           ],
-          "default": null
+          "description": "Optional 64-bit album grouped_id (decimal string recommended to avoid JSON rounding)."
         },
         "group_media": {
           "type": "boolean",
@@ -19557,6 +19626,17 @@
             }
           ],
           "default": null
+        },
+        "start_index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based index to start or resume a chunked batch."
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Maximum number of items to send in this call; returns next_index and has_more."
         }
       },
       "required": [
@@ -19994,7 +20074,8 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Optional thumbnail image path (up to 15 MiB). Automatically downscaled and re-encoded to Telegram/Android-safe JPEG (<= 90px/6000 B for photos, <= 320px/20000 B for media)."
         },
         "title": {
           "anyOf": [
@@ -20054,6 +20135,10 @@
           ],
           "default": null,
           "description": "Optional album group ID shared across media items so Telegram Android groups them as one album."
+        },
+        "as_video_note": {
+          "type": "boolean",
+          "description": "Transcode an ordinary video into a square 1:1 round video note (max 480x480, 60s)."
         }
       },
       "required": [
@@ -20496,6 +20581,10 @@
             }
           ],
           "default": null
+        },
+        "as_video_note": {
+          "type": "boolean",
+          "description": "Transcode an ordinary video into a square 1:1 round video note (max 480x480, 60s)."
         }
       },
       "required": [
@@ -20690,7 +20779,7 @@
   },
   {
     "name": "send_voice",
-    "description": "Send a voice message to a chat. File must be an OGG/OPUS voice note.\n\nArgs:\n    chat_id: The chat ID or username.\n    file_path: Absolute or relative path under allowed roots to the OGG/OPUS file.\n    topic_id: Optional forum topic ID (from list_topics). Sends into that topic\n        in a forum-enabled community/supergroup. Also works as reply_to for a message.",
+    "description": "Send a voice note. Accepts .ogg/.oga/.opus directly, and auto-transcodes .mp3/.m4a/.wav/.flac/.aac to mono 48 kHz Ogg Opus via ffmpeg.",
     "inputSchema": {
       "type": "object",
       "properties": {

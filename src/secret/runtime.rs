@@ -59,6 +59,7 @@ pub struct SecretRuntime {
     label: String,
     acceptance: Arc<accept::Acceptance>,
     mutations: Arc<tokio::sync::Mutex<()>>,
+    auto_save_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub(crate) struct Prepared {
@@ -256,7 +257,7 @@ impl SecretRuntime {
         destination: Option<&Path>,
     ) -> Result<PathBuf> {
         let reference = self.history.media(chat_id, id)?;
-        Ok(self.write_media(&reference, id, destination).await?.0)
+        Ok(self.write_media(&reference, id, destination, None).await?.0)
     }
 
     async fn write_media(
@@ -264,6 +265,7 @@ impl SecretRuntime {
         reference: &MediaReference,
         id: i64,
         destination: Option<&Path>,
+        file_name_override: Option<&str>,
     ) -> Result<(PathBuf, bool)> {
         let bytes = Zeroizing::new(
             self.manager
@@ -278,12 +280,16 @@ impl SecretRuntime {
             )
             .ok()
         };
-        let filename = super::history::format::media_filename(
-            reference.chat_id,
-            id,
-            media.as_ref(),
-            Some(&bytes),
-        );
+        let filename = file_name_override
+            .and_then(super::history::meta::sanitize_incoming_filename)
+            .unwrap_or_else(|| {
+                super::history::format::media_filename(
+                    reference.chat_id,
+                    id,
+                    media.as_ref(),
+                    Some(&bytes),
+                )
+            });
         let dir_mode = destination.is_none_or(Path::is_dir);
         let mut path = export::output(&self.state, destination, &filename)?;
         if dir_mode && super::plain_file(&path)? {
@@ -558,6 +564,10 @@ impl Prepared {
         )
         .await
         .map_err(initialize)?;
+        let initial_transfer = lifecycle::initial_transfer_config();
+        manager
+            .set_transfer_config(initial_transfer)
+            .map_err(initialize)?;
         let register = |error| startup_error("register history callbacks", error);
         let label = super::HISTORY_HANDLER_LABEL;
         let runtime = Arc::new(SecretRuntime {
@@ -571,6 +581,7 @@ impl Prepared {
             label: self.label,
             acceptance: Arc::default(),
             mutations: Arc::new(tokio::sync::Mutex::new(())),
+            auto_save_lock: Arc::new(tokio::sync::Mutex::new(())),
         });
         let weak = Arc::downgrade(&runtime);
         runtime

@@ -88,60 +88,105 @@ impl Request {
             request.view = Some(Arc::clone(&view));
         }
         let code = self.code.as_str();
+        enum DeliveryResult {
+            Delivered(Option<(i64, i64)>),
+            Unreachable,
+            Ambiguous,
+        }
+        let mut identify_unreachable = false;
         let send_all = async {
-            if !matches!(
-                tokio::time::timeout_at(delivery_deadline, bot.identify()).await,
-                Ok(Ok(()))
-            ) {
-                return vec![];
+            match tokio::time::timeout_at(delivery_deadline, bot.identify()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if error.downcast_ref::<UnreachableBotApi>().is_some() => {
+                    identify_unreachable = true;
+                    return vec![];
+                }
+                _ => {
+                    identify_unreachable = true;
+                    return vec![];
+                }
             }
             join_all(bot.config.owners.iter().map(|&owner| {
                 let lang = bot.languages.get(owner);
                 let mut body = view.body(lang, code, allow_always);
                 body["chat_id"] = json!(owner);
                 async move {
-                    let result = match tokio::time::timeout_at(
-                        delivery_deadline,
-                        bot.api("sendMessage", body),
-                    )
-                    .await
-                    {
-                        Ok(Ok(result)) => result,
-                        Ok(Err(error)) if error.downcast_ref::<RejectedRequest>().is_some() => {
-                            return Ok(None);
+                    let mut attempt = 0usize;
+                    let result = loop {
+                        match tokio::time::timeout_at(
+                            delivery_deadline,
+                            bot.api("sendMessage", body.clone()),
+                        )
+                        .await
+                        {
+                            Ok(Ok(result)) => break result,
+                            Ok(Err(error)) if error.downcast_ref::<RejectedRequest>().is_some() => {
+                                return DeliveryResult::Delivered(None);
+                            }
+                            Ok(Err(error))
+                                if error.downcast_ref::<UnreachableBotApi>().is_some() =>
+                            {
+                                if attempt < CONNECT_RETRY_ATTEMPTS
+                                    && Instant::now()
+                                        + Duration::from_millis(CONNECT_RETRY_BACKOFF_MS)
+                                        < delivery_deadline
+                                {
+                                    attempt += 1;
+                                    tokio::time::sleep(Duration::from_millis(
+                                        CONNECT_RETRY_BACKOFF_MS,
+                                    ))
+                                    .await;
+                                    continue;
+                                }
+                                return DeliveryResult::Unreachable;
+                            }
+                            _ => return DeliveryResult::Ambiguous,
                         }
-                        _ => return Err(()),
                     };
-                    let id = result["message_id"]
-                        .as_i64()
-                        .filter(|id| *id > 0)
-                        .ok_or(())?;
-                    {
-                        let mut pending = bot.pending.lock().map_err(|_| ())?;
-                        let request = pending.get_mut(code).ok_or(())?;
+                    let Some(id) = result["message_id"].as_i64().filter(|id| *id > 0) else {
+                        return DeliveryResult::Ambiguous;
+                    };
+                    let inserted = (|| -> Result<()> {
+                        let mut pending = bot
+                            .pending
+                            .lock()
+                            .map_err(|_| anyhow::anyhow!("Approval bot lock unavailable"))?;
+                        let request = pending
+                            .get_mut(code)
+                            .context("Approval request no longer pending")?;
                         // A confirmed owner can answer while another delivery is pending.
                         request.messages.insert(owner, id);
+                        Ok(())
+                    })();
+                    if inserted.is_err() {
+                        return DeliveryResult::Ambiguous;
                     }
                     bot.languages.prompt_delivered(owner, lang);
                     #[cfg(test)]
                     bot.note_prompt_acknowledgment_for_test(code, owner, id);
-                    Ok(Some((owner, id)))
+                    DeliveryResult::Delivered(Some((owner, id)))
                 }
             }))
             .await
         };
         let deliveries = send_all.await;
-        let ambiguous = deliveries.iter().any(Result::is_err);
+        let ambiguous = deliveries
+            .iter()
+            .any(|d| matches!(d, DeliveryResult::Ambiguous));
         let sent: Vec<_> = deliveries
             .into_iter()
-            .filter_map(|delivery| delivery.ok().flatten())
+            .filter_map(|delivery| match delivery {
+                DeliveryResult::Delivered(pair) => pair,
+                DeliveryResult::Unreachable | DeliveryResult::Ambiguous => None,
+            })
             .collect();
+        let all_unreachable = sent.is_empty() && (identify_unreachable || !ambiguous);
         let mut ticket = tokio::time::interval(Duration::from_millis(250));
         let outcome = loop {
             if let Ok(outcome) = self.outcome.try_recv() {
                 break outcome;
             }
-            if ambiguous || sent.is_empty() {
+            if sent.is_empty() {
                 break Outcome::Unavailable;
             }
             tokio::select! {
@@ -165,7 +210,7 @@ impl Request {
             }
             self.outcome.try_recv().unwrap_or(outcome)
         };
-        let final_outcome = if outcome == Outcome::Unavailable && ambiguous {
+        let final_outcome = if outcome == Outcome::Unavailable && ambiguous && !all_unreachable {
             ChannelOutcome::AmbiguousDelivery
         } else {
             outcome.into()

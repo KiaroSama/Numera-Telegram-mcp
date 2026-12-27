@@ -2,7 +2,76 @@ use super::{
     calls::{forget_closed, retire_after_close},
     export, *,
 };
+use numera_grammers_secret_chat::manager::TransferConfig;
 use serde_json::json;
+
+pub(super) fn initial_transfer_config() -> TransferConfig {
+    let parse_usize = |key: &str, default: usize| {
+        std::env::var(key)
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(default)
+    };
+    let parse_u64 = |key: &str, default: u64| {
+        std::env::var(key)
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(default)
+    };
+    TransferConfig {
+        upload_workers: parse_usize("TELEGRAM_SECRET_UPLOAD_WORKERS", 8),
+        download_workers: parse_usize("TELEGRAM_SECRET_DOWNLOAD_WORKERS", 8),
+        max_concurrent_transfers: parse_usize("TELEGRAM_SECRET_MAX_CONCURRENT_TRANSFERS", 4),
+        part_retries: parse_usize("TELEGRAM_SECRET_PART_RETRIES", 3),
+        max_flood_wait_seconds: parse_u64("TELEGRAM_SECRET_MAX_FLOOD_WAIT_SECONDS", 30),
+    }
+    .sanitized()
+}
+
+pub(super) fn transfer_config_json(cfg: TransferConfig) -> Value {
+    json!({
+        "upload_workers": cfg.upload_workers,
+        "download_workers": cfg.download_workers,
+        "max_concurrent_transfers": cfg.max_concurrent_transfers,
+        "part_retries": cfg.part_retries,
+        "max_flood_wait_seconds": cfg.max_flood_wait_seconds,
+    })
+}
+
+pub(super) fn apply_transfer_config_args(
+    manager: &StrongSecretChatManager,
+    args: &Value,
+) -> Result<bool> {
+    let mut cfg = manager.transfer_config();
+    let mut changed = false;
+    for (key, field) in [
+        ("upload_workers", &mut cfg.upload_workers),
+        ("download_workers", &mut cfg.download_workers),
+        (
+            "max_concurrent_transfers",
+            &mut cfg.max_concurrent_transfers,
+        ),
+        ("part_retries", &mut cfg.part_retries),
+    ] {
+        if let Some(raw) = args.get(key).filter(|v| !v.is_null()) {
+            let parsed = raw
+                .as_u64()
+                .context(format!("{key} must be a non-negative integer"))?;
+            *field = usize::try_from(parsed)?;
+            changed = true;
+        }
+    }
+    if let Some(raw) = args.get("max_flood_wait_seconds").filter(|v| !v.is_null()) {
+        cfg.max_flood_wait_seconds = raw
+            .as_u64()
+            .context("max_flood_wait_seconds must be a non-negative integer")?;
+        changed = true;
+    }
+    if changed {
+        manager.set_transfer_config(cfg.sanitized())?;
+    }
+    Ok(changed)
+}
 
 impl SecretRuntime {
     pub(super) fn cleanup_key_pictures(&self, chat_id: i32) {
@@ -60,6 +129,7 @@ impl SecretRuntime {
         let closed = self.is_chat_closed_tombstone(&chat);
         let mut status = super::accept::snapshot(chat);
         status["suspended"] = json!(suspended);
+        status["backend_version"] = self.upgrade.json()["backend_version"].clone();
         if closed {
             status["state"] = json!("closed");
             status["closed"] = json!(true);
@@ -101,5 +171,26 @@ impl SecretRuntime {
         Ok(
             json!({"chat_id":id,"closed":true,"remote_confirmed":remote_confirmed,"remote_outcome":if remote_confirmed {"confirmed"} else {"unconfirmed"},"messages_removed":removed,"protocol_tombstone_retained":true}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_transfer_config_matches_v100_concurrency_targets() {
+        let cfg = initial_transfer_config();
+        assert!((1..=16).contains(&cfg.upload_workers));
+        assert!((1..=16).contains(&cfg.download_workers));
+        assert!((1..=16).contains(&cfg.max_concurrent_transfers));
+        assert!(cfg.part_retries <= 8);
+        assert!(cfg.max_flood_wait_seconds <= 120);
+        let j = transfer_config_json(TransferConfig::default());
+        assert_eq!(j["upload_workers"], 8);
+        assert_eq!(j["download_workers"], 8);
+        assert_eq!(j["max_concurrent_transfers"], 4);
+        assert_eq!(j["part_retries"], 3);
+        assert_eq!(j["max_flood_wait_seconds"], 30);
     }
 }

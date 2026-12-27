@@ -414,11 +414,14 @@ fn final_download_names_block_programs_and_reject_streams() {
             root.join("doc.bin")
         );
     }
-    for leaf in ["a~b.txt", "a?.txt", "a:ads.txt", "a[b].txt"] {
+    for leaf in ["a~b.txt", "a?.txt", "a*.txt", "a:ads.txt"] {
         assert!(
             downloads::destination_in(&state, root.join(leaf).to_str(), &Value::Null, 1).is_err()
         );
     }
+    assert!(
+        downloads::destination_in(&state, root.join("a[b].txt").to_str(), &Value::Null, 1).is_ok()
+    );
 }
 
 #[test]

@@ -38,7 +38,9 @@ fn suffix(path: &Path) -> String {
 }
 pub fn allowed_extensions(tool_name: &str) -> Option<&'static [&'static str]> {
     match tool_name {
-        "send_voice" => Some(&[".ogg", ".opus"]),
+        "send_voice" => Some(&[
+            ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".flac", ".aac",
+        ]),
         "send_sticker" => Some(&[".webp"]),
         "set_profile_photo" | "edit_chat_photo" => Some(&[".jpg", ".jpeg", ".png", ".webp"]),
         _ => None,
@@ -164,7 +166,10 @@ pub fn validate_kind(path: &Path, kind: &str, caption: &str) -> Result<()> {
             ext.as_str(),
             "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" | "heif"
         ),
-        "voice_note" => matches!(ext.as_str(), "ogg" | "oga" | "opus"),
+        "voice_note" => matches!(
+            ext.as_str(),
+            "ogg" | "oga" | "opus" | "mp3" | "m4a" | "wav" | "flac" | "aac"
+        ),
         "audio" => matches!(
             ext.as_str(),
             "mp3" | "m4a" | "flac" | "wav" | "aac" | "ogg" | "oga" | "opus"
@@ -256,7 +261,7 @@ pub async fn uploaded(
     kind: &str,
     ttl: Option<i64>,
 ) -> Result<Value> {
-    uploaded_with_name(api, path, kind, ttl, None).await
+    uploaded_with_name(api, path, kind, ttl, None, None).await
 }
 
 async fn uploaded_with_name(
@@ -265,9 +270,39 @@ async fn uploaded_with_name(
     kind: &str,
     ttl: Option<i64>,
     display_name: Option<&str>,
+    custom_thumb: Option<&(Vec<u8>, i32, i32)>,
 ) -> Result<Value> {
-    let mut file = api.upload(path).await?;
-    if let Some(name) = display_name {
+    let mut temp_media: Option<tempfile::NamedTempFile> = None;
+    let mut upload_path = path.to_path_buf();
+    let mut effective_name = display_name.map(str::to_owned);
+
+    if kind == "voice_note" {
+        let header = crate::media_prep::read_prefix(path, 64 * 1024).unwrap_or_default();
+        if !crate::media_prep::is_ogg_opus(&header) {
+            let transcoded = crate::media_prep::transcode_to_ogg_opus(path)?;
+            upload_path = transcoded.path().to_path_buf();
+            temp_media = Some(transcoded);
+            if effective_name.is_none() {
+                effective_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!("{s}.ogg"));
+            }
+        }
+    } else if kind == "video_note" {
+        let transcoded = crate::media_prep::transcode_to_video_note(path)?;
+        upload_path = transcoded.path().to_path_buf();
+        temp_media = Some(transcoded);
+        if effective_name.is_none() {
+            effective_name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| format!("{s}.mp4"));
+        }
+    }
+    let path_ref = upload_path.as_path();
+    let mut file = api.upload(path_ref).await?;
+    if let Some(name) = effective_name.as_deref() {
         file["name"] = json!(name);
     }
     if kind == "photo" {
@@ -279,13 +314,13 @@ async fn uploaded_with_name(
     }
     let filename = path.file_name().unwrap_or_default().to_string_lossy();
     let mut attributes = vec![
-        json!({"_":"documentAttributeFilename","file_name":display_name.unwrap_or(&filename)}),
+        json!({"_":"documentAttributeFilename","file_name":effective_name.as_deref().unwrap_or(&filename)}),
     ];
     if matches!(
         kind,
         "video" | "video_note" | "animation" | "audio" | "voice_note"
     ) {
-        let meta = probe(path).await?;
+        let meta = probe(path_ref).await?;
         let streams = meta["streams"].as_array().context("Media has no streams")?;
         if matches!(kind, "audio" | "voice_note") {
             let stream = streams
@@ -344,10 +379,35 @@ async fn uploaded_with_name(
     if kind == "sticker" {
         attributes.push(json!({"_":"documentAttributeSticker","alt":"","stickerset":{"_":"inputStickerSetEmpty"}}));
     }
-    let mut media = json!({"_":"inputMediaUploadedDocument","file":file,"mime_type":mime(path),"attributes":attributes,"force_file":kind=="document"});
+    let mime_type = if temp_media.is_some() && kind == "voice_note" {
+        "audio/ogg"
+    } else if temp_media.is_some() && kind == "video_note" {
+        "video/mp4"
+    } else {
+        mime(path_ref)
+    };
+    let mut media = json!({"_":"inputMediaUploadedDocument","file":file,"mime_type":mime_type,"attributes":attributes,"force_file":kind=="document"});
+    let thumb_bytes = match custom_thumb {
+        Some((bytes, _, _)) => Some(bytes.clone()),
+        None if matches!(kind, "video" | "video_note" | "animation") => {
+            crate::media_prep::auto_video_thumbnail(path_ref).map(|(b, _, _)| b)
+        }
+        None => None,
+    };
+    if let Some(bytes) = thumb_bytes
+        && let Ok(mut thumb_tmp) = tempfile::Builder::new()
+            .prefix("thumb-")
+            .suffix(".jpg")
+            .tempfile()
+        && std::io::Write::write_all(&mut thumb_tmp, &bytes).is_ok()
+        && let Ok(uploaded_thumb) = api.upload(thumb_tmp.path()).await
+    {
+        media["thumb"] = uploaded_thumb;
+    }
     if let Some(ttl) = ttl {
         media["ttl_seconds"] = json!(ttl);
     }
+    drop(temp_media);
     Ok(media)
 }
 /// The runtime owns the filesystem boundary independently of the Telegram
@@ -383,10 +443,10 @@ pub async fn run_with_state(
     );
     let album = name == "send_album";
     ensure!(
-        !(name == "send_disappearing_media"
+        !(matches!(name, "send_disappearing_media" | "send_file")
             && args::boolean(a, "as_voice", false)?
             && args::boolean(a, "as_video_note", false)?),
-        "A disappearing file cannot be both a voice note and a video note"
+        "A media file cannot be both a voice note and a video note"
     );
     let raw_caption = a["caption"].as_str().unwrap_or("");
     let (caption, formatting) =
@@ -432,10 +492,12 @@ pub async fn run_with_state(
             match name {
                 "send_voice" => "voice_note".to_owned(),
                 "send_sticker" => "sticker".to_owned(),
-                "send_disappearing_media" if args::boolean(a, "as_voice", false)? => {
+                "send_disappearing_media" | "send_file" if args::boolean(a, "as_voice", false)? => {
                     "voice_note".to_owned()
                 }
-                "send_disappearing_media" if args::boolean(a, "as_video_note", false)? => {
+                "send_disappearing_media" | "send_file"
+                    if args::boolean(a, "as_video_note", false)? =>
+                {
                     "video_note".to_owned()
                 }
                 _ => explicit
@@ -519,11 +581,27 @@ pub async fn run_with_state(
             Ok(name)
         })
         .transpose()?;
+    let custom_thumb = if let Some(raw_thumb) = a
+        .get("thumbnail_path")
+        .filter(|v| !v.is_null())
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        let resolved_thumb = state.resolve_file(Path::new(raw_thumb), FileAccess::Read)?;
+        Some(crate::media_prep::prepare_custom_thumbnail(
+            &resolved_thumb,
+            false,
+        )?)
+    } else {
+        None
+    };
     let p = args::peer(api, a, "chat_id").await?;
     let kinds: Vec<_> = paths.iter().map(|(_, kind)| kind.clone()).collect();
     let mut media = vec![];
     for (path, kind) in paths {
-        media.push(uploaded_with_name(api, &path, &kind, ttl, display_name).await?);
+        media.push(
+            uploaded_with_name(api, &path, &kind, ttl, display_name, custom_thumb.as_ref()).await?,
+        );
     }
     if name == "edit_message_media" {
         let mid = id(a, "message_id")?;

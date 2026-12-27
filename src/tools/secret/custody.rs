@@ -66,6 +66,8 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             payload.insert("message_id_str".into(), json!(msg_id.to_string()));
             let max_bytes = bounded_int(args, "max_bytes", 1, 64 * 1024 * 1024, None)?;
             payload.insert("max_bytes".into(), json!(max_bytes));
+            let honour = crate::args::boolean(args, "honour_sender_restriction", false)?;
+            payload.insert("honour_sender_restriction".into(), json!(honour));
         }
         _ => {}
     }
@@ -182,5 +184,17 @@ mod tests {
         assert_eq!(out["message_id"], -837_796_895_516_704_230_i64);
         assert_eq!(out["message_id_str"], "-837796895516704230");
         assert_eq!(out["max_bytes"], 1024);
+        assert_eq!(out["honour_sender_restriction"], false);
+        let strict = payload(
+            "receive_secret_media",
+            &json!({
+                "secret_chat_id": 42,
+                "message_id": "-837796895516704230",
+                "max_bytes": 1024,
+                "honour_sender_restriction": true,
+            }),
+        )
+        .unwrap();
+        assert_eq!(strict["honour_sender_restriction"], true);
     }
 }

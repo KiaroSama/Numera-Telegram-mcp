@@ -11,7 +11,7 @@ use crate::secret::history::{
     format::document_kind,
     message_id, row_with_kind,
 };
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use numera_grammers_secret_chat::{
     error::Error as SecretError,
@@ -88,6 +88,7 @@ impl SecretRuntime {
         &self,
         message: &numera_grammers_secret_chat::manager::MessageReceived,
     ) -> std::result::Result<(), SecretError> {
+        let _order_guard = self.auto_save_lock.lock().await;
         let row = self
             .history
             .record_message(message)
@@ -104,6 +105,7 @@ impl SecretRuntime {
                 .map_err(|_| SecretError::Storage)?,
         };
         if let Some(folder) = media_dir {
+            let mut saved_file: Option<(String, std::path::PathBuf)> = None;
             if let Some(reference) = &message.media_reference
                 && crate::secret::history::find_archived_media(
                     &folder,
@@ -115,18 +117,19 @@ impl SecretRuntime {
                 .is_none()
             {
                 let (saved, _) = self
-                    .write_media(reference, message.random_id, Some(&folder))
+                    .write_media(reference, message.random_id, Some(&folder), None)
                     .await
                     .map_err(|_| SecretError::Storage)?;
-                if message.ttl == 0
-                    && let Some(name) = saved.file_name().and_then(|n| n.to_str())
-                {
-                    let _ = self.history.record_saved_media_file(
-                        &self.state,
-                        message.chat_id,
-                        message.random_id,
-                        name,
-                    );
+                if let Some(name) = saved.file_name().and_then(|n| n.to_str()) {
+                    saved_file = Some((name.to_owned(), saved.clone()));
+                    if message.ttl == 0 {
+                        let _ = self.history.record_saved_media_file(
+                            &self.state,
+                            message.chat_id,
+                            message.random_id,
+                            name,
+                        );
+                    }
                 }
             } else if let Some(StoredSecretMedia::ExternalDocument(doc)) =
                 StoredSecretMedia::from_received(message)
@@ -139,14 +142,42 @@ impl SecretRuntime {
                         .save_external_document(message.chat_id, &doc, &target, MAX_BYTES)
                         .await
                         .is_ok()
-                    && message.ttl == 0
                 {
-                    let _ = self.history.record_saved_media_file(
-                        &self.state,
-                        message.chat_id,
-                        message.random_id,
-                        &fname,
-                    );
+                    saved_file = Some((fname.clone(), target));
+                    if message.ttl == 0 {
+                        let _ = self.history.record_saved_media_file(
+                            &self.state,
+                            message.chat_id,
+                            message.random_id,
+                            &fname,
+                        );
+                    }
+                }
+            }
+            if let Some((ref name, ref path)) = saved_file {
+                let mut notice = json!({
+                    "message_id": message.random_id,
+                    "message_id_str": message.random_id.to_string(),
+                    "seq_no": message.seq_no,
+                    "grouped_id": message.grouped_id,
+                    "type": row.get("type").cloned().unwrap_or(json!("media")),
+                    "date": row.get("date").cloned().unwrap_or(Value::Null),
+                    "self_destructs_after_seconds": message.ttl.max(0),
+                    "timed_media": message.ttl > 0,
+                    "saved_media_file": name,
+                    "saved_path": path,
+                    "can_be_saved": message.ttl == 0,
+                });
+                if let Some(group) = message.grouped_id {
+                    notice["grouped_id_str"] = json!(group.to_string());
+                }
+                let _ = self
+                    .history
+                    .update_order_manifest(&self.state, &folder, notice.clone());
+                if message.ttl > 0 {
+                    let _ = self
+                        .history
+                        .record_timed_media_notice(message.chat_id, notice);
                 }
             }
         }
@@ -183,10 +214,11 @@ impl SecretRuntime {
             (1..=MAX_BYTES).contains(&maximum),
             "Secret media byte budget must be between 1 byte and 64 MiB"
         );
-        let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, true) {
+        let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
+        let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, honour) {
             Ok(found) => found,
             Err(history_err) => self
-                .pending_stored_media(id, message, true)?
+                .pending_stored_media(id, message, honour)?
                 .ok_or(history_err)?,
         };
         let (bytes, storage) = match stored {
@@ -232,6 +264,83 @@ impl SecretRuntime {
         Ok(out)
     }
 
+    pub(super) async fn save_media_concurrent(&self, id: i32, args: &Value) -> Result<Value> {
+        let raw_ids = args["message_ids"]
+            .as_array()
+            .context("message_ids must be a non-empty array")?;
+        ensure!(
+            !raw_ids.is_empty() && raw_ids.len() <= 50,
+            "message_ids must contain between 1 and 50 entries"
+        );
+        let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
+        let dest = path(args, "destination");
+        let mut pairs = Vec::with_capacity(raw_ids.len());
+        let mut meta = Vec::with_capacity(raw_ids.len());
+        for raw in raw_ids {
+            let msg_id = raw
+                .as_i64()
+                .or_else(|| raw.as_str()?.parse::<i64>().ok())
+                .context("Invalid message_id in message_ids")?;
+            let (stored, ttl) = match self.history.stored_media_with_ttl(id, msg_id, honour) {
+                Ok(found) => found,
+                Err(history_err) => self
+                    .pending_stored_media(id, msg_id, honour)?
+                    .ok_or(history_err)?,
+            };
+            let StoredSecretMedia::Encrypted(reference) = stored else {
+                bail!(
+                    "message_ids concurrent save currently supports encrypted media; save external documents individually"
+                );
+            };
+            let media = {
+                use grammers_tl_types::Deserializable;
+                numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
+                    reference.media_bytes(),
+                )
+                .ok()
+            };
+            let fname =
+                super::super::history::format::media_filename(id, msg_id, media.as_ref(), None);
+            let mut target = export::output(&self.state, dest, &fname)?;
+            if crate::secret::plain_file(&target)? {
+                let unique =
+                    super::super::history::meta::disambiguate_filename(&fname, &msg_id.to_string());
+                target = export::output(&self.state, dest, &unique)?;
+            }
+            pairs.push((reference, target));
+            meta.push((msg_id, ttl));
+        }
+        let saved_paths = self
+            .manager
+            .save_files_concurrent(pairs)
+            .await
+            .map_err(|error| map_media_error(error, MAX_BYTES, true))?;
+        let results: Vec<Value> = meta
+            .into_iter()
+            .zip(saved_paths)
+            .map(|((msg_id, ttl), saved_path)| {
+                let mut item = json!({
+                    "message_id": msg_id,
+                    "message_id_str": msg_id.to_string(),
+                    "saved": true,
+                    "path": saved_path,
+                });
+                if ttl > 0 {
+                    item["self_destructs_after_seconds"] = json!(ttl);
+                    item["timed_media"] = json!(true);
+                    item["can_be_saved"] = json!(false);
+                }
+                item
+            })
+            .collect();
+        Ok(json!({
+            "chat_id": super::arguments::lifted(id),
+            "secret_chat_id": id,
+            "count": results.len(),
+            "results": results,
+        }))
+    }
+
     pub(super) async fn save_media_to_disk(
         &self,
         id: i32,
@@ -239,8 +348,9 @@ impl SecretRuntime {
         args: &Value,
     ) -> Result<Value> {
         let message = required_int(args, "message_id")?;
-        let honour = method == "receive_secret_media"
-            || args["honour_sender_restriction"].as_bool().unwrap_or(false);
+        let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
+        let _ = method;
+        let name_override = args["file_name"].as_str().filter(|s| !s.is_empty());
         let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, honour) {
             Ok(found) => found,
             Err(history_err) => self
@@ -250,7 +360,12 @@ impl SecretRuntime {
         let (saved_path, durable, storage) = match stored {
             StoredSecretMedia::Encrypted(reference) => {
                 let (saved_path, durable) = self
-                    .write_media(&reference, message, path(args, "destination"))
+                    .write_media(
+                        &reference,
+                        message,
+                        path(args, "destination"),
+                        name_override,
+                    )
                     .await?;
                 (saved_path, durable, "encrypted")
             }

@@ -341,6 +341,12 @@ impl SecretHistory {
             save(&self.media, &media)?;
         }
         let mut settings = load(&self.settings)?;
+        if let Some(notices) = settings
+            .get_mut("timed_media_notices")
+            .and_then(Value::as_object_mut)
+        {
+            notices.remove(&key);
+        }
         settings.entry("forgotten").or_insert_with(|| json!({}))[key] = json!(true);
         save(&self.settings, &settings)
     }

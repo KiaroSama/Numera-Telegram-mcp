@@ -164,7 +164,117 @@ impl SecretHistory {
             return Ok(());
         }
         row["saved_media_file"] = json!(file_name);
-        write_atomic(&resolved, &serde_json::to_vec_pretty(&row)?, false)
+        write_atomic(&resolved, &serde_json::to_vec_pretty(&row)?, true)
+    }
+
+    /// Record a metadata-only notice for an auto-saved timed media message (`ttl > 0`)
+    /// so callers can discover saved files without polluting durable plaintext history.
+    pub(in crate::secret) fn record_timed_media_notice(
+        &self,
+        chat_id: i32,
+        notice: Value,
+    ) -> Result<()> {
+        let Some(id) = message_id(&notice) else {
+            return Ok(());
+        };
+        let _guard = self.guard()?;
+        let mut settings = load(&self.settings)?;
+        let map = settings
+            .entry("timed_media_notices")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("Invalid timed_media_notices map")?;
+        let key = chat_id.to_string();
+        let list = map
+            .entry(key)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .context("Invalid timed_media_notices list")?;
+        list.retain(|entry| message_id(entry) != Some(id));
+        list.push(notice);
+        list.sort_by_key(|entry| {
+            (
+                entry
+                    .get("seq_no")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+                message_date(entry),
+                message_id(entry).unwrap_or(0),
+            )
+        });
+        if list.len() > 200 {
+            let drain = list.len() - 200;
+            list.drain(..drain);
+        }
+        save(&self.settings, &settings)
+    }
+
+    /// Return metadata-only notices for auto-saved timed media (`ttl > 0`) in ascending `seq_no` order.
+    pub(in crate::secret) fn list_timed_media_notices(
+        &self,
+        chat_id: i32,
+        limit: usize,
+    ) -> Result<Vec<Value>> {
+        let _guard = self.guard()?;
+        let settings = load(&self.settings)?;
+        let Some(list) = settings
+            .get("timed_media_notices")
+            .and_then(|m| m.get(chat_id.to_string()))
+            .and_then(Value::as_array)
+        else {
+            return Ok(Vec::new());
+        };
+        let mut items = list.clone();
+        items.sort_by_key(|entry| {
+            (
+                entry
+                    .get("seq_no")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+                message_date(entry),
+                message_id(entry).unwrap_or(0),
+            )
+        });
+        if items.len() > limit {
+            items = items.split_off(items.len() - limit);
+        }
+        Ok(items)
+    }
+
+    /// Update a per-chat `seq_no`-ordered manifest inside `auto_save_folder/<chat_id>/order-manifest.json`
+    /// covering ordinary, album (`grouped_id`), and timed (`ttl > 0`) saved media.
+    pub(in crate::secret) fn update_order_manifest(
+        &self,
+        state: &State,
+        folder: &Path,
+        entry: Value,
+    ) -> Result<()> {
+        let Some(id) = message_id(&entry) else {
+            return Ok(());
+        };
+        let manifest_path = folder.join("order-manifest.json");
+        let Ok(resolved) = state.resolve_file(&manifest_path, FileAccess::Write) else {
+            return Ok(());
+        };
+        let mut entries: Vec<Value> = read_private(&resolved, MAX_BYTES)?
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        entries.retain(|item| message_id(item) != Some(id));
+        entries.push(entry);
+        entries.sort_by_key(|item| {
+            (
+                item.get("seq_no")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+                message_date(item),
+                message_id(item).unwrap_or(0),
+            )
+        });
+        if entries.len() > 2000 {
+            let drain = entries.len() - 2000;
+            entries.drain(..drain);
+        }
+        write_atomic(&resolved, &serde_json::to_vec_pretty(&entries)?, true)
     }
 }
 
@@ -197,7 +307,42 @@ mod tests {
             media_dir,
             std::fs::canonicalize(&folder).unwrap().join("42")
         );
+
+        hist.record_timed_media_notice(
+            42,
+            json!({"message_id": 20, "seq_no": 4, "date": "2026-12-27T00:00:01Z", "timed_media": true, "self_destructs_after_seconds": 10}),
+        )
+        .unwrap();
+        hist.record_timed_media_notice(
+            42,
+            json!({"message_id": 10, "seq_no": 2, "date": "2026-12-27T00:00:02Z", "timed_media": true, "self_destructs_after_seconds": 10}),
+        )
+        .unwrap();
+        let notices = hist.list_timed_media_notices(42, 10).unwrap();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[0]["seq_no"], 2);
+        assert_eq!(notices[1]["seq_no"], 4);
+
+        hist.update_order_manifest(
+            &state,
+            &media_dir,
+            json!({"message_id": 20, "seq_no": 4, "date": "2026-12-27T00:00:01Z"}),
+        )
+        .unwrap();
+        hist.update_order_manifest(
+            &state,
+            &media_dir,
+            json!({"message_id": 10, "seq_no": 2, "date": "2026-12-27T00:00:02Z"}),
+        )
+        .unwrap();
+        let manifest: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(media_dir.join("order-manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest[0]["message_id"], 10);
+        assert_eq!(manifest[1]["message_id"], 20);
+
         hist.forget_chat(42).unwrap();
         assert!(hist.auto_save_dir_for_media(&state, 42).unwrap().is_none());
+        assert!(hist.list_timed_media_notices(42, 10).unwrap().is_empty());
     }
 }

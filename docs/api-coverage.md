@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v0.9.11) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v1.0.0) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -86,9 +86,9 @@ claim those checks ran.
 
 ## Upstream sync
 
-### Release notes (2026-12-27, v3.13.0)
+### Release notes (2026-12-27, v3.14.0)
 
-- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v0.9.11`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v0.9.11) (`6132d8f60ea621a9b2b364a41b3711c4c104ed75`), adding part-0-guarded concurrent multi-part uploads, scaled `WorkKind::File` timeouts, in-place decryption, `grouped_id`, zero-upload geo/venue/contact senders, and pure-Rust Ogg Opus voice metadata extraction.
+- Upgrade `numera-grammers-secret-chat` and co-workspace `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.0`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.0) (`6132d8f60ea621a9b2b364a41b3711c4c104ed75`), adding part-0-guarded concurrent multi-part uploads, scaled `WorkKind::File` timeouts, in-place decryption, `grouped_id`, zero-upload geo/venue/contact senders, and pure-Rust Ogg Opus voice metadata extraction.
 - Preserve sanitized original incoming filenames in `media_filename` (disambiguating only on directory collisions), disambiguate `external_document_filename` using `document.id`, preserve `access_hash` across static/animated/video stickers, and allow local saving/auto-saving of timed incoming media (`ttl > 0`) while keeping TTL/privacy flags truthful.
 - Add `src/secret/runtime/media_prep.rs` (Android-safe JPEG thumbnails: `<= 100x100` / `<= 6000 B` for photos, `<= 320x320` / `<= 20000 B` for video/GIF/document; bounded `ffmpeg` frame extraction and Ogg Opus transcoding for `VoiceNote`), surface `duration`, `waveform`, `voice`, `grouped_id`, and `seq_no` on `read_secret_messages`, and enforce strict ascending `seq_no` order.
 - Add `src/secret/runtime/batch.rs` and register `send_location`, `send_secret_location`, `send_secret_venue`, `send_secret_contact`, and `send_secret_batch` (`411 -> 416` tools); distinguish/hide closed `protocol_tombstone_retained` chats as `"state": "closed"` behind `include_closed` in `list_secret_chats`.

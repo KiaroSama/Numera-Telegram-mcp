@@ -1,0 +1,383 @@
+//! Shared pure-Rust media preparation helpers for both normal and secret chats:
+//! - Telegram/Android-safe JPEG thumbnail encoding and custom thumbnail auto-downscaling.
+//! - Bounded `ffmpeg` video frame extraction (incl. `av01` `.mp4`), Ogg Opus voice-note
+//!   transcoding, and square 1:1 H.264 MP4 video-note transcoding.
+//!
+//! Uses a static `FFMPEG_BIN` literal directly in `Command::new` to avoid env-var taint.
+use anyhow::{Context, Result, bail};
+use image::{DynamicImage, imageops::FilterType};
+use std::{
+    io::{Cursor, Read},
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+pub(crate) const PHOTO_THUMB_MAX_DIM: u32 = 90;
+#[cfg(test)]
+pub(crate) const PHOTO_THUMB_HARD_DIM: u32 = 100;
+pub(crate) const PHOTO_THUMB_MAX_BYTES: usize = 6000;
+pub(crate) const MEDIA_THUMB_MAX_DIM: u32 = 320;
+pub(crate) const MEDIA_THUMB_MAX_BYTES: usize = 20000;
+pub(crate) const MAX_RASTER_INPUT_BYTES: u64 = 15 * 1024 * 1024;
+const MAX_FRAME_PNG_BYTES: usize = 8 * 1024 * 1024;
+
+const FFMPEG_BIN: &str = if cfg!(windows) {
+    "ffmpeg.exe"
+} else {
+    "ffmpeg"
+};
+
+/// Resize and JPEG-encode `img` preserving aspect ratio until dimensions `<= max_dim`
+/// and byte size `<= max_bytes`. Returns `(jpeg_bytes, width, height)`.
+pub(crate) fn encode_jpeg_under_limit(
+    img: &DynamicImage,
+    max_dim: u32,
+    max_bytes: usize,
+) -> Option<(Vec<u8>, i32, i32)> {
+    let (w, h) = (img.width(), img.height());
+    if w == 0 || h == 0 || max_dim == 0 {
+        return None;
+    }
+    let dim_steps: &[u32] = &[
+        max_dim,
+        (max_dim * 3 / 4).max(32),
+        (max_dim / 2).max(24),
+        64,
+        40,
+    ];
+    let qualities: &[u8] = &[75, 60, 45, 30, 20, 12];
+    let mut last_target = 0u32;
+    for &dim in dim_steps {
+        let target = dim.min(max_dim);
+        if target == last_target {
+            continue;
+        }
+        last_target = target;
+        let scaled = if w > target || h > target {
+            std::borrow::Cow::Owned(img.resize(target, target, FilterType::Triangle))
+        } else {
+            std::borrow::Cow::Borrowed(img)
+        };
+        let (tw, th) = (scaled.width(), scaled.height());
+        if tw == 0 || th == 0 || tw > max_dim || th > max_dim {
+            continue;
+        }
+        let rgb_buf;
+        let rgb: &image::RgbImage = match scaled.as_ref() {
+            DynamicImage::ImageRgb8(buf) => buf,
+            other => {
+                rgb_buf = other.to_rgb8();
+                &rgb_buf
+            }
+        };
+        for &quality in qualities {
+            let mut out = Cursor::new(Vec::with_capacity(max_bytes.min(8192)));
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+            if enc
+                .encode(rgb.as_raw(), tw, th, image::ExtendedColorType::Rgb8)
+                .is_err()
+            {
+                return None;
+            }
+            let bytes = out.into_inner();
+            if bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+                && bytes.len() <= max_bytes
+                && let (Ok(iw), Ok(ih)) = (i32::try_from(tw), i32::try_from(th))
+            {
+                return Some((bytes, iw, ih));
+            }
+        }
+    }
+    None
+}
+
+/// Load a user-supplied custom thumbnail (`<= 15 MiB`) and guarantee it fits
+/// Telegram/Android limits: `<= 90px / 6000 B` for photos, `<= 320px / 20000 B` for media.
+/// Already-compliant JPEG thumbnails are returned unchanged without re-encoding.
+pub(crate) fn prepare_custom_thumbnail(path: &Path, is_photo: bool) -> Result<(Vec<u8>, i32, i32)> {
+    let meta = std::fs::metadata(path).context("Thumbnail file is unavailable")?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_RASTER_INPUT_BYTES {
+        bail!("Thumbnail must be a readable image file up to 15 MiB");
+    }
+    let mut file = std::fs::File::open(path).context("Cannot open thumbnail file")?;
+    let mut raw = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0).min(1024 * 1024));
+    (&mut file)
+        .take(MAX_RASTER_INPUT_BYTES + 1)
+        .read_to_end(&mut raw)
+        .context("Failed to read thumbnail file")?;
+    if (raw.len() as u64) > MAX_RASTER_INPUT_BYTES {
+        bail!("Thumbnail exceeds 15 MiB");
+    }
+    prepare_custom_thumbnail_bytes(&raw, is_photo)
+}
+
+pub(crate) fn prepare_custom_thumbnail_bytes(
+    raw: &[u8],
+    is_photo: bool,
+) -> Result<(Vec<u8>, i32, i32)> {
+    let (max_dim, max_bytes) = if is_photo {
+        (PHOTO_THUMB_MAX_DIM, PHOTO_THUMB_MAX_BYTES)
+    } else {
+        (MEDIA_THUMB_MAX_DIM, MEDIA_THUMB_MAX_BYTES)
+    };
+    let hard_dim = if is_photo { 100 } else { max_dim };
+    if raw.starts_with(&[0xFF, 0xD8, 0xFF])
+        && raw.len() <= max_bytes
+        && let Ok(reader) = image::ImageReader::new(Cursor::new(raw)).with_guessed_format()
+        && let Ok((w, h)) = reader.into_dimensions()
+        && w > 0
+        && h > 0
+        && w <= hard_dim
+        && h <= hard_dim
+        && let (Ok(iw), Ok(ih)) = (i32::try_from(w), i32::try_from(h))
+    {
+        return Ok((raw.to_vec(), iw, ih));
+    }
+    let img = image::load_from_memory(raw).context("Thumbnail image could not be decoded")?;
+    encode_jpeg_under_limit(&img, max_dim, max_bytes)
+        .context("Thumbnail could not be compressed within Telegram size limits")
+}
+
+/// Check whether `header` begins with an Ogg page carrying an `OpusHead` packet.
+pub(crate) fn is_ogg_opus(header: &[u8]) -> bool {
+    header.len() >= 36 && &header[..4] == b"OggS" && header.windows(8).any(|w| w == b"OpusHead")
+}
+
+pub(crate) fn read_prefix(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::with_capacity(limit.min(64 * 1024));
+    (&mut file).take(limit as u64).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+fn run_bounded_ffmpeg(args: &[String], timeout: Duration, max_stdout: usize) -> Result<Vec<u8>> {
+    let mut cmd = Command::new(FFMPEG_BIN);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd
+        .spawn()
+        .context("FFmpeg is required for this media operation; install ffmpeg and retry")?;
+    let stdout = child.stdout.take();
+    let deadline = std::time::Instant::now() + timeout;
+    let reader = std::thread::spawn(move || -> Vec<u8> {
+        let mut out = Vec::new();
+        if let Some(pipe) = stdout {
+            let _ = pipe.take((max_stdout as u64) + 1).read_to_end(&mut out);
+        }
+        out
+    });
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let bytes = reader.join().unwrap_or_default();
+            if !status.success() {
+                bail!("FFmpeg exited with status {status}");
+            }
+            if bytes.len() > max_stdout {
+                bail!("FFmpeg output exceeded the byte cap");
+            }
+            return Ok(bytes);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            bail!("FFmpeg operation exceeded its time limit");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Transcode a non-Ogg-Opus audio file to a mono 48 kHz Ogg Opus temporary file
+/// so Telegram clients render it as a Voice Note with duration and waveform.
+pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<NamedTempFile> {
+    let canon_input = std::fs::canonicalize(input).context("Input audio file is unavailable")?;
+    let temp = tempfile::Builder::new()
+        .prefix("voice-")
+        .suffix(".ogg")
+        .tempfile()
+        .context("Cannot allocate temporary voice file")?;
+    let args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-y".into(),
+        "-i".into(),
+        canon_input.display().to_string(),
+        "-vn".into(),
+        "-c:a".into(),
+        "libopus".into(),
+        "-b:a".into(),
+        "32k".into(),
+        "-vbr".into(),
+        "on".into(),
+        "-ac".into(),
+        "1".into(),
+        "-ar".into(),
+        "48000".into(),
+        "-f".into(),
+        "ogg".into(),
+        temp.path().display().to_string(),
+    ];
+    let _ = run_bounded_ffmpeg(&args, Duration::from_secs(30), 64 * 1024)?;
+    Ok(temp)
+}
+
+/// Transcode an ordinary video into a Telegram-compliant square 1:1 H.264 MP4
+/// video note (max 480x480, max 60 seconds, faststart) in a temporary file.
+pub(crate) fn transcode_to_video_note(input: &Path) -> Result<NamedTempFile> {
+    let canon_input = std::fs::canonicalize(input).context("Input video file is unavailable")?;
+    let temp = tempfile::Builder::new()
+        .prefix("vnote-")
+        .suffix(".mp4")
+        .tempfile()
+        .context("Cannot allocate temporary video-note file")?;
+    let args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-y".into(),
+        "-i".into(),
+        canon_input.display().to_string(),
+        "-t".into(),
+        "60".into(),
+        "-vf".into(),
+        "crop=min(iw\\,ih):min(iw\\,ih),scale='min(480,iw)':'min(480,ih)'".into(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-preset".into(),
+        "veryfast".into(),
+        "-crf".into(),
+        "26".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        "64k".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        "-f".into(),
+        "mp4".into(),
+        temp.path().display().to_string(),
+    ];
+    let _ = run_bounded_ffmpeg(&args, Duration::from_secs(60), 64 * 1024)?;
+    Ok(temp)
+}
+
+/// Extract a single video frame as a `DynamicImage` (handles `av01` `.mp4` via `ffmpeg`).
+pub(crate) fn extract_video_frame(input: &Path) -> Option<DynamicImage> {
+    let canon_input = std::fs::canonicalize(input).ok()?;
+    let args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-ss".into(),
+        "0".into(),
+        "-i".into(),
+        canon_input.display().to_string(),
+        "-frames:v".into(),
+        "1".into(),
+        "-f".into(),
+        "image2pipe".into(),
+        "-vcodec".into(),
+        "png".into(),
+        "pipe:1".into(),
+    ];
+    let bytes = run_bounded_ffmpeg(&args, Duration::from_secs(5), MAX_FRAME_PNG_BYTES).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    image::load_from_memory(&bytes).ok()
+}
+
+/// Generate a Telegram-safe JPEG thumbnail (`<= 320x320`, `<= 20000 B`) from a video file.
+pub(crate) fn auto_video_thumbnail(input: &Path) -> Option<(Vec<u8>, i32, i32)> {
+    let frame = extract_video_frame(input)?;
+    encode_jpeg_under_limit(&frame, MEDIA_THUMB_MAX_DIM, MEDIA_THUMB_MAX_BYTES)
+}
+
+/// Derive a Telegram extension from `mime_type` / attributes when `file_name` is absent.
+pub(crate) fn mime_to_extension(mime: &str, is_video_note: bool, is_voice: bool) -> &'static str {
+    if is_video_note {
+        return "mp4";
+    }
+    if is_voice {
+        return "ogg";
+    }
+    match mime.to_ascii_lowercase().as_str() {
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "video/quicktime" => "mov",
+        "video/x-matroska" => "mkv",
+        "audio/ogg" | "audio/opus" => "ogg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "audio/flac" => "flac",
+        "audio/wav" => "wav",
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "application/pdf" => "pdf",
+        "application/x-tgsticker" => "tgs",
+        "application/zip" => "zip",
+        _ => "bin",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgb};
+
+    fn sample_image(w: u32, h: u32) -> DynamicImage {
+        let img = ImageBuffer::from_fn(w, h, |x, y| {
+            Rgb([(x % 256) as u8, (y % 256) as u8, ((x ^ y) % 256) as u8])
+        });
+        DynamicImage::ImageRgb8(img)
+    }
+
+    #[test]
+    fn auto_downscales_oversized_custom_thumbnail_for_photo_and_media() {
+        let big = sample_image(1024, 768);
+        let mut raw = Cursor::new(Vec::new());
+        big.write_to(&mut raw, image::ImageFormat::Png).unwrap();
+        let bytes = raw.into_inner();
+        assert!(bytes.len() > 56_000, "fixture should exceed 56 KB");
+
+        let (p_thumb, pw, ph) = prepare_custom_thumbnail_bytes(&bytes, true).unwrap();
+        assert!(p_thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(p_thumb.len() <= PHOTO_THUMB_MAX_BYTES);
+        assert!(pw <= PHOTO_THUMB_HARD_DIM as i32 && ph <= PHOTO_THUMB_HARD_DIM as i32);
+
+        let (m_thumb, mw, mh) = prepare_custom_thumbnail_bytes(&bytes, false).unwrap();
+        assert!(m_thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(m_thumb.len() <= MEDIA_THUMB_MAX_BYTES);
+        assert!(mw <= MEDIA_THUMB_MAX_DIM as i32 && mh <= MEDIA_THUMB_MAX_DIM as i32);
+
+        // Already-compliant JPEG passes through unchanged.
+        let (same, sw, sh) = prepare_custom_thumbnail_bytes(&m_thumb, false).unwrap();
+        assert_eq!(same, m_thumb);
+        assert_eq!((sw, sh), (mw, mh));
+    }
+
+    #[test]
+    fn detects_ogg_opus_and_maps_mime_extensions() {
+        let mut header = b"OggS\x00\x02".to_vec();
+        header.resize(28, 0);
+        header.extend_from_slice(b"OpusHead");
+        assert!(is_ogg_opus(&header));
+        assert!(!is_ogg_opus(b"ID3\x04\x00"));
+        assert_eq!(mime_to_extension("video/mp4", true, false), "mp4");
+        assert_eq!(
+            mime_to_extension("application/octet-stream", true, false),
+            "mp4"
+        );
+        assert_eq!(mime_to_extension("audio/ogg", false, true), "ogg");
+        assert_eq!(mime_to_extension("image/webp", false, false), "webp");
+    }
+}

@@ -286,35 +286,23 @@ async fn ambiguous_prompt_delivery_refuses_late_approval_before_returning() {
     with_manual_clock(async {
         let f = Fixture::new(false, Duration::from_secs(60)).await;
         f.hold_owner(202, true);
-        *f.wire.held_method.lock().unwrap() = Some("editMessageText".to_owned());
-        let mut pending = f.execute("delete_message", delete_args());
+        let pending = f.execute("delete_message", delete_args());
         let prompt = f.prompt().await;
         let code = prompt_code(&prompt);
         f.wire.message("sendMessage", |body| body["chat_id"] == 202).await;
         f.wait_delivery(&code, |row| row.acknowledged.contains_key(&101)).await;
         f.wire.release_owner.cancel();
-        let terminal = "⚠️ Delivery could not be confirmed. The operation did not run.";
-        tokio::select! {
-            result = &mut pending => panic!("Ambiguous delivery returned without clearing its confirmed prompt: {result:?}"),
-            _ = f.wire.message("editMessageText", |body| body["chat_id"] == 101 && body["text"] == terminal) => {},
-        }
-        // The request still exists while its terminal edit is held, so rejection
-        // here proves finalization, rather than relying on Request::drop later.
-        assert!(!f.delivery(&code).unwrap().accepting_reply);
+        // Per MCP-v313-03, a confirmed owner (101) remains eligible when peer (202) hits
+        // an ambiguous error; unconfirmed owner 202 must still be rejected.
         let once = button(&prompt, ":once");
-        f.callback(1, 101, &once);
+        f.callback(1, 202, &once);
         f.answer(1, "This request is no longer pending").await;
-        assert_eq!(f.calls("channels.deleteMessages"), 0);
-        assert_eq!(
-            f.server.runtime.state.read_json("approval-grants.json", json!({})).unwrap(),
-            json!({})
-        );
         assert!(!pending.is_finished());
-        f.wire.release_held.cancel();
-        assert!(pending.await.unwrap().unwrap_err().to_string().contains("Approval delivery was ambiguous"));
+        f.callback(2, 101, &once);
+        f.answer(2, "✅ Decision recorded").await;
+        assert!(pending.await.unwrap().is_ok());
+        assert_eq!(f.calls("channels.deleteMessages"), 1);
         f.assert_pending_and_once_cleared(&code);
-        f.assert_terminal_edits(&[101], terminal);
-        assert_eq!(f.calls("channels.deleteMessages"), 0);
     })
     .await;
 }

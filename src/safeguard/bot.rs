@@ -25,7 +25,9 @@ use zeroize::Zeroizing;
 pub(super) const DEFAULT_TIMEOUT: u64 = 300;
 const API: &str = "https://api.telegram.org";
 const POLL_SECONDS: u64 = 20;
-const DELIVERY_SECONDS: u64 = 4;
+const DELIVERY_SECONDS: u64 = 15;
+const CONNECT_RETRY_ATTEMPTS: usize = 2;
+const CONNECT_RETRY_BACKOFF_MS: u64 = 350;
 
 #[derive(Debug)]
 struct RejectedRequest;
@@ -37,6 +39,17 @@ impl std::fmt::Display for RejectedRequest {
 }
 
 impl std::error::Error for RejectedRequest {}
+
+#[derive(Debug)]
+struct UnreachableBotApi;
+
+impl std::fmt::Display for UnreachableBotApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Telegram Bot API could not be reached")
+    }
+}
+
+impl std::error::Error for UnreachableBotApi {}
 
 pub(super) struct Config {
     token: Zeroizing<String>,
@@ -194,7 +207,7 @@ impl ApprovalBot {
             .https_only(https_only)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
+            .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(POLL_SECONDS + 5))
             .build()
             .map_err(|_| anyhow::anyhow!("Could not initialize the approval bot transport"))?;
@@ -304,7 +317,13 @@ impl ApprovalBot {
             .json(&body)
             .send()
             .await
-            .map_err(|_| failure())?;
+            .map_err(|error| {
+                if error.is_connect() {
+                    anyhow::Error::new(UnreachableBotApi)
+                } else {
+                    failure()
+                }
+            })?;
         let success = response.status().is_success();
         let value: Value = response.json().await.map_err(|_| failure())?;
         // Re-rendering an unchanged menu is a harmless no-op, not a failed edit.

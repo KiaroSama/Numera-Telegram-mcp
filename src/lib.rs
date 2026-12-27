@@ -7,6 +7,7 @@ pub mod documents;
 pub mod emoji;
 pub mod export;
 pub mod logging;
+pub(crate) mod media_prep;
 pub mod permalinks;
 pub mod proxy;
 pub mod safeguard;

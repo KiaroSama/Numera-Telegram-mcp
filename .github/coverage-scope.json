@@ -54,6 +54,7 @@
     "src/lib.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/logging.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/main.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
+    "src/media_prep.rs": "Shared pure-Rust thumbnail auto-downscale, MIME extension mapping, and Ogg Opus / video-note prep",
     "src/permalinks.rs": "Native application core module; full file retained.",
     "src/proxy.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/proxy/gateway.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",

@@ -80,25 +80,68 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 !items.is_empty() && items.len() <= 50,
                 "items must contain between 1 and 50 entries"
             );
-            json!({
+            let mut out = json!({
                 "chat_id": chat_id(args, "chat_id")?,
                 "items": items,
                 "grouped_id": optional_integer(args, "grouped_id")?,
                 "group_media": args::boolean(args, "group_media", false)?,
                 "stop_on_error": args::boolean(args, "stop_on_error", true)?,
-            })
+            });
+            if let Some(start) = optional_integer(args, "start_index")? {
+                ensure!(start >= 0, "start_index must be non-negative");
+                out["start_index"] = json!(start);
+            }
+            if let Some(max) = optional_integer(args, "max_items")? {
+                ensure!((1..=50).contains(&max), "max_items must be 1..=50");
+                out["max_items"] = json!(max);
+            }
+            out
         }
-        "read_secret_messages" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "limit": history_limit(args)?,
-        }),
+        "read_secret_messages" => {
+            let mut out = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "limit": history_limit(args)?,
+            });
+            if args
+                .get("include_timed_notices")
+                .is_some_and(|v| !v.is_null())
+            {
+                out["include_timed_notices"] =
+                    json!(args::boolean(args, "include_timed_notices", false)?);
+            }
+            out
+        }
         "save_secret_media" => {
             let mut params = json!({
                 "chat_id": chat_id(args, "chat_id")?,
-                "message_id": required_integer(args, "message_id")?,
                 "destination": optional_path(args, "destination")?,
                 "honour_sender_restriction": args::boolean(args, "honour_sender_restriction", false)?,
             });
+            if let Some(raw_ids) = args.get("message_ids").filter(|v| !v.is_null()) {
+                let list = raw_ids
+                    .as_array()
+                    .context("message_ids must be an array of message IDs")?;
+                ensure!(
+                    !list.is_empty() && list.len() <= 50,
+                    "message_ids must contain between 1 and 50 entries"
+                );
+                let mut parsed = Vec::with_capacity(list.len());
+                for item in list {
+                    let id = item
+                        .as_i64()
+                        .or_else(|| item.as_str()?.parse::<i64>().ok())
+                        .context(
+                            "Each message_ids entry must be a 64-bit integer or decimal string",
+                        )?;
+                    parsed.push(json!(id.to_string()));
+                }
+                params["message_ids"] = json!(parsed);
+            } else {
+                params["message_id"] = json!(required_integer(args, "message_id")?);
+            }
+            if let Some(name) = optional_text(args, "file_name")? {
+                params["file_name"] = json!(name);
+            }
             if let Some(raw) = args.get("max_bytes").filter(|v| !v.is_null()) {
                 let max_bytes = raw
                     .as_i64()
@@ -157,13 +200,24 @@ fn media_payload(args: &Value) -> Result<Value> {
         "Secret chats use a chat timer. Use set_secret_chat_timer or send_timed_secret_media"
     );
     let as_voice = args::boolean(args, "as_voice", false)?;
+    let as_video_note = args::boolean(args, "as_video_note", false)?;
+    ensure!(
+        !(as_voice && as_video_note),
+        "A media file cannot be both a voice note and a video note"
+    );
     let kind = optional_text(args, "kind")?;
     ensure!(
         !as_voice || kind.is_none_or(|kind| kind == "voice_note"),
         "as_voice requires kind to be unset or voice_note"
     );
+    ensure!(
+        !as_video_note || kind.is_none_or(|kind| kind == "video_note"),
+        "as_video_note requires kind to be unset or video_note"
+    );
     let kind = if as_voice {
         Some("voice_note")
+    } else if as_video_note {
+        Some("video_note")
     } else {
         kind.filter(|s| !s.is_empty())
     };
@@ -192,6 +246,7 @@ fn media_payload(args: &Value) -> Result<Value> {
         "kind": kind,
         "self_destruct_seconds": self_destruct_seconds,
         "as_voice": as_voice,
+        "as_video_note": as_video_note,
         "caption": caption,
         "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
         "grouped_id": optional_integer(args, "grouped_id")?,
@@ -351,5 +406,56 @@ mod tests {
             )
             .is_err()
         );
+        let vn = payload(
+            "send_secret_media",
+            &json!({
+                "chat_id":7,"file_path":"clip.mp4","as_video_note":true
+            }),
+        )
+        .unwrap();
+        assert_eq!(vn["kind"], "video_note");
+        assert!(
+            payload(
+                "send_secret_media",
+                &json!({
+                    "chat_id":7,"file_path":"clip.mp4","as_voice":true,"as_video_note":true
+                })
+            )
+            .is_err()
+        );
+        let batch = payload(
+            "send_secret_batch",
+            &json!({
+                "chat_id":7,
+                "start_index":2,
+                "max_items":5,
+                "grouped_id":"9007199254740993123",
+                "items":[{"action":"text","message":"hi"}]
+            }),
+        )
+        .unwrap();
+        assert_eq!(batch["start_index"], 2);
+        assert_eq!(batch["max_items"], 5);
+        assert_eq!(batch["grouped_id"], 9_007_199_254_740_993_123_i64);
+        let save_many = payload(
+            "save_secret_media",
+            &json!({
+                "chat_id":7,
+                "message_ids":["-837796895516704230", 42],
+                "file_name":"custom.mp4"
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            save_many["message_ids"],
+            json!(["-837796895516704230", "42"])
+        );
+        assert_eq!(save_many["file_name"], "custom.mp4");
+        let read_timed = payload(
+            "read_secret_messages",
+            &json!({"chat_id":7,"include_timed_notices":true}),
+        )
+        .unwrap();
+        assert_eq!(read_timed["include_timed_notices"], true);
     }
 }

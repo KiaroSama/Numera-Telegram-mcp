@@ -449,8 +449,23 @@ pub(crate) fn media_filename(
     if let Some(original) = media.and_then(super::meta::media_original_filename) {
         return original;
     }
+    let kind_prefix = match media.and_then(media_details).map(|d| d.kind) {
+        Some("photo") => "photo",
+        Some("video") => "video",
+        Some("video_note") => "video-note",
+        Some("voice_note") => "voice-note",
+        Some("audio") => "audio",
+        Some("animation") => "animation",
+        Some("sticker") => "sticker",
+        _ => "secret",
+    };
+    let id_tag = if message_id < 0 {
+        format!("n{}", message_id.unsigned_abs())
+    } else {
+        message_id.to_string()
+    };
     format!(
-        "secret-{chat_id}-{message_id}.{}",
+        "{kind_prefix}-{chat_id}-{id_tag}.{}",
         media_extension(media, bytes)
     )
 }
@@ -463,6 +478,14 @@ pub(super) fn parse_saved_media_id(prefix: &str, filename: &str) -> Option<i64> 
         || !ext.bytes().all(|b| b.is_ascii_alphanumeric())
     {
         return None;
+    }
+    if let Some(digits) = id_part.strip_prefix('n') {
+        return digits.parse::<u64>().ok().and_then(|abs| {
+            i64::try_from(abs)
+                .ok()
+                .map(|n| -n)
+                .or_else(|| (abs == (i64::MAX as u64) + 1).then_some(i64::MIN))
+        });
     }
     id_part.parse::<i64>().ok()
 }
@@ -586,11 +609,16 @@ mod tests {
         let prefix = ["secret", "-7-"].concat();
         let sample_id = -837_796_895_516_704_230_i64;
         let sample_jpg = format!("{prefix}{sample_id}.jpg");
+        let sample_clean = format!("{prefix}n{}.jpg", sample_id.unsigned_abs());
         let sample_bin = format!("{prefix}42.bin");
         let sample_json = format!("{prefix}42.json");
         assert_eq!(
             media_filename(7, sample_id, None, Some(&[0xFF, 0xD8, 0xFF])),
-            sample_jpg
+            sample_clean
+        );
+        assert_eq!(
+            parse_saved_media_id(&prefix, &sample_clean),
+            Some(sample_id)
         );
         assert_eq!(parse_saved_media_id(&prefix, &sample_jpg), Some(sample_id));
         assert_eq!(parse_saved_media_id(&prefix, &sample_bin), Some(42));
@@ -711,5 +739,38 @@ mod tests {
         assert_eq!(entities[6]["relative"], true);
         assert_eq!(entities[6]["short_date"], true);
         assert_eq!(format!("{:?}", PauseReason::Protocol), "Protocol");
+    }
+
+    #[test]
+    fn clean_fallback_filenames_avoid_double_dash_and_map_contact_metadata() {
+        use numera_grammers_secret_chat::types::{
+            DecryptedMessageMediaContact, DecryptedMessageMediaPhoto,
+        };
+        let photo = DecryptedMessageMedia::Photo(DecryptedMessageMediaPhoto {
+            thumb: Vec::new(),
+            thumb_w: 0,
+            thumb_h: 0,
+            w: 10,
+            h: 10,
+            size: 5,
+            key: Vec::new(),
+            iv: Vec::new(),
+            caption: String::new(),
+        });
+        let name = media_filename(1807265573, -987654321, Some(&photo), None);
+        assert_eq!(name, "photo-1807265573-n987654321.jpg");
+        assert!(!name.contains("--"));
+
+        let contact = DecryptedMessageMedia::Contact(DecryptedMessageMediaContact {
+            phone_number: "+15550100".into(),
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            user_id: 42,
+        });
+        let details = media_details(&contact).unwrap();
+        assert_eq!(details.kind, "contact");
+        let (_, payload) = details.extra_field.unwrap();
+        assert_eq!(payload["phone_number"], "+15550100");
+        assert_eq!(payload["first_name"], "Ada");
     }
 }

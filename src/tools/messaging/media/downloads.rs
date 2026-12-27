@@ -89,19 +89,43 @@ pub fn declared_size(media: &Value) -> Option<u64> {
             })
         })
 }
+fn is_video_note_media(media: &Value) -> bool {
+    let document = media.get("document").unwrap_or(media);
+    document["attributes"].as_array().is_some_and(|list| {
+        list.iter().any(|attr| {
+            attr["_"].as_str() == Some("documentAttributeVideo")
+                && attr["round_message"].as_bool().unwrap_or(false)
+        })
+    })
+}
+
+fn is_voice_media(media: &Value) -> bool {
+    let document = media.get("document").unwrap_or(media);
+    document["attributes"].as_array().is_some_and(|list| {
+        list.iter().any(|attr| {
+            attr["_"].as_str() == Some("documentAttributeAudio")
+                && attr["voice"].as_bool().unwrap_or(false)
+        })
+    })
+}
+
 fn filename(media: &Value, mid: i64) -> String {
     let document = media.get("document").unwrap_or(media);
     let supplied = document["attributes"]
         .as_array()
         .and_then(|list| list.iter().find_map(|item| item["file_name"].as_str()));
+    let ext = if media.get("photo").is_some() {
+        "jpg"
+    } else {
+        crate::media_prep::mime_to_extension(
+            document["mime_type"].as_str().unwrap_or_default(),
+            is_video_note_media(media),
+            is_voice_media(media),
+        )
+    };
     let fallback = format!(
-        "telegram-{mid}-{}{}",
+        "telegram-{mid}-{}.{ext}",
         args::random_id().as_str().unwrap_or("download"),
-        if media.get("photo").is_some() {
-            ".jpg"
-        } else {
-            ".bin"
-        }
     );
     let supplied = supplied.unwrap_or(&fallback);
     let clean: String = supplied
@@ -312,5 +336,42 @@ pub async fn run_with_state(
             }
         });
     }
-    Ok(json!({"path":path,"message_id":mid,"download":result}))
+    let mut out = json!({"path":path,"message_id":mid,"download":result});
+    if is_video_note_media(&media) {
+        out["media_kind"] = json!("video_note");
+        out["watermark_free"] = json!(true);
+    } else if is_voice_media(&media) {
+        out["media_kind"] = json!("voice_note");
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_brackets_in_download_filename_and_derives_video_note_extension() {
+        let anime = json!({
+            "document": {
+                "mime_type": "application/zip",
+                "attributes": [{"_": "documentAttributeFilename", "file_name": "[AnimWorld] Trapped in a Dating Sim S2E02.zip"}]
+            }
+        });
+        let name = filename(&anime, 1);
+        assert_eq!(name, "[AnimWorld] Trapped in a Dating Sim S2E02.zip");
+        assert!(crate::state::sanitize_download_filename(&name).is_ok());
+        assert!(crate::state::sanitize_download_filename("bad*name.zip").is_err());
+        assert!(crate::state::sanitize_download_filename("bad?name.zip").is_err());
+        assert!(crate::state::sanitize_download_filename("bad:stream.zip").is_err());
+
+        let vnote = json!({
+            "document": {
+                "mime_type": "video/mp4",
+                "attributes": [{"_": "documentAttributeVideo", "round_message": true}]
+            }
+        });
+        assert!(is_video_note_media(&vnote));
+        assert!(filename(&vnote, 77).ends_with(".mp4"));
+    }
 }

@@ -161,11 +161,9 @@ impl SecretRuntime {
             "secret_chat_status"
                 if args["chat_id"].is_null() && args["secret_chat_id"].is_null() =>
             {
-                Self::backend_status(&self.label, &self.history, self.upgrade)
+                self.backend_status_live()
             }
-            "get_secret_backend_status" => {
-                Self::backend_status(&self.label, &self.history, self.upgrade)
-            }
+            "get_secret_backend_status" => self.backend_status_live(),
             "configure_secret_backend" => {
                 let mode = args["mode"].as_str().unwrap_or("ingress");
                 ensure!(
@@ -193,7 +191,11 @@ impl SecretRuntime {
                         "Changing the running strong-ingress limit {key} is unsupported"
                     );
                 }
-                let mut status = Self::backend_status(&self.label, &self.history, self.upgrade)?;
+                let updated = lifecycle::apply_transfer_config_args(&self.manager, &args)?;
+                let mut status = self.backend_status_live()?;
+                if updated {
+                    status["transfer_config_updated"] = json!(true);
+                }
                 if mode == "normal" {
                     status["unchanged"] = json!(true);
                     status["note"] = json!("The native backend keeps durable ingress enabled");
@@ -249,7 +251,14 @@ impl SecretRuntime {
                 if !self.history.is_forgotten(id)? {
                     self.manager.status(id)?;
                 }
-                Ok(json!({"chat_id":id,"messages":self.history.read(id,limit())?}))
+                let lim = limit();
+                let mut out = json!({"chat_id":id,"messages":self.history.read(id, lim)?});
+                let notices = self.history.list_timed_media_notices(id, lim)?;
+                out["timed_media_count"] = json!(notices.len());
+                if args["include_timed_notices"].as_bool().unwrap_or(false) {
+                    out["timed_media_notices"] = json!(notices);
+                }
+                Ok(out)
             }
             "search_secret_messages" => {
                 let id = if args["chat_id"].is_null() {
@@ -266,6 +275,9 @@ impl SecretRuntime {
             "send_secret_batch" => self.send_batch(id()?, &args).await,
             "receive_secret_media" if !args["max_bytes"].is_null() => {
                 self.receive_media_inline(id()?, &args).await
+            }
+            "save_secret_media" if args["message_ids"].is_array() => {
+                self.save_media_concurrent(id()?, &args).await
             }
             "save_secret_media" | "receive_secret_media" => {
                 self.save_media_to_disk(id()?, method, &args).await
@@ -546,12 +558,17 @@ impl SecretRuntime {
             _ => (None, None),
         };
         let sent = if let Some((path, mut options)) = source.zip(options) {
-            let (upload_path, _temp_voice) =
+            let (upload_path, _temp_file) =
                 media_prep::prepare_outgoing_media(&path, &mut options)?;
-            let orig_name = if _temp_voice.is_some() {
+            let orig_name = if _temp_file.is_some() {
+                let ext = if options.kind == Some(MediaKind::VideoNote) {
+                    "mp4"
+                } else {
+                    "ogg"
+                };
                 path.file_stem()
                     .and_then(|s| s.to_str())
-                    .map(|s| format!("{s}.ogg"))
+                    .map(|s| format!("{s}.{ext}"))
             } else {
                 None
             };
@@ -628,7 +645,7 @@ impl SecretRuntime {
         Ok(result)
     }
 
-    fn file_options(
+    pub(super) fn file_options(
         &self,
         args: &Value,
         text: &str,
@@ -640,6 +657,8 @@ impl SecretRuntime {
         );
         let kind = if args["as_voice"] == true {
             Some(MediaKind::VoiceNote)
+        } else if args["as_video_note"] == true {
+            Some(MediaKind::VideoNote)
         } else {
             args["kind"].as_str().map(MediaKind::parse).transpose()?
         };
@@ -666,12 +685,9 @@ impl SecretRuntime {
         }
         if let Some(path) = path(args, "thumbnail_path") {
             let path = self.state.resolve_file(path, FileAccess::Read)?;
-            let bytes = super::super::read_private(&path, 32 * 1024)?
-                .context("Secret media thumbnail is unavailable")?;
-            let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
-                .with_guessed_format()?
-                .into_dimensions()?;
-            metadata.thumbnail_size = Some((width.try_into()?, height.try_into()?));
+            let (bytes, width, height) =
+                crate::media_prep::prepare_custom_thumbnail(&path, kind == Some(MediaKind::Photo))?;
+            metadata.thumbnail_size = Some((width, height));
             metadata.thumbnail = Some(bytes);
         }
         Ok(SendFileOptions {
@@ -756,6 +772,12 @@ impl SecretRuntime {
             self.history.archive_row(&self.state, id, &row)?;
         }
         Ok(())
+    }
+
+    fn backend_status_live(&self) -> Result<Value> {
+        let mut status = Self::backend_status(&self.label, &self.history, self.upgrade)?;
+        status["transfer_config"] = lifecycle::transfer_config_json(self.manager.transfer_config());
+        Ok(status)
     }
 
     fn backend_status(

@@ -313,6 +313,8 @@ pub(super) async fn serve(server: Mcp, address: std::net::SocketAddr) -> Result<
         "version": 1,
         "ordinary_seconds": request_context::tool_budget("").map(|budget| budget.as_secs_f64()),
         "export_seconds": request_context::tool_budget("export_").map(|budget| budget.as_secs_f64()),
+        "transfer_seconds": request_context::tool_budget("send_file").map(|budget| budget.as_secs_f64()),
+        "batch_seconds": request_context::tool_budget("send_secret_batch").map(|budget| budget.as_secs_f64()),
         "approval_seconds": crate::safeguard::bot::effective_timeout(bot.as_ref().map(|bot| bot.timeout())).as_secs_f64(),
     });
     let interrupt = shutdown_signal().context("Cannot register the HTTP shutdown signal")?;
