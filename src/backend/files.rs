@@ -659,5 +659,44 @@ mod tests {
         });
         assert_eq!(file_migrate_dc(&migrate), Some(4));
         assert_eq!(flood_wait_seconds(&migrate), None);
+
+        let flood_suffix = InvocationError::Rpc(grammers_mtsender::RpcError {
+            code: 420,
+            name: "FLOOD_WAIT_7".into(),
+            value: None,
+            caused_by: None,
+        });
+        assert_eq!(flood_wait_seconds(&flood_suffix), Some(7));
+
+        let migrate_suffix = InvocationError::Rpc(grammers_mtsender::RpcError {
+            code: 303,
+            name: "FILE_MIGRATE_2".into(),
+            value: None,
+            caused_by: None,
+        });
+        assert_eq!(file_migrate_dc(&migrate_suffix), Some(2));
+    }
+
+    #[test]
+    fn classifies_transient_transfer_errors() {
+        let server_err = InvocationError::Rpc(grammers_mtsender::RpcError {
+            code: 500,
+            name: "INTERNAL".into(),
+            value: None,
+            caused_by: None,
+        });
+        assert!(is_transient_transfer_error(&server_err));
+
+        let client_err = InvocationError::Rpc(grammers_mtsender::RpcError {
+            code: 400,
+            name: "FILE_REFERENCE_EXPIRED".into(),
+            value: None,
+            caused_by: None,
+        });
+        assert!(!is_transient_transfer_error(&client_err));
+        assert!(!is_transient_transfer_error(&InvocationError::InvalidDc));
+        assert!(is_transient_transfer_error(&InvocationError::Io(
+            std::io::Error::other("reset")
+        )));
     }
 }

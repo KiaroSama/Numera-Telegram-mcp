@@ -404,4 +404,80 @@ mod tests {
             "center pixel should remain red, got {center:?}"
         );
     }
+
+    #[test]
+    fn strips_ogg_opus_metadata_and_sniffs_voice_and_mp4_files() {
+        let has_ffmpeg = Command::new(FFMPEG_BIN)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !has_ffmpeg {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let ogg = dir.path().join("tagged.ogg");
+        run_bounded_ffmpeg(
+            &[
+                "-hide_banner".into(),
+                "-loglevel".into(),
+                "error".into(),
+                "-y".into(),
+                "-f".into(),
+                "lavfi".into(),
+                "-i".into(),
+                "sine=frequency=440:duration=1".into(),
+                "-c:a".into(),
+                "libopus".into(),
+                "-metadata".into(),
+                "title=Song".into(),
+                "-metadata".into(),
+                "artist=Singer".into(),
+                ogg.display().to_string(),
+            ],
+            Duration::from_secs(15),
+            4096,
+        )
+        .unwrap();
+        let raw_hdr = super::super::read_prefix(&ogg, 64 * 1024).unwrap();
+        assert!(ogg_opus_has_music_tags(&raw_hdr));
+
+        let cleaned = strip_ogg_opus_metadata(&ogg).unwrap();
+        let clean_hdr = super::super::read_prefix(&cleaned, 64 * 1024).unwrap();
+        assert!(!ogg_opus_has_music_tags(&clean_hdr));
+
+        let (v_dur, wf) = sniff_voice_file_metadata(&cleaned).unwrap();
+        assert!(v_dur >= 1);
+        assert!(!wf.is_empty() && wf.len() <= 63);
+        assert!(probe_media_duration_seconds(&cleaned).is_some_and(|d| d >= 1));
+
+        let mp4 = dir.path().join("clip.mp4");
+        run_bounded_ffmpeg(
+            &[
+                "-hide_banner".into(),
+                "-loglevel".into(),
+                "error".into(),
+                "-y".into(),
+                "-f".into(),
+                "lavfi".into(),
+                "-i".into(),
+                "color=c=blue:s=64x64:d=1".into(),
+                "-c:v".into(),
+                "libx264".into(),
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                mp4.display().to_string(),
+            ],
+            Duration::from_secs(15),
+            4096,
+        )
+        .unwrap();
+        let sniffed = sniff_mp4_file_metadata(&mp4).unwrap();
+        assert!(sniffed.duration.is_some_and(|d| d >= 1));
+        assert_eq!(sniffed.dimensions, Some((64, 64)));
+        assert!(probe_media_duration_seconds(&mp4).is_some_and(|d| d >= 1));
+    }
 }
