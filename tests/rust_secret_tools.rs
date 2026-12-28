@@ -102,6 +102,16 @@ fn cases() -> Vec<(&'static str, Category, Value)> {
             json!({"chat_id": 42, "message_id": 9}),
         ),
         (
+            "inspect_secret_media",
+            Gated,
+            json!({"secret_chat_id": 42, "message_id": 9}),
+        ),
+        (
+            "transcribe_secret_voice",
+            Gated,
+            json!({"secret_chat_id": 42, "message_id": 9}),
+        ),
+        (
             "forward_secret_media",
             Send,
             json!({"from_chat_id": 42, "message_id": 9, "to_chat_id": 43}),
@@ -269,7 +279,7 @@ async fn exposed(mode: &str) -> Vec<Value> {
 #[tokio::test]
 async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     let expected: BTreeSet<_> = cases().into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(expected.len(), 44);
+    assert_eq!(expected.len(), 46);
     assert_eq!(
         secret::TOOL_NAMES.iter().copied().collect::<BTreeSet<_>>(),
         expected
@@ -277,7 +287,7 @@ async fn catalogue_exposes_all_secret_tools_and_only_seven_in_read_only_mode() {
     assert_eq!(secret::TOOL_NAMES.len(), expected.len());
 
     let all = exposed("all").await;
-    assert_eq!(all.len(), 416);
+    assert_eq!(all.len(), 418);
     let all_names: BTreeSet<_> = all
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())

@@ -310,8 +310,19 @@ async fn native_audio_probe_carries_duration_title_artist_and_voice_identity() {
     let media = uploads::uploaded(&w, &tagged, "voice_note", Some(30))
         .await
         .unwrap();
-    assert_eq!(media["attributes"][1]["voice"], true);
-    assert!(media["attributes"][1].get("title").is_none());
+    let voice_attrs = media["attributes"].as_array().unwrap();
+    assert!(
+        !voice_attrs
+            .iter()
+            .any(|a| a["_"] == "documentAttributeFilename")
+    );
+    let voice_attr = voice_attrs
+        .iter()
+        .find(|a| a["_"] == "documentAttributeAudio")
+        .unwrap();
+    assert_eq!(voice_attr["voice"], true);
+    assert!(voice_attr.get("title").is_none());
+    assert!(voice_attr.get("performer").is_none());
     assert_eq!(media["ttl_seconds"], 30);
     assert_eq!(uploads::infer_kind(&wav_path), "audio");
 }
@@ -335,7 +346,14 @@ async fn native_video_probe_distinguishes_streaming_round_notes_and_animations()
         ("animation", false, true, true),
     ] {
         let media = uploads::uploaded(&w, &path, kind, None).await.unwrap();
-        let video = &media["attributes"][1];
+        let attrs = media["attributes"].as_array().unwrap();
+        if kind == "video_note" {
+            assert!(!attrs.iter().any(|a| a["_"] == "documentAttributeFilename"));
+        }
+        let video = attrs
+            .iter()
+            .find(|a| a["_"] == "documentAttributeVideo")
+            .unwrap();
         assert_eq!(video["w"], 32);
         assert_eq!(video["h"], 32);
         assert_eq!(video["round_message"], round);

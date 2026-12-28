@@ -122,7 +122,13 @@ async fn voice_send_exposes_only_a_correlated_message_id() {
         assert_eq!(response.get("message_id").is_some(), !expected.is_null());
         let calls = api.calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].1["media"]["attributes"][1]["voice"], true);
+        let attrs = calls[0].1["media"]["attributes"].as_array().unwrap();
+        assert!(!attrs.iter().any(|a| a["_"] == "documentAttributeFilename"));
+        let voice = attrs
+            .iter()
+            .find(|a| a["_"] == "documentAttributeAudio")
+            .unwrap();
+        assert_eq!(voice["voice"], true);
     }
 }
 

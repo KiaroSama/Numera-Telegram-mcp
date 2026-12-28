@@ -88,7 +88,7 @@ claim those checks ran.
 
 ### Release notes (2026-12-28, v3.15.0)
 
-- Upgrade `numera-grammers-secret-chat` and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.1`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.1) (`2427fc87487b07b881b466b9e48051c46d7d9d68`), keeping `tracing-core 0.1.36` so `once_cell/std` stays active on Windows MSVC.
+- Upgrade `numera-grammers-secret-chat` v1.0.1 and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.1`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.1) (`2427fc87487b07b881b466b9e48051c46d7d9d68`), keeping `tracing-core 0.1.36` so `once_cell/std` stays active on Windows MSVC.
 - Surface `numera_grammers_secret_chat=warn` in `src/logging.rs` without logging secrets, keys, paths, or payloads (`V101-01`).
 - Strip container metadata (`-map_metadata -1`) on voice-note and video-note transcodes, losslessly remux Ogg Opus inputs carrying music tags (`OpusTags`), omit `documentAttributeFilename` on voice and video notes, populate integer `duration >= 1` and `w`/`h` on video notes, and attach 63-byte 5-bit waveforms on both secret and normal chats (`V101-02`, `MCP-v3141-03`).
 - Add opt-in `strip_watermark` (default `false`) on `download_media` and `save_secret_media` using a bounded circular black mask via FFmpeg to clear baked outer-corner watermark pixels without cropping the video center (`V101-03`).
