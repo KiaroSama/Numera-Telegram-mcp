@@ -64,11 +64,13 @@ pub(super) fn secret_chat_fields(name: &str) -> &'static [&'static str] {
         | "export_secret_chat"
         | "forget_secret_chat"
         | "get_secret_pause_status"
+        | "inspect_secret_media"
         | "list_secret_deliveries"
         | "pause_secret_chat"
         | "receive_secret_media"
         | "resume_secret_chat"
-        | "retry_pending_secret_messages" => &["secret_chat_id"],
+        | "retry_pending_secret_messages"
+        | "transcribe_secret_voice" => &["secret_chat_id"],
         _ => &[],
     }
 }

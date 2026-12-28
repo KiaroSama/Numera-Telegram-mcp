@@ -88,6 +88,7 @@ fn clear_readonly(path: &Path) {
     #[cfg(windows)]
     {
         let mut p = fs::metadata(path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
         p.set_readonly(false);
         fs::set_permissions(path, p).unwrap();
     }
@@ -272,6 +273,7 @@ impl Drop for V2 {
                     #[cfg(windows)]
                     {
                         let mut permissions = metadata.permissions();
+                        #[allow(clippy::permissions_set_readonly_false)]
                         permissions.set_readonly(false);
                         let _ = fs::set_permissions(entry.path(), permissions);
                     }

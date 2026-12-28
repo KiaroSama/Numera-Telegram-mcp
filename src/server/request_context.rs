@@ -54,6 +54,8 @@ pub fn tool_budget(name: &str) -> Option<Duration> {
             | "send_timed_secret_media"
             | "save_secret_media"
             | "receive_secret_media"
+            | "inspect_secret_media"
+            | "transcribe_secret_voice"
             | "download_media"
             | "upload_file"
     ) {

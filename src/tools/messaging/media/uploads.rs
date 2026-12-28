@@ -288,6 +288,10 @@ async fn uploaded_with_name(
                     .and_then(|s| s.to_str())
                     .map(|s| format!("{s}.ogg"));
             }
+        } else if crate::media_prep::ogg_opus_has_music_tags(&header) {
+            let cleaned = crate::media_prep::strip_ogg_opus_metadata(path)?;
+            upload_path = cleaned.to_path_buf();
+            temp_media = Some(cleaned);
         }
     } else if kind == "video_note" {
         let transcoded = crate::media_prep::transcode_to_video_note(path)?;
@@ -313,9 +317,13 @@ async fn uploaded_with_name(
         return Ok(media);
     }
     let filename = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut attributes = vec![
-        json!({"_":"documentAttributeFilename","file_name":effective_name.as_deref().unwrap_or(&filename)}),
-    ];
+    let mut attributes = if matches!(kind, "voice_note" | "video_note") {
+        Vec::new()
+    } else {
+        vec![
+            json!({"_":"documentAttributeFilename","file_name":effective_name.as_deref().unwrap_or(&filename)}),
+        ]
+    };
     if matches!(
         kind,
         "video" | "video_note" | "animation" | "audio" | "voice_note"
@@ -336,7 +344,18 @@ async fn uploaded_with_name(
                 duration.is_finite() && duration >= 0.0 && duration <= i32::MAX as f64,
                 "Audio duration is invalid"
             );
-            let mut attr = json!({"_":"documentAttributeAudio","duration":duration.ceil() as i64,"voice":kind=="voice_note"});
+            let duration_secs = if duration > 0.0 {
+                (duration.round().max(1.0)).min(i32::MAX as f64) as i64
+            } else {
+                0
+            };
+            let mut attr = json!({"_":"documentAttributeAudio","duration":duration_secs,"voice":kind=="voice_note"});
+            if kind == "voice_note"
+                && let Some((_, waveform)) = crate::media_prep::sniff_voice_file_metadata(path_ref)
+                && !waveform.is_empty()
+            {
+                attr["waveform"] = json!(waveform);
+            }
             if kind == "audio" {
                 // Ogg/Vorbis/Opus metadata belongs to the audio stream, while
                 // containers such as MP3/M4A may report it at format level.
@@ -370,7 +389,17 @@ async fn uploaded_with_name(
                 duration.is_finite() && duration >= 0.0 && width > 0 && height > 0,
                 "Video metadata is invalid"
             );
-            attributes.push(json!({"_":"documentAttributeVideo","duration":duration,"w":width,"h":height,"supports_streaming":kind!="video_note","round_message":kind=="video_note"}));
+            let video_duration: Value = if kind == "video_note" {
+                let secs = if duration > 0.0 {
+                    (duration.round().max(1.0)).min(i32::MAX as f64) as i64
+                } else {
+                    0
+                };
+                json!(secs)
+            } else {
+                json!(duration)
+            };
+            attributes.push(json!({"_":"documentAttributeVideo","duration":video_duration,"w":width,"h":height,"supports_streaming":kind!="video_note","round_message":kind=="video_note"}));
             if kind == "animation" {
                 attributes.push(json!({"_":"documentAttributeAnimated"}));
             }

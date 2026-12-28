@@ -2,6 +2,7 @@
 
 mod export;
 mod history;
+pub(crate) use history::meta::sanitize_incoming_filename;
 mod migration;
 mod receipts;
 mod runtime;

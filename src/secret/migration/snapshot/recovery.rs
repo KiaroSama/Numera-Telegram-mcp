@@ -150,6 +150,7 @@ fn writable_staging_files(directory: &Path) -> Result<()> {
             let file = open_private_options(false).open(&path)?;
             ensure_independent_regular_file(&file)?;
             let mut permissions = file.metadata()?.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
             permissions.set_readonly(false);
             // These files exist only in our unpublished private TempDir. Never
             // clear attributes on the source snapshot or on a published recovery.

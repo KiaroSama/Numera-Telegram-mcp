@@ -3,8 +3,9 @@
 use crate::media_prep::MAX_RASTER_INPUT_BYTES;
 pub(super) use crate::media_prep::{
     MEDIA_THUMB_MAX_BYTES, MEDIA_THUMB_MAX_DIM, PHOTO_THUMB_MAX_BYTES, PHOTO_THUMB_MAX_DIM,
-    encode_jpeg_under_limit, extract_video_frame, is_ogg_opus, read_prefix, transcode_to_ogg_opus,
-    transcode_to_video_note,
+    encode_jpeg_under_limit, extract_video_frame, is_ogg_opus, ogg_opus_has_music_tags,
+    probe_media_duration_seconds, read_prefix, sniff_mp4_file_metadata, sniff_voice_file_metadata,
+    strip_ogg_opus_metadata, transcode_to_ogg_opus, transcode_to_video_note,
 };
 use anyhow::Result;
 use numera_grammers_secret_chat::{
@@ -42,18 +43,57 @@ pub(super) fn prepare_outgoing_media(
         options.kind = Some(MediaKind::VoiceNote);
         options.metadata.title = None;
         options.metadata.performer = None;
+        if options.metadata.duration == Some(0) {
+            options.metadata.duration = None;
+        }
         if !is_ogg_opus(&header) {
             let transcoded = transcode_to_ogg_opus(file_path)?;
             upload_path = transcoded.to_path_buf();
             temp_file = Some(transcoded);
             options.mime_type = Some("audio/ogg".into());
+        } else if ogg_opus_has_music_tags(&header) {
+            let cleaned = strip_ogg_opus_metadata(file_path)?;
+            upload_path = cleaned.to_path_buf();
+            temp_file = Some(cleaned);
+            options.mime_type = Some("audio/ogg".into());
+        }
+        if let Some((duration, waveform)) = sniff_voice_file_metadata(&upload_path) {
+            options.metadata.duration.get_or_insert(duration.max(1));
+            if options.metadata.waveform.as_ref().is_none_or(Vec::is_empty) && !waveform.is_empty()
+            {
+                options.metadata.waveform = Some(waveform);
+            }
+        }
+        if options.metadata.duration.is_none()
+            && let Some(duration) = probe_media_duration_seconds(&upload_path)
+        {
+            options.metadata.duration = Some(duration.max(1));
         }
     } else if effective_kind == MediaKind::VideoNote {
         options.kind = Some(MediaKind::VideoNote);
+        options.metadata.title = None;
+        options.metadata.performer = None;
+        if options.metadata.duration == Some(0) {
+            options.metadata.duration = None;
+        }
         let transcoded = transcode_to_video_note(file_path)?;
         upload_path = transcoded.to_path_buf();
         temp_file = Some(transcoded);
         options.mime_type = Some("video/mp4".into());
+        if let Some(sniffed) = sniff_mp4_file_metadata(&upload_path) {
+            if let Some(d) = sniffed.duration {
+                options.metadata.duration.get_or_insert(d.max(1));
+            }
+            if let Some((w, h)) = sniffed.dimensions {
+                options.metadata.width.get_or_insert(w);
+                options.metadata.height.get_or_insert(h);
+            }
+        }
+        if options.metadata.duration.is_none()
+            && let Some(duration) = probe_media_duration_seconds(&upload_path)
+        {
+            options.metadata.duration = Some(duration.max(1));
+        }
     }
 
     if options.metadata.thumbnail.is_none() {

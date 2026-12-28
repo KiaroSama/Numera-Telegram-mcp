@@ -14,6 +14,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "list_secret_deliveries",
     "acknowledge_secret_delivery",
     "receive_secret_media",
+    "inspect_secret_media",
+    "transcribe_secret_voice",
 ];
 
 pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result<Value>> {
@@ -65,6 +67,40 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             payload.insert("message_id".into(), json!(msg_id));
             payload.insert("message_id_str".into(), json!(msg_id.to_string()));
             let max_bytes = bounded_int(args, "max_bytes", 1, 64 * 1024 * 1024, None)?;
+            payload.insert("max_bytes".into(), json!(max_bytes));
+            let honour = crate::args::boolean(args, "honour_sender_restriction", false)?;
+            payload.insert("honour_sender_restriction".into(), json!(honour));
+        }
+        "inspect_secret_media" => {
+            let msg_id = message_id_int(args, "message_id")?;
+            payload.insert("message_id".into(), json!(msg_id));
+            payload.insert("message_id_str".into(), json!(msg_id.to_string()));
+            let max_bytes = bounded_int(
+                args,
+                "max_bytes",
+                1,
+                64 * 1024 * 1024,
+                Some(25 * 1024 * 1024),
+            )?;
+            payload.insert("max_bytes".into(), json!(max_bytes));
+            let count = bounded_int(args, "count", 1, 12, Some(4))?;
+            payload.insert("count".into(), json!(count));
+            let max_dim = bounded_int(args, "max_dimension", 64, 2048, Some(1568))?;
+            payload.insert("max_dimension".into(), json!(max_dim));
+            let honour = crate::args::boolean(args, "honour_sender_restriction", false)?;
+            payload.insert("honour_sender_restriction".into(), json!(honour));
+        }
+        "transcribe_secret_voice" => {
+            let msg_id = message_id_int(args, "message_id")?;
+            payload.insert("message_id".into(), json!(msg_id));
+            payload.insert("message_id_str".into(), json!(msg_id.to_string()));
+            let max_bytes = bounded_int(
+                args,
+                "max_bytes",
+                1,
+                64 * 1024 * 1024,
+                Some(25 * 1024 * 1024),
+            )?;
             payload.insert("max_bytes".into(), json!(max_bytes));
             let honour = crate::args::boolean(args, "honour_sender_restriction", false)?;
             payload.insert("honour_sender_restriction".into(), json!(honour));

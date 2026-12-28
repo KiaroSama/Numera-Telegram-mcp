@@ -1,5 +1,11 @@
 {
   "linux": [
+    "backend::files::tests::classifies_flood_wait_and_file_migrate_errors",
+    "backend::files::tests::ordered_sink_reassembles_out_of_order_chunks_and_enforces_budget",
+    "backend::files::tests::parses_and_clamps_transfer_worker_counts",
+    "logging::filter_tests::log_filter_surfaces_secret_chat_warnings",
+    "media_prep::extras::tests::detects_music_tags_in_ogg_opus_header",
+    "media_prep::extras::tests::strips_corner_watermark_while_preserving_center_circle",
     "numera-telegram-mcp::account_manager::interactive::console::tests::console_colors_leave_prompt_text_readable_without_color",
     "numera-telegram-mcp::account_manager::interactive::console::tests::labels_follow_legacy_menu_normalization_and_native_size_limits",
     "numera-telegram-mcp::account_manager::interactive::files::tests::registry_preserves_bom_newlines_values_and_unrelated_sections",
@@ -2338,9 +2344,18 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_refuses_oversized_sparse_input_before_codec_work",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
-    "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open"
+    "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open",
+    "secret::runtime::calls::inspect::tests::inspects_decrypted_text_and_image_bytes_in_memory",
+    "secret::runtime::calls::send::tests::media_caption_reports_dropped_formatting_for_plain_wire_captions",
+    "secret::runtime::calls::send::tests::media_upload_name_honors_explicit_name_and_omits_for_voice_and_video_notes"
   ],
   "windows": [
+    "backend::files::tests::classifies_flood_wait_and_file_migrate_errors",
+    "backend::files::tests::ordered_sink_reassembles_out_of_order_chunks_and_enforces_budget",
+    "backend::files::tests::parses_and_clamps_transfer_worker_counts",
+    "logging::filter_tests::log_filter_surfaces_secret_chat_warnings",
+    "media_prep::extras::tests::detects_music_tags_in_ogg_opus_header",
+    "media_prep::extras::tests::strips_corner_watermark_while_preserving_center_circle",
     "numera-telegram-mcp::account_manager::interactive::console::tests::console_colors_leave_prompt_text_readable_without_color",
     "numera-telegram-mcp::account_manager::interactive::console::tests::labels_follow_legacy_menu_normalization_and_native_size_limits",
     "numera-telegram-mcp::account_manager::interactive::files::tests::registry_preserves_bom_newlines_values_and_unrelated_sections",
@@ -4667,6 +4682,9 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_refuses_oversized_sparse_input_before_codec_work",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
-    "numera-telegram-mcp::tools::visual::win32::tests::capture_rect_tracks_window_moves_and_resizes"
+    "numera-telegram-mcp::tools::visual::win32::tests::capture_rect_tracks_window_moves_and_resizes",
+    "secret::runtime::calls::inspect::tests::inspects_decrypted_text_and_image_bytes_in_memory",
+    "secret::runtime::calls::send::tests::media_caption_reports_dropped_formatting_for_plain_wire_captions",
+    "secret::runtime::calls::send::tests::media_upload_name_honors_explicit_name_and_omits_for_voice_and_video_notes"
   ]
 }

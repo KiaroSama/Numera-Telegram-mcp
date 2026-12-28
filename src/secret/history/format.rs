@@ -166,7 +166,7 @@ pub(in crate::secret) fn document_kind(attributes: &[DocumentAttribute]) -> &'st
     "document"
 }
 
-pub(super) fn attr_filename(attributes: &[DocumentAttribute]) -> Option<&str> {
+pub(crate) fn attr_filename(attributes: &[DocumentAttribute]) -> Option<&str> {
     attributes.iter().find_map(|attr| match attr {
         DocumentAttribute::Filename(name) => Some(name.file_name.as_str()),
         _ => None,

@@ -27,6 +27,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "forward_secret_media",
     "get_secret_backend_status",
     "get_secret_pause_status",
+    "inspect_secret_media",
     "list_secret_chats",
     "list_secret_deliveries",
     "mark_secret_read",
@@ -54,6 +55,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "set_secret_chat_timer",
     "start_secret_auto_save",
     "stop_secret_auto_save",
+    "transcribe_secret_voice",
 ];
 
 pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result<Value>> {

@@ -4,7 +4,12 @@
 //!   transcoding, and square 1:1 H.264 MP4 video-note transcoding.
 //!
 //! Uses a static `FFMPEG_BIN` literal directly in `Command::new` to avoid env-var taint.
+mod extras;
 use anyhow::{Context, Result, bail};
+pub(crate) use extras::{
+    ogg_opus_has_music_tags, probe_media_duration_seconds, sniff_mp4_file_metadata,
+    sniff_voice_file_metadata, strip_ogg_opus_metadata, strip_video_note_corner_watermark,
+};
 use image::{DynamicImage, imageops::FilterType};
 use std::{
     io::{Cursor, Read},
@@ -23,7 +28,7 @@ pub(crate) const MEDIA_THUMB_MAX_BYTES: usize = 20000;
 pub(crate) const MAX_RASTER_INPUT_BYTES: u64 = 15 * 1024 * 1024;
 const MAX_FRAME_PNG_BYTES: usize = 8 * 1024 * 1024;
 
-const FFMPEG_BIN: &str = if cfg!(windows) {
+pub(super) const FFMPEG_BIN: &str = if cfg!(windows) {
     "ffmpeg.exe"
 } else {
     "ffmpeg"
@@ -187,8 +192,7 @@ pub(crate) fn allocate_temp_path(
     .context("Cannot allocate temporary media file")
 }
 
-fn run_bounded_ffmpeg(args: &[String], timeout: Duration, max_stdout: usize) -> Result<Vec<u8>> {
-    let mut cmd = Command::new(FFMPEG_BIN);
+pub(super) fn scrub_subprocess_env(cmd: &mut Command) {
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
         if name.starts_with("TELEGRAM_")
@@ -201,6 +205,15 @@ fn run_bounded_ffmpeg(args: &[String], timeout: Duration, max_stdout: usize) -> 
             cmd.env_remove(key);
         }
     }
+}
+
+pub(super) fn run_bounded_ffmpeg(
+    args: &[String],
+    timeout: Duration,
+    max_stdout: usize,
+) -> Result<Vec<u8>> {
+    let mut cmd = Command::new(FFMPEG_BIN);
+    scrub_subprocess_env(&mut cmd);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -262,6 +275,8 @@ pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<TempPath> {
         "1".into(),
         "-ar".into(),
         "48000".into(),
+        "-map_metadata".into(),
+        "-1".into(),
         "-f".into(),
         "ogg".into(),
         temp.display().to_string(),
@@ -301,6 +316,8 @@ pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
         "64k".into(),
         "-movflags".into(),
         "+faststart".into(),
+        "-map_metadata".into(),
+        "-1".into(),
         "-f".into(),
         "mp4".into(),
         temp.display().to_string(),

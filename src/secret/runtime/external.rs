@@ -315,6 +315,7 @@ impl SecretRuntime {
             .save_files_concurrent(pairs)
             .await
             .map_err(|error| map_media_error(error, MAX_BYTES, true))?;
+        let strip_watermark = args["strip_watermark"].as_bool().unwrap_or(false);
         let results: Vec<Value> = meta
             .into_iter()
             .zip(saved_paths)
@@ -325,6 +326,22 @@ impl SecretRuntime {
                     "saved": true,
                     "path": saved_path,
                 });
+                if strip_watermark
+                    && saved_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| {
+                            matches!(
+                                e.to_ascii_lowercase().as_str(),
+                                "mp4" | "mov" | "mkv" | "webm"
+                            )
+                        })
+                {
+                    match crate::media_prep::strip_video_note_corner_watermark(&saved_path) {
+                        Ok(()) => item["watermark_stripped"] = json!(true),
+                        Err(err) => item["watermark_warning"] = json!(err.to_string()),
+                    }
+                }
                 if ttl > 0 {
                     item["self_destructs_after_seconds"] = json!(ttl);
                     item["timed_media"] = json!(true);
@@ -409,6 +426,20 @@ impl SecretRuntime {
             "path": saved_path,
             "durability_confirmed": durable,
         });
+        if args["strip_watermark"].as_bool().unwrap_or(false)
+            && saved_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| {
+                    matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "mp4" | "mov" | "mkv" | "webm"
+                    )
+                })
+        {
+            crate::media_prep::strip_video_note_corner_watermark(&saved_path)?;
+            out["watermark_stripped"] = json!(true);
+        }
         if storage == "cloud_external" {
             out["storage"] = json!(storage);
         }

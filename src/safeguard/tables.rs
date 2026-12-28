@@ -89,6 +89,7 @@ pub const GATED: &[&str] = &[
     "delete_secret_chat_both_sides",
     "delete_secret_message",
     "export_secret_chat",
+    "inspect_secret_media",
     "pause_secret_chat",
     "receive_secret_media",
     "rekey_secret_chat",
@@ -97,6 +98,7 @@ pub const GATED: &[&str] = &[
     "set_secret_accepting_requests",
     "start_secret_auto_save",
     "stop_secret_auto_save",
+    "transcribe_secret_voice",
 ];
 
 pub const SEEN_SIGNAL: &[&str] = &[

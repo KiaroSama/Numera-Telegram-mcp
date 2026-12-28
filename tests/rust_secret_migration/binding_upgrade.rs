@@ -276,6 +276,7 @@ impl Drop for HistoricalFixture {
                     && let Ok(metadata) = entry.metadata()
                 {
                     let mut permissions = metadata.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
                     permissions.set_readonly(false);
                     let _ = fs::set_permissions(entry.path(), permissions);
                 }

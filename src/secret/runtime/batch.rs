@@ -139,7 +139,7 @@ impl SecretRuntime {
     }
 
     /// Execute 1..=50 secret-chat send items in strict `0..N` order.
-    /// Contiguous non-timed `media` runs use `v1.0.0`'s concurrent `send_files_batch`
+    /// Contiguous non-timed `media` runs use `v1.0.1`'s concurrent `send_files_batch`
     /// under semaphore backpressure while committing messages in exact input order.
     /// Supports chunked continuation (`start_index`, `max_items`) and string 64-bit IDs.
     pub(super) async fn send_batch(&self, id: i32, args: &Value) -> Result<Value> {
@@ -198,6 +198,12 @@ impl SecretRuntime {
                 {
                     obj.insert(id_key.into(), json!(parsed));
                 }
+            }
+            if matches!(kind.as_str(), "message" | "text")
+                && obj.get("message").is_none_or(Value::is_null)
+                && let Some(txt) = obj.get("text").cloned()
+            {
+                obj.insert("message".into(), txt);
             }
             if kind == "media"
                 && let Some(group) = shared_group
@@ -311,13 +317,11 @@ impl SecretRuntime {
         slice: &[Value],
         shared_group: Option<i64>,
     ) -> Result<Vec<Value>> {
-        use numera_grammers_secret_chat::{
-            manager::BatchFileItem,
-            media::{FileSource, MediaKind},
-        };
+        use numera_grammers_secret_chat::{manager::BatchFileItem, media::FileSource};
         let mut batch_items = Vec::with_capacity(slice.len());
         let mut _temps = Vec::with_capacity(slice.len());
         let mut meta = Vec::with_capacity(slice.len());
+        let negotiated_layer = self.status(id)?.capability_layer;
         for raw in slice {
             let mut item_args = raw.clone();
             if let Some(obj) = item_args.as_object_mut() {
@@ -340,24 +344,30 @@ impl SecretRuntime {
                 std::path::Path::new(string(&item_args, "file_path")?),
                 crate::state::FileAccess::Read,
             )?;
-            let caption = item_args["caption"].as_str().unwrap_or_default().to_owned();
+            let raw_caption = item_args["caption"].as_str().unwrap_or_default();
+            let caption_entities = item_args
+                .get("caption_entities")
+                .filter(|v| !v.is_null())
+                .or_else(|| item_args.get("entities"));
+            let (caption, parsed_entities) = super::arguments::format_message(
+                raw_caption,
+                item_args["parse_mode"].as_str(),
+                caption_entities,
+            )?;
+            let dropped = super::calls::send::media_caption_dropped_formatting(
+                parsed_entities.as_deref(),
+                negotiated_layer,
+            );
             let reply_to = integer(&item_args, "reply_to_message_id");
             let mut options = self.file_options(&item_args, &caption, reply_to)?;
             let (upload_path, temp) =
                 super::media_prep::prepare_outgoing_media(&file_path, &mut options)?;
-            let orig_name = if temp.is_some() {
-                let ext = if options.kind == Some(MediaKind::VideoNote) {
-                    "mp4"
-                } else {
-                    "ogg"
-                };
-                file_path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(|s| format!("{s}.{ext}"))
-            } else {
-                None
-            };
+            let orig_name = super::calls::send::resolve_media_upload_name(
+                &file_path,
+                options.kind,
+                item_args["file_name"].as_str(),
+                temp.is_some(),
+            )?;
             let kind_label = super::external::resolve_outgoing_media_kind(&file_path, &options)
                 .unwrap_or("document");
             let group = options.grouped_id;
@@ -369,11 +379,11 @@ impl SecretRuntime {
                 options,
             });
             _temps.push(temp);
-            meta.push((caption, kind_label, reply_to, group));
+            meta.push((caption, kind_label, reply_to, group, dropped));
         }
         let ids = self.manager.send_files_batch(id, batch_items).await?;
         let mut out = Vec::with_capacity(ids.len());
-        for (msg_id, (caption, kind_label, reply_to, group)) in ids.into_iter().zip(meta) {
+        for (msg_id, (caption, kind_label, reply_to, group, dropped)) in ids.into_iter().zip(meta) {
             let mut val = self.sent_result(
                 id,
                 msg_id,
@@ -386,6 +396,14 @@ impl SecretRuntime {
             if let Some(g) = group {
                 val["grouped_id"] = json!(g);
                 val["grouped_id_str"] = json!(g.to_string());
+            }
+            if !dropped.is_empty() {
+                val["negotiated_layer"] = json!(negotiated_layer);
+                val["dropped_entities"] = json!(dropped);
+                val["dropped_formatting"] = json!(dropped);
+                val["formatting_warning"] = json!(
+                    "Secret-chat media captions carry plain text on the wire; formatting entities were omitted"
+                );
             }
             out.push(val);
         }

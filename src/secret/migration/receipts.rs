@@ -320,6 +320,7 @@ fn finish_backup(path: &Path) -> Result<()> {
         // FlushFileBuffers requires a write-capable handle. A resumed backup may
         // already be read-only, so restore that attribute even if opening fails.
         let mut writable = readonly.clone();
+        #[allow(clippy::permissions_set_readonly_false)]
         writable.set_readonly(false);
         fs::set_permissions(path, writable)?;
         let opened = OpenOptions::new().read(true).write(true).open(path);
@@ -583,6 +584,7 @@ mod tests {
         for entry in fs::read_dir(directory.join("legacy-backups").join(&saved.backup)).unwrap() {
             let path = entry.unwrap().path();
             let mut permissions = fs::metadata(&path).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
             permissions.set_readonly(false);
             fs::set_permissions(path, permissions).unwrap();
         }

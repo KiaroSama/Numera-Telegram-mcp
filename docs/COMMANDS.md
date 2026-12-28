@@ -1,6 +1,6 @@
 # Native tool catalogue
 
-The catalogue lists 416 native tools: 372 cloud tools and 44 [secret-chat tools](#secret-chat-tools).
+The catalogue lists 418 native tools: 372 cloud tools and 46 [secret-chat tools](#secret-chat-tools).
 MCP `tools/list` returns the schema for tools available to the client after exposure filters.
 Use that schema for optional fields and defaults. Account access, owner approvals,
 Telegram permissions and file-root restrictions apply regardless of tool annotations.
@@ -548,3 +548,5 @@ stay within configured roots.
 | `list_secret_deliveries` | `chat_id` | Yes |
 | `acknowledge_secret_delivery` | `chat_id`, `seq_no` | No |
 | `receive_secret_media` | `chat_id`, `message_id` | No |
+| `inspect_secret_media` | `secret_chat_id`, `message_id` | No |
+| `transcribe_secret_voice` | `secret_chat_id`, `message_id` | No |

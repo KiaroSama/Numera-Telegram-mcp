@@ -86,6 +86,15 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-28, v3.15.0)
+
+- Upgrade `numera-grammers-secret-chat` and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.1`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.1) (`2427fc87487b07b881b466b9e48051c46d7d9d68`), keeping `tracing-core 0.1.36` so `once_cell/std` stays active on Windows MSVC.
+- Surface `numera_grammers_secret_chat=warn` in `src/logging.rs` without logging secrets, keys, paths, or payloads (`V101-01`).
+- Strip container metadata (`-map_metadata -1`) on voice-note and video-note transcodes, losslessly remux Ogg Opus inputs carrying music tags (`OpusTags`), omit `documentAttributeFilename` on voice and video notes, populate integer `duration >= 1` and `w`/`h` on video notes, and attach 63-byte 5-bit waveforms on both secret and normal chats (`V101-02`, `MCP-v3141-03`).
+- Add opt-in `strip_watermark` (default `false`) on `download_media` and `save_secret_media` using a bounded circular black mask via FFmpeg to clear baked outer-corner watermark pixels without cropping the video center (`V101-03`).
+- Split `src/secret/runtime/calls.rs` into `calls/send.rs` and `calls/inspect.rs`, forward `entities` (including `custom_emoji`) and `parse_mode` cleanly in `send_secret_batch` (`V101-04`), add `parse_mode`, `caption_entities`, and `file_name` (with `dropped_formatting` reporting) to `send_secret_media` and `send_timed_secret_media` (`MCP-v3141-01`), and add `inspect_secret_media` plus local-only Whisper `transcribe_secret_voice` (`MCP-v3141-02`).
+- Replace sequential JSON-boxed file transfers in `src/backend/files.rs` with typed concurrent 512 KiB MTProto `upload.saveFilePart`, `upload.saveBigFilePart`, and `upload.getFile` workers (`TELEGRAM_UPLOAD_WORKERS`, `TELEGRAM_DOWNLOAD_WORKERS`, default 8, clamped 1..=16) with `FILE_MIGRATE_X` migration, CDN fallback, `FLOOD_WAIT` retry, skipped MD5 for `inputFileBig`, and bounded in-order chunk reassembly.
+
 ### Release notes (2026-12-27, v3.14.1)
 
 - Allocate temporary media/thumbnail files in writable roots (`hint_dir`, first configured file root, then system temp) with closed `TempPath` handles before `ffmpeg` runs, cap video-note transcode length at `59.5s` so AAC framing stays within Telegram's 60-second limit, and strip sensitive env vars in `run_bounded_ffmpeg`.

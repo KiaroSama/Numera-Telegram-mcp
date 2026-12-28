@@ -80,9 +80,60 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 !items.is_empty() && items.len() <= 50,
                 "items must contain between 1 and 50 entries"
             );
+            let mut normalized = Vec::with_capacity(items.len());
+            for (idx, item) in items.iter().enumerate() {
+                let mut obj = item
+                    .as_object()
+                    .cloned()
+                    .with_context(|| format!("items[{idx}] must be an object"))?;
+                let action = obj
+                    .get("action")
+                    .or_else(|| obj.get("type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("message")
+                    .to_owned();
+                if matches!(action.as_str(), "message" | "text") {
+                    let val = Value::Object(obj.clone());
+                    let mode = parse_mode(&val)?;
+                    if let Some(m) = mode {
+                        obj.insert("parse_mode".into(), json!(m));
+                    }
+                    if let Some(ents) = validate_entities(&val, mode)? {
+                        obj.insert("entities".into(), ents);
+                    }
+                    if obj.get("message").is_none_or(Value::is_null)
+                        && let Some(txt) = obj.get("text").cloned()
+                    {
+                        obj.insert("message".into(), txt);
+                    }
+                } else if action == "media" {
+                    let val = Value::Object(obj.clone());
+                    let mode = parse_mode(&val)?;
+                    if let Some(m) = mode {
+                        obj.insert("parse_mode".into(), json!(m));
+                    }
+                    let ce_val = obj
+                        .get("caption_entities")
+                        .filter(|v| !v.is_null())
+                        .or_else(|| obj.get("entities"))
+                        .cloned();
+                    if let Some(raw_ce) = ce_val {
+                        let holder = json!({"entities": raw_ce});
+                        if let Some(ents) = validate_entities(&holder, mode)? {
+                            obj.insert("caption_entities".into(), ents);
+                        }
+                    }
+                    if let Some(name) = optional_text(&val, "file_name")? {
+                        let cleaned = crate::secret::sanitize_incoming_filename(name)
+                            .context("file_name must be a safe filename")?;
+                        obj.insert("file_name".into(), json!(cleaned));
+                    }
+                }
+                normalized.push(Value::Object(obj));
+            }
             let mut out = json!({
                 "chat_id": chat_id(args, "chat_id")?,
-                "items": items,
+                "items": normalized,
                 "grouped_id": optional_integer(args, "grouped_id")?,
                 "group_media": args::boolean(args, "group_media", false)?,
                 "stop_on_error": args::boolean(args, "stop_on_error", true)?,
@@ -141,6 +192,9 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             }
             if let Some(name) = optional_text(args, "file_name")? {
                 params["file_name"] = json!(name);
+            }
+            if args.get("strip_watermark").is_some_and(|v| !v.is_null()) {
+                params["strip_watermark"] = json!(args::boolean(args, "strip_watermark", false)?);
             }
             if let Some(raw) = args.get("max_bytes").filter(|v| !v.is_null()) {
                 let max_bytes = raw
@@ -223,6 +277,23 @@ fn media_payload(args: &Value) -> Result<Value> {
     };
     let caption = optional_text(args, "caption")?.unwrap_or_default();
     validate_media_kind(file_path, kind, caption)?;
+    let mode = parse_mode(args)?;
+    let raw_caption_entities = args
+        .get("caption_entities")
+        .filter(|v| !v.is_null())
+        .or_else(|| args.get("entities").filter(|v| !v.is_null()));
+    let caption_entities = if let Some(raw_ce) = raw_caption_entities {
+        validate_entities(&json!({"entities": raw_ce}), mode)?
+    } else {
+        None
+    };
+    let file_name = optional_text(args, "file_name")?
+        .filter(|s| !s.trim().is_empty())
+        .map(|raw| {
+            crate::secret::sanitize_incoming_filename(raw)
+                .context("file_name must be a safe filename without path separators")
+        })
+        .transpose()?;
     let waveform = match &args["waveform"] {
         Value::Null => None,
         value => {
@@ -248,6 +319,9 @@ fn media_payload(args: &Value) -> Result<Value> {
         "as_voice": as_voice,
         "as_video_note": as_video_note,
         "caption": caption,
+        "parse_mode": mode,
+        "caption_entities": caption_entities,
+        "file_name": file_name,
         "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
         "grouped_id": optional_integer(args, "grouped_id")?,
         "duration": media_dimension(args, "duration")?,
@@ -457,5 +531,41 @@ mod tests {
         )
         .unwrap();
         assert_eq!(read_timed["include_timed_notices"], true);
+
+        let batch_fmt = payload(
+            "send_secret_batch",
+            &json!({
+                "chat_id": 7,
+                "items": [
+                    {
+                        "type": "message",
+                        "text": "hi ⭐",
+                        "entities": [{"type":"custom_emoji","offset":3,"length":1,"document_id":"543210987654321"}]
+                    },
+                    {
+                        "type": "media",
+                        "file_path": "doc.pdf",
+                        "caption": "*bold*",
+                        "parse_mode": "markdown",
+                        "file_name": "../../clean.pdf"
+                    }
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(batch_fmt["items"][0]["message"], "hi ⭐");
+        assert_eq!(
+            batch_fmt["items"][0]["entities"][0]["document_id"],
+            "543210987654321"
+        );
+        assert_eq!(batch_fmt["items"][1]["parse_mode"], "markdown");
+        assert_eq!(batch_fmt["items"][1]["file_name"], "clean.pdf");
+
+        let save_wm = payload(
+            "save_secret_media",
+            &json!({"chat_id": 7, "message_id": 42, "strip_watermark": true}),
+        )
+        .unwrap();
+        assert_eq!(save_wm["strip_watermark"], true);
     }
 }

@@ -45,7 +45,39 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             let kind = optional_text(args, "kind")?.filter(|kind| !kind.is_empty());
             let caption = optional_text(args, "caption")?.unwrap_or_default();
             validate_media_kind(file_path, kind, caption)?;
-            json!({"chat_id": chat_id, "file_path": file_path, "seconds": seconds, "kind": kind, "caption": caption})
+            let mode = parse_mode(args)?;
+            let raw_ce = args
+                .get("caption_entities")
+                .filter(|v| !v.is_null())
+                .or_else(|| args.get("entities").filter(|v| !v.is_null()));
+            let caption_entities = if let Some(ce) = raw_ce {
+                validate_entities(&json!({"entities": ce}), mode)?
+            } else {
+                None
+            };
+            let file_name = optional_text(args, "file_name")?
+                .filter(|s| !s.trim().is_empty())
+                .map(|raw| {
+                    crate::secret::sanitize_incoming_filename(raw).ok_or_else(|| {
+                        anyhow::anyhow!("file_name must be a safe filename without path separators")
+                    })
+                })
+                .transpose()?;
+            let mut params = json!({
+                "chat_id": chat_id,
+                "file_path": file_path,
+                "seconds": seconds,
+                "kind": kind,
+                "caption": caption,
+                "parse_mode": mode,
+            });
+            if let Some(ents) = caption_entities {
+                params["caption_entities"] = ents;
+            }
+            if let Some(name) = file_name {
+                params["file_name"] = json!(name);
+            }
+            params
         }
         _ => bail!("Unknown timed secret-chat tool"),
     };

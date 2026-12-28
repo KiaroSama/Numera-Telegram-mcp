@@ -337,6 +337,17 @@ pub async fn run_with_state(
         });
     }
     let mut out = json!({"path":path,"message_id":mid,"download":result});
+    let strip_watermark = args::boolean(a, "strip_watermark", false)?;
+    let is_video_mime = media
+        .get("document")
+        .unwrap_or(&media)
+        .get("mime_type")
+        .and_then(Value::as_str)
+        .is_some_and(|m| m.starts_with("video/"));
+    if strip_watermark && (is_video_note_media(&media) || is_video_mime) {
+        crate::media_prep::strip_video_note_corner_watermark(&path)?;
+        out["watermark_stripped"] = json!(true);
+    }
     if is_video_note_media(&media) {
         out["media_kind"] = json!("video_note");
         out["watermark_free"] = json!(true);

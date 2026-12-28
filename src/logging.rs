@@ -121,6 +121,8 @@ fn private_open(path: &std::path::Path) -> io::Result<File> {
     Ok(file)
 }
 
+pub(crate) const LOG_FILTER: &str = "off,numera_telegram_mcp=info,Numera_Telegram_mcp=info,operator_plugin=info,numera_grammers_secret_chat=warn";
+
 pub fn initialize() -> Result<()> {
     if std::env::var_os("NUMERA_TELEGRAM_MCP_LOG_FILE").is_some_and(|value| {
         value.is_empty()
@@ -130,9 +132,7 @@ pub fn initialize() -> Result<()> {
     }) {
         tracing_subscriber::fmt()
             .with_ansi(false)
-            .with_env_filter(
-                "off,numera_telegram_mcp=info,Numera_Telegram_mcp=info,operator_plugin=info,numera_grammers_secret_chat::ingress=warn",
-            )
+            .with_env_filter(LOG_FILTER)
             .with_writer(std::io::stderr)
             .try_init()
             .map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
@@ -177,11 +177,20 @@ pub fn initialize() -> Result<()> {
     })));
     tracing_subscriber::fmt()
         .with_ansi(false)
-        .with_env_filter(
-            "off,numera_telegram_mcp=info,Numera_Telegram_mcp=info,operator_plugin=info,numera_grammers_secret_chat::ingress=warn",
-        )
+        .with_env_filter(LOG_FILTER)
         .with_writer(writer)
         .try_init()
         .map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::LOG_FILTER;
+
+    #[test]
+    fn log_filter_surfaces_secret_chat_warnings() {
+        assert!(LOG_FILTER.contains("numera_grammers_secret_chat=warn"));
+        assert!(tracing_subscriber::EnvFilter::try_new(LOG_FILTER).is_ok());
+    }
 }
