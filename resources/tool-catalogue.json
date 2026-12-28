@@ -11356,8 +11356,11 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false
-    }
+      "openWorldHint": false,
+      "title": "Inspect secret media"
+    },
+    "module": "secret_custody",
+    "deferred": false
   },
   {
     "name": "inspect_sticker_set",
@@ -24396,8 +24399,11 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false
-    }
+      "openWorldHint": false,
+      "title": "Transcribe secret voice"
+    },
+    "module": "secret_custody",
+    "deferred": false
   },
   {
     "name": "transcribe_voice",
