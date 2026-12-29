@@ -88,7 +88,7 @@ claim those checks ran.
 
 ### Release notes (2026-12-29, v3.15.1)
 
-- Upgrade `numera-grammers-secret-chat` and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.2) (`829b9b47eaaa39d3da6816ee392b9d7f1f1b1858`), fixing multi-part `TransferScope` propagation (`V102-01`) and `DurableIngress` `WARN` rate limiting (`V102-02`), while enabling pipelined read-ahead upload encryption and batched download writes. `tracing-core 0.1.36` remains locked so `once_cell/std` stays active on Windows MSVC.
+- Upgrade `numera-grammers-secret-chat` v1.0.2 and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.2) (`829b9b47eaaa39d3da6816ee392b9d7f1f1b1858`), fixing multi-part `TransferScope` propagation (`V102-01`) and `DurableIngress` `WARN` rate limiting (`V102-02`), while enabling pipelined read-ahead upload encryption and batched download writes. `tracing-core 0.1.36` remains locked so `once_cell/std` stays active on Windows MSVC.
 - Allow `.webm` and `.tgs` stickers directly in `send_sticker` (`MCP-v3151-02`).
 - Run `transcribe_secret_voice` from decrypted memory inside `state.root()`'s auto-deleted scratch directory so empty `file_roots` works cleanly (`MCP-v3151-03`).
 - Sync `README.md` tool badge (`418 native`) and all plugin manifests to `3.15.1` (`MCP-v3151-04`).
