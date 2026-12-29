@@ -20558,7 +20558,7 @@
   },
   {
     "name": "send_sticker",
-    "description": "Send a sticker to a chat. File must be a valid .webp sticker file.\n\nArgs:\n    chat_id: The chat ID or username.\n    file_path: Absolute or relative path under allowed roots to the .webp sticker file.\n    topic_id: Optional forum topic ID (from list_topics). Sends into that topic\n        in a forum-enabled community/supergroup. Also works as reply_to for a message.",
+    "description": "Send a sticker to a chat. Accepts .webp, .webm (video), or .tgs (animated) sticker files.\n\nArgs:\n    chat_id: The chat ID or username.\n    file_path: Path under allowed roots to the .webp, .webm, or .tgs sticker file.\n    topic_id: Optional forum topic ID (from list_topics). Sends into that topic\n        in a forum-enabled community/supergroup. Also works as reply_to for a message.",
     "inputSchema": {
       "type": "object",
       "properties": {

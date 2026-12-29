@@ -220,37 +220,14 @@ impl SecretRuntime {
             "Secret media byte budget must be between 1 byte and 64 MiB"
         );
         let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
-        let (bytes, storage, ttl, hint_name) = self
+        let (bytes, storage, ttl, _hint_name) = self
             .decrypt_stored_bytes(id, message_id, maximum, honour)
             .await?;
-        let ext = hint_name
-            .as_deref()
-            .and_then(|n| n.rsplit_once('.').map(|(_, s)| s.to_ascii_lowercase()))
-            .filter(|s| {
-                matches!(
-                    s.as_str(),
-                    "ogg" | "oga" | "opus" | "mp3" | "wav" | "m4a" | "flac" | "mp4" | "webm"
-                )
-            })
-            .unwrap_or_else(|| {
-                if crate::media_prep::is_ogg_opus(&bytes) {
-                    "ogg".to_owned()
-                } else {
-                    "bin".to_owned()
-                }
-            });
-        let temp = crate::media_prep::allocate_temp_path(
-            self.state.file_roots().first().map(PathBuf::as_path),
-            ".secret-whisper-",
-            &format!(".{ext}"),
-        )?;
-        std::fs::write(&temp, &*bytes)?;
-        let mut out = crate::tools::messaging::transcribe::transcribe_audio_with_state(
+        let mut out = crate::tools::messaging::transcribe::transcribe_audio_bytes_with_state(
             &self.state,
-            &json!({"file_path": temp.display().to_string()}),
+            bytes.to_vec(),
         )
         .await?;
-        drop(temp);
         if let Some(obj) = out.as_object_mut() {
             obj.insert("chat_id".into(), json!(lifted(id)));
             obj.insert("secret_chat_id".into(), json!(id));

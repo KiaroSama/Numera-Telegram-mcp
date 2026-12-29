@@ -76,26 +76,11 @@ impl BridgeSession {
             return None;
         }
         let approval = Duration::try_from_secs_f64(approval).ok()?;
-        let budget = if name.starts_with("export_") {
-            export?
-        } else if matches!(name, "send_secret_batch" | "send_album") {
-            batch?
-        } else if matches!(
-            name,
-            "send_file"
-                | "send_voice"
-                | "send_secret_media"
-                | "send_timed_secret_media"
-                | "save_secret_media"
-                | "receive_secret_media"
-                | "inspect_secret_media"
-                | "transcribe_secret_voice"
-                | "download_media"
-                | "upload_file"
-        ) {
-            transfer?
-        } else {
-            ordinary?
+        let budget = match request_context::tool_timeout_tier(name) {
+            request_context::ToolTimeoutTier::Export => export?,
+            request_context::ToolTimeoutTier::Batch => batch?,
+            request_context::ToolTimeoutTier::Transfer => transfer?,
+            request_context::ToolTimeoutTier::Ordinary => ordinary?,
         };
         // The owner can spend one ordinary budget before approval and start a
         // fresh budget afterward. Attachment has its own independent bound.

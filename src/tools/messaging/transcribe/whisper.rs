@@ -19,6 +19,7 @@ static WHISPER: Semaphore = Semaphore::const_new(1);
 enum Recording {
     Downloaded(Vec<u8>),
     Local(File),
+    Memory(Vec<u8>),
 }
 
 pub(super) async fn transcribe(
@@ -63,6 +64,20 @@ pub(super) async fn transcribe_file(
     transcribe_recording(state, settings, Recording::Local(file), permit, deadline).await
 }
 
+pub(super) async fn transcribe_bytes(
+    state: &State,
+    settings: &Settings,
+    bytes: Vec<u8>,
+    deadline: Instant,
+) -> Result<Value> {
+    ensure!(
+        (1..=MAX_AUDIO).contains(&(bytes.len() as u64)),
+        "Local audio must be a nonempty file up to 100 MiB"
+    );
+    let permit = WHISPER.acquire().await?;
+    transcribe_recording(state, settings, Recording::Memory(bytes), permit, deadline).await
+}
+
 async fn transcribe_recording(
     state: &State,
     settings: &Settings,
@@ -80,6 +95,10 @@ async fn transcribe_recording(
             Recording::Downloaded(audio) => {
                 tokio::fs::write(&input, audio).await?;
                 false
+            }
+            Recording::Memory(audio) => {
+                tokio::fs::write(&input, audio).await?;
+                true
             }
             Recording::Local(file) => {
                 let mut reader = tokio::fs::File::from_std(file).take(MAX_AUDIO + 1);

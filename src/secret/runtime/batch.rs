@@ -139,7 +139,7 @@ impl SecretRuntime {
     }
 
     /// Execute 1..=50 secret-chat send items in strict `0..N` order.
-    /// Contiguous non-timed `media` runs use `v1.0.1`'s concurrent `send_files_batch`
+    /// Contiguous non-timed `media` runs use `v1.0.2`'s concurrent `send_files_batch`
     /// under semaphore backpressure while committing messages in exact input order.
     /// Supports chunked continuation (`start_index`, `max_items`) and string 64-bit IDs.
     pub(super) async fn send_batch(&self, id: i32, args: &Value) -> Result<Value> {

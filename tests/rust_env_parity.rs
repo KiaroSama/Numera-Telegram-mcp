@@ -117,13 +117,16 @@ fn safe_suffix_and_download_paths_enforce_denylist_windows_normalization_and_syn
         )
         .is_err()
     );
-    assert!(
-        numera_telegram_mcp::tools::messaging::media::uploads::ensure_extension_allowed(
-            "send_sticker",
-            std::path::Path::new("s.webp"),
-        )
-        .is_ok()
-    );
+    for ext in ["s.webp", "s.webm", "s.tgs"] {
+        assert!(
+            numera_telegram_mcp::tools::messaging::media::uploads::ensure_extension_allowed(
+                "send_sticker",
+                std::path::Path::new(ext),
+            )
+            .is_ok(),
+            "send_sticker must accept {ext}"
+        );
+    }
     assert!(
         numera_telegram_mcp::tools::messaging::media::uploads::ensure_extension_allowed(
             "send_sticker",

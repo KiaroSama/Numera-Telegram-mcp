@@ -106,6 +106,45 @@ pub(crate) async fn transcribe_audio_with_state(
     transcribe_audio_with(state, &settings, a).await
 }
 
+pub(crate) async fn transcribe_audio_bytes_with_state(
+    state: &crate::state::State,
+    bytes: Vec<u8>,
+) -> Result<Value> {
+    let snapshot = crate::account_manager::current_config()?;
+    let settings = Settings::from_values(&snapshot.values, &json!({"engine":"whisper"}))?;
+    transcribe_audio_bytes_with(state, &settings, bytes).await
+}
+
+/// Transcribe decrypted in-memory audio bytes strictly with local native Whisper
+/// inside `state.root()`'s auto-deleted scratch directory, working even when no
+/// `file_roots` are configured.
+async fn transcribe_audio_bytes_with(
+    state: &crate::state::State,
+    settings: &Settings,
+    bytes: Vec<u8>,
+) -> Result<Value> {
+    if settings.disabled {
+        return Ok(json!({"transcribed":false,"reason":"transcription_disabled"}));
+    }
+    ensure!(
+        settings.engine == "whisper",
+        "Local audio requires native Whisper"
+    );
+    settings.preflight()?;
+    let deadline = tokio::time::Instant::now() + settings.timeout;
+    let mut result = tokio::time::timeout_at(
+        deadline,
+        whisper::transcribe_bytes(state, settings, bytes, deadline),
+    )
+    .await
+    .context("Local transcription exceeded its time budget")??;
+    result["source"] = json!("whisper");
+    result["model"] = json!(settings.display_model());
+    result["note"] = json!(NOTE);
+    result["untrusted_content"] = json!(true);
+    Ok(result)
+}
+
 /// Transcribe an allowed local file without accessing Telegram or a hosted provider.
 async fn transcribe_audio_with(
     state: &crate::state::State,
@@ -280,4 +319,49 @@ async fn rate(api: &dyn Telegram, a: &Value) -> Result<Value> {
         json!({"peer":peer,"msg_id":mid,"transcription_id":transcription.to_string(),"good":good}),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn transcribe_audio_bytes_allows_empty_file_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::state::State::at(dir.path().join("state"), vec![]).unwrap();
+        assert!(state.file_roots().is_empty());
+
+        let disabled = Settings::from_values(
+            &std::collections::BTreeMap::from([(
+                "TELEGRAM_TRANSCRIBE".to_owned(),
+                "off".to_owned(),
+            )]),
+            &json!({"engine":"whisper"}),
+        )
+        .unwrap();
+        let out = transcribe_audio_bytes_with(&state, &disabled, b"OggSstub".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(out["transcribed"], false);
+        assert_eq!(out["reason"], "transcription_disabled");
+
+        let enabled = Settings::from_values(
+            &std::collections::BTreeMap::from([(
+                "TELEGRAM_TRANSCRIBE_WHISPER_CLI".to_owned(),
+                dir.path().join("missing-whisper-bin").display().to_string(),
+            )]),
+            &json!({"engine":"whisper"}),
+        )
+        .unwrap();
+        let err = transcribe_audio_bytes_with(&state, &enabled, b"OggSstub".to_vec())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("whisper-cli")
+                && !err.contains("file roots")
+                && !err.contains("No allowed file roots"),
+            "unexpected preflight error: {err}"
+        );
+    }
 }

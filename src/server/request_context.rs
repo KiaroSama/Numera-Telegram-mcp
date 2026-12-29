@@ -13,10 +13,52 @@ use std::{collections::BTreeMap, future::Future, path::PathBuf, time::Duration};
 
 pub const DEFAULT_TOOL_TIMEOUT_SECONDS: f64 = 55.0;
 pub const DEFAULT_EXPORT_TIMEOUT_SECONDS: f64 = 120.0;
-pub const DEFAULT_TRANSFER_TIMEOUT_SECONDS: f64 = 180.0;
+pub const DEFAULT_TRANSFER_TIMEOUT_SECONDS: f64 = 300.0;
 pub const DEFAULT_BATCH_TIMEOUT_SECONDS: f64 = 600.0;
 const MAX_FINITE_TIMEOUT_SECONDS: f64 = 86_400.0 * 365.0;
 const MAX_REFUSAL_TEXT_CHARS: usize = 512;
+
+/// Shared timeout classification used by both the HTTP owner and the stdio bridge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolTimeoutTier {
+    Ordinary,
+    Export,
+    Transfer,
+    Batch,
+}
+
+pub fn tool_timeout_tier(name: &str) -> ToolTimeoutTier {
+    if name.starts_with("export_") {
+        ToolTimeoutTier::Export
+    } else if matches!(name, "send_secret_batch" | "send_album") {
+        ToolTimeoutTier::Batch
+    } else if matches!(
+        name,
+        "send_file"
+            | "send_voice"
+            | "send_sticker"
+            | "send_disappearing_media"
+            | "edit_message_media"
+            | "send_secret_media"
+            | "send_timed_secret_media"
+            | "send_secret_external_document"
+            | "forward_secret_media"
+            | "copy_into_secret_chat"
+            | "save_secret_media"
+            | "receive_secret_media"
+            | "inspect_secret_media"
+            | "transcribe_secret_voice"
+            | "download_media"
+            | "download_rich_media"
+            | "download_user_saved_music"
+            | "save_disappearing_media"
+            | "upload_file"
+    ) {
+        ToolTimeoutTier::Transfer
+    } else {
+        ToolTimeoutTier::Ordinary
+    }
+}
 
 /// Parse `TELEGRAM_TOOL_TIMEOUT_SECONDS`:
 /// - Omitted, empty, malformed, or non-finite => default (55.0s, or 120.0s for exports)
@@ -42,26 +84,11 @@ pub fn parse_tool_timeout(raw: Option<&str>, default_seconds: f64) -> Option<Dur
 }
 
 pub fn tool_budget(name: &str) -> Option<Duration> {
-    let default_seconds = if name.starts_with("export_") {
-        DEFAULT_EXPORT_TIMEOUT_SECONDS
-    } else if matches!(name, "send_secret_batch" | "send_album") {
-        DEFAULT_BATCH_TIMEOUT_SECONDS
-    } else if matches!(
-        name,
-        "send_file"
-            | "send_voice"
-            | "send_secret_media"
-            | "send_timed_secret_media"
-            | "save_secret_media"
-            | "receive_secret_media"
-            | "inspect_secret_media"
-            | "transcribe_secret_voice"
-            | "download_media"
-            | "upload_file"
-    ) {
-        DEFAULT_TRANSFER_TIMEOUT_SECONDS
-    } else {
-        DEFAULT_TOOL_TIMEOUT_SECONDS
+    let default_seconds = match tool_timeout_tier(name) {
+        ToolTimeoutTier::Export => DEFAULT_EXPORT_TIMEOUT_SECONDS,
+        ToolTimeoutTier::Batch => DEFAULT_BATCH_TIMEOUT_SECONDS,
+        ToolTimeoutTier::Transfer => DEFAULT_TRANSFER_TIMEOUT_SECONDS,
+        ToolTimeoutTier::Ordinary => DEFAULT_TOOL_TIMEOUT_SECONDS,
     };
     let raw = std::env::var("TELEGRAM_TOOL_TIMEOUT_SECONDS").ok();
     parse_tool_timeout(raw.as_deref(), default_seconds)
@@ -486,22 +513,39 @@ mod tests {
             Some(Duration::from_secs(600))
         );
         assert_eq!(tool_budget("send_album"), Some(Duration::from_secs(600)));
-        assert_eq!(tool_budget("send_file"), Some(Duration::from_secs(180)));
+        assert_eq!(tool_budget("send_file"), Some(Duration::from_secs(300)));
+        assert_eq!(tool_budget("send_sticker"), Some(Duration::from_secs(300)));
+        assert_eq!(
+            tool_budget("send_disappearing_media"),
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(
+            tool_budget("forward_secret_media"),
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(
+            tool_budget("copy_into_secret_chat"),
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(
+            tool_budget("download_rich_media"),
+            Some(Duration::from_secs(300))
+        );
         assert_eq!(
             tool_budget("send_secret_media"),
-            Some(Duration::from_secs(180))
+            Some(Duration::from_secs(300))
         );
         assert_eq!(
             tool_budget("save_secret_media"),
-            Some(Duration::from_secs(180))
+            Some(Duration::from_secs(300))
         );
         assert_eq!(
             tool_budget("receive_secret_media"),
-            Some(Duration::from_secs(180))
+            Some(Duration::from_secs(300))
         );
         assert_eq!(
             tool_budget("download_media"),
-            Some(Duration::from_secs(180))
+            Some(Duration::from_secs(300))
         );
         assert_eq!(
             tool_budget("export_chat_history"),

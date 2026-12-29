@@ -435,7 +435,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `send_reaction` | `chat_id`, `message_id` | No |
 | `send_scheduled_message` | `chat_id`, `message` | No |
 | `send_scheduled_messages_now` | `chat_id`, `message_ids` | No |
-| `send_sticker` | `chat_id`, `file_path` | No |
+| `send_sticker` | `chat_id`, `file_path` (`.webp`, `.webm`, `.tgs`) | No |
 | `send_typing` | `chat_id` | No |
 | `send_voice` | `chat_id`, `file_path` | No |
 | `set_default_send_as` | `chat_id`, `send_as` | No |

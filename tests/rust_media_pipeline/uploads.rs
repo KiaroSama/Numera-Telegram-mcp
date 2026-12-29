@@ -424,6 +424,60 @@ async fn sticker_uploads_carry_sticker_attributes_instead_of_file_forcing() {
 }
 
 #[tokio::test]
+async fn send_sticker_accepts_webm_and_tgs_stickers() {
+    let (_dir, state) = local_support::fixture();
+    for (filename, bytes, expected_mime) in [
+        (
+            "video.webm",
+            b"\x1a\x45\xdf\xa3stub-webm".as_slice(),
+            "video/webm",
+        ),
+        (
+            "animated.tgs",
+            b"\x1f\x8b\x08\x00stub-tgs".as_slice(),
+            "application/x-tgsticker",
+        ),
+    ] {
+        let path = state.file_roots()[0].join(filename);
+        std::fs::write(&path, bytes).unwrap();
+        let w = MediaWire::new(
+            vec![("messages.sendMedia", json!({"_":"updates","updates":[]}))],
+            vec![],
+        );
+        send(
+            &w,
+            &state,
+            "send_sticker",
+            json!({"chat_id":7,"file_path":path}),
+        )
+        .await
+        .unwrap();
+        let media = &w.calls()[0].1["media"];
+        assert_eq!(media["mime_type"], expected_mime);
+        assert_eq!(media["force_file"], false);
+        assert_eq!(media["attributes"][1]["_"], "documentAttributeSticker");
+        assert_eq!(
+            media["attributes"][1]["stickerset"]["_"],
+            "inputStickerSetEmpty"
+        );
+    }
+    let bad = state.file_roots()[0].join("bad.png");
+    std::fs::write(&bad, png()).unwrap();
+    let w = MediaWire::new(vec![], vec![]);
+    assert!(
+        send(
+            &w,
+            &state,
+            "send_sticker",
+            json!({"chat_id":7,"file_path":bad}),
+        )
+        .await
+        .is_err()
+    );
+    assert!(w.uploads.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn caption_limit_applies_to_parsed_text_before_uploading() {
     let (_dir, state) = local_support::fixture();
     let path = state.file_roots()[0].join("caption.png");

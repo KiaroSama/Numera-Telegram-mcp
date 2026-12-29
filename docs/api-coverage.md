@@ -1,6 +1,6 @@
 # Native API coverage
 
-The native catalogue has 416 tools: 372 cloud tools and 44 secret-chat tools.
+The native catalogue has 418 tools: 372 cloud tools and 46 secret-chat tools.
 Before startup, the server checks that every advertised tool has a native dispatch
 route. The Rust tests exercise requests, responses and failures. The route check
 alone does not establish parity.
@@ -61,7 +61,7 @@ commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
 and migrates it after verifying authorization identity and before normal update
 consumption. See the [migration notes](MIGRATION.md#secret-chat-store-migration)
-and the [44 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
+and the [46 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
 backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
@@ -85,6 +85,15 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-29, v3.15.1)
+
+- Upgrade `numera-grammers-secret-chat` and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.2) (`829b9b47eaaa39d3da6816ee392b9d7f1f1b1858`), fixing multi-part `TransferScope` propagation (`V102-01`) and `DurableIngress` `WARN` rate limiting (`V102-02`), while enabling pipelined read-ahead upload encryption and batched download writes. `tracing-core 0.1.36` remains locked so `once_cell/std` stays active on Windows MSVC.
+- Allow `.webm` and `.tgs` stickers directly in `send_sticker` (`MCP-v3151-02`).
+- Run `transcribe_secret_voice` from decrypted memory inside `state.root()`'s auto-deleted scratch directory so empty `file_roots` works cleanly (`MCP-v3151-03`).
+- Sync `README.md` tool badge (`418 native`) and all plugin manifests to `3.15.1` (`MCP-v3151-04`).
+- Unify `ToolTimeoutTier` across the HTTP owner and stdio bridge and raise `DEFAULT_TRANSFER_TIMEOUT_SECONDS` from `180s` to `300s`.
+- Update `flate2` to `1.2.0` and switch `Dockerfile` directly to official `rust:1.101.0-bookworm`.
 
 ### Release notes (2026-12-28, v3.15.0)
 

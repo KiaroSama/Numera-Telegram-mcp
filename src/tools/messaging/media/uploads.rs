@@ -41,7 +41,7 @@ pub fn allowed_extensions(tool_name: &str) -> Option<&'static [&'static str]> {
         "send_voice" => Some(&[
             ".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".flac", ".aac",
         ]),
-        "send_sticker" => Some(&[".webp"]),
+        "send_sticker" => Some(&[".webp", ".webm", ".tgs"]),
         "set_profile_photo" | "edit_chat_photo" => Some(&[".jpg", ".jpeg", ".png", ".webp"]),
         _ => None,
     }
