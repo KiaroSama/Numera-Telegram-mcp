@@ -404,7 +404,7 @@ impl State {
         // Session persistence and local metadata share a short critical section.
         // Retry contention instead of turning an unrelated alias update into an
         // authorization storage failure. No await or network work holds this lock.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             match FileExt::try_lock_exclusive(&lock) {
                 Ok(()) => break,

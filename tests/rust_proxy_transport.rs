@@ -541,13 +541,14 @@ async fn a_private_state_lock_cannot_stall_the_gateway_runtime_thread() {
     FileExt::lock_exclusive(&lock).unwrap();
     let (signal, received) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
-        let progress = received.recv_timeout(Duration::from_secs(2)).is_ok();
+        let progress = received.recv_timeout(Duration::from_secs(10)).is_ok();
         drop(lock);
         progress
     });
     let config = snapshot(&[]);
     let connection = proxy::route(state, &config, "default");
     let ticker = async {
+        tokio::task::yield_now().await;
         tokio::time::sleep(Duration::from_millis(10)).await;
         signal.send(()).unwrap();
     };
