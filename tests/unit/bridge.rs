@@ -60,10 +60,9 @@ fn bridge_descriptor_requires_private_authentication_and_nonreusable_process_evi
 fn bridge_process_identity_is_stable_and_rejects_another_image() {
     #[cfg(target_os = "linux")]
     if std::env::var_os("TEST_DELETED_BRIDGE_IMAGE").is_some() {
-        use std::io::Write;
-        let mut stdout = std::io::stdout().lock();
-        writeln!(stdout, "ready").unwrap();
-        stdout.flush().unwrap();
+        if let Some(ready) = std::env::var_os("TEST_DELETED_BRIDGE_READY") {
+            std::fs::write(ready, b"ready").unwrap();
+        }
         std::thread::park_timeout(Duration::from_secs(20));
         return;
     }
@@ -78,17 +77,17 @@ fn bridge_process_identity_is_stable_and_rejects_another_image() {
     assert!(ownership::identity(u32::MAX).is_err());
     #[cfg(target_os = "linux")]
     {
-        use std::io::{BufRead, BufReader};
         let copy = tempfile::tempdir().unwrap();
         let path = copy.path().join("replaced-native-test (deleted)");
+        let ready = copy.path().join("ready");
         std::fs::copy(&actual, &path).unwrap();
         let mut child=std::process::Command::new(&path).args(["--exact","server::bridge::tests::bridge_process_identity_is_stable_and_rejects_another_image"])
-            .env("TEST_DELETED_BRIDGE_IMAGE","1").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
-        let mut ready = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut ready)
-            .unwrap();
-        assert_eq!(ready.trim(), "ready");
+            .env("TEST_DELETED_BRIDGE_IMAGE","1").env("TEST_DELETED_BRIDGE_READY",&ready).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !ready.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready.exists(), "deleted-image child never became ready");
         assert_eq!(
             ownership::identity(child.id()).unwrap().image,
             path.canonicalize().unwrap()
