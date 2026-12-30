@@ -9,7 +9,9 @@ use std::{
 
 pub fn run(directory: &Path) -> Result<()> {
     let mut lines: BTreeMap<(String, u64), bool> = BTreeMap::new();
-    let scope: CoverageScope = serde_json::from_slice(&fs::read(".github/coverage-scope.json")?)?;
+    let scope: CoverageScope = serde_json::from_slice(&fs::read(
+        super::evidence::workspace_root().join(".github/coverage-scope.json"),
+    )?)?;
     scope.validate()?;
     scope.validate_source_tree(Path::new("."))?;
     let expected = native_legs()?;
@@ -250,5 +252,5 @@ fn owned_source(name: &str, project: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_coverage.rs"]
+#[path = "../../../../tests/unit/ci_coverage.rs"]
 mod tests;

@@ -272,12 +272,18 @@ pub fn read_payload(source: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     for file in files {
         check_parents(&source, Path::new(&file))?;
         let path = source.join(&file);
-        let metadata = plain(&path)?;
+        let handle = fs::File::open(&path)?;
+        let metadata = handle.metadata()?;
         ensure!(
             metadata.is_file() && metadata.len() <= 1_000_000,
             "A package file is invalid or exceeds the byte limit"
         );
-        let bytes = fs::read(path)?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(handle, 1_000_001), &mut bytes)?;
+        ensure!(
+            bytes.len() <= 1_000_000,
+            "A package file is invalid or exceeds the byte limit"
+        );
         std::str::from_utf8(&bytes).context("A package document is not UTF-8")?;
         if file.ends_with(".json") {
             let manifest: Value = serde_json::from_slice(&bytes)

@@ -65,14 +65,15 @@ unsafe extern "system" fn enumerate(handle: HWND, parameter: LPARAM) -> i32 {
     if process.is_null() {
         return 1;
     }
-    let mut buffer = [0_u16; 32768];
+    let mut buffer = vec![0_u16; 32768];
     let mut length = buffer.len() as u32;
     let found = unsafe { QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length) };
     unsafe { CloseHandle(process) };
     if found == 0 {
         return 1;
     }
-    let path = String::from_utf16_lossy(&buffer[..length as usize]);
+    let len = (length as usize).min(buffer.len());
+    let path = String::from_utf16_lossy(&buffer[..len]);
     if !path
         .rsplit(['\\', '/'])
         .next()
@@ -387,11 +388,9 @@ fn capture(window: &Window, args: &Value) -> Result<(image::DynamicImage, Value)
         if args.get("verified_chat_names").is_some() {
             bail!("Window capture returned no usable pixels for the verified chat");
         }
-        let mut fallback = args.clone();
-        fallback["method"] = "screen".into();
-        let (captured, mut meta) = capture(window, &fallback)?;
-        meta["fallback"] = "PrintWindow returned a flat frame; used screen pixels".into();
-        return Ok((captured, meta));
+        bail!(
+            "Window capture returned a flat frame; pass method=\"screen\" explicitly to capture desktop pixels"
+        );
     }
     if args["tool"].as_str() == Some("get_telegram_region") {
         let left = args["left"].as_u64().context("Region left is invalid")?;
@@ -400,6 +399,10 @@ fn capture(window: &Window, args: &Value) -> Result<(image::DynamicImage, Value)
         let bottom = args["bottom"]
             .as_u64()
             .context("Region bottom is invalid")?;
+        anyhow::ensure!(
+            right > left && bottom > top,
+            "Capture region bounds are invalid"
+        );
         if right > width as u64 || bottom > height as u64 {
             bail!("Capture region extends outside the Telegram window");
         }

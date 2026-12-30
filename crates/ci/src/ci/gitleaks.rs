@@ -8,7 +8,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const VERSION: &str = "8.30.1";
@@ -21,14 +21,14 @@ impl Temporary {
             .map(PathBuf::from)
             .unwrap_or_else(env::temp_dir)
             .canonicalize()?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = root.join(format!("telegram-gitleaks-{}-{stamp}", std::process::id()));
-        fs::create_dir(&path)?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("telegram-gitleaks-");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+            builder.permissions(fs::Permissions::from_mode(0o700));
         }
+        let path = builder.tempdir_in(&root)?.keep();
         Ok(Self(path))
     }
 }
@@ -381,5 +381,5 @@ pub fn git_child() -> i32 {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_gitleaks.rs"]
+#[path = "../../../../tests/unit/ci_gitleaks.rs"]
 mod tests;

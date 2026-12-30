@@ -304,35 +304,7 @@ fn account_key(account: &str) -> Result<String> {
 }
 
 fn protected_component(component: Component<'_>) -> bool {
-    let Component::Normal(name) = component else {
-        return false;
-    };
-    let name = name.to_string_lossy();
-    if cfg!(windows) && name.contains(':') {
-        return true;
-    }
-    let name = name.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-    matches!(
-        name.as_str(),
-        ".state"
-            | ".ai"
-            | ".git"
-            | ".claude"
-            | ".codex"
-            | ".agents"
-            | "safeguard"
-            | "secrets.md"
-            | "bypass.json"
-            | "sealed.json"
-            | "state.lock"
-            | "folder-grants.json"
-            | "always-approvals.json"
-            | "account-rename-transaction.json"
-    ) || name == ".env"
-        || name.starts_with(".env.")
-        || name.contains(".session")
-        || name.starts_with("approval-")
-        || name.starts_with("folder-grants.corrupt-")
+    crate::state::paths::is_protected_component(component)
 }
 
 pub(crate) fn tool_paths<'a>(
@@ -390,6 +362,17 @@ pub(crate) fn tool_paths<'a>(
         .filter_map(serde_json::Value::as_str)
     {
         paths.push((Path::new(path), Read));
+    }
+    if tool == "send_secret_batch"
+        && let Some(items) = args["items"].as_array()
+    {
+        for item in items {
+            for key in ["file_path", "thumbnail_path"] {
+                if let Some(path) = item[key].as_str() {
+                    paths.push((Path::new(path), Read));
+                }
+            }
+        }
     }
     paths
 }

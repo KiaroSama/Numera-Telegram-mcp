@@ -101,9 +101,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "acknowledge_secret_delivery",
@@ -141,9 +139,7 @@
       "destructiveHint": true,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "add_chat_to_community",
@@ -199,9 +195,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "add_chat_to_folder",
@@ -250,9 +244,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "add_checklist_tasks",
@@ -301,9 +293,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "checklists",
-    "deferred": false
+    }
   },
   {
     "name": "add_contact",
@@ -362,9 +352,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "add_poll_option",
@@ -420,15 +408,6 @@
             }
           ],
           "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         }
       },
       "required": [
@@ -444,9 +423,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "add_proxies",
@@ -501,9 +478,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "proxy_tools",
-    "deferred": false
+    }
   },
   {
     "name": "add_quick_reply",
@@ -555,9 +530,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "quick_replies",
-    "deferred": false
+    }
   },
   {
     "name": "add_sticker_to_set",
@@ -633,9 +606,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "analyze_chat_statistics",
@@ -684,9 +655,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stats_analysis",
-    "deferred": false
+    }
   },
   {
     "name": "answer_reply_button",
@@ -805,9 +774,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "reply_keyboard",
-    "deferred": false
+    }
   },
   {
     "name": "approve_community_link_request",
@@ -870,9 +837,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "approve_join_request",
@@ -928,9 +893,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": false
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "archive_chat",
@@ -971,9 +934,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_state",
-    "deferred": false
+    }
   },
   {
     "name": "ban_community_member",
@@ -1029,9 +990,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "ban_user",
@@ -1083,9 +1042,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "moderation",
-    "deferred": false
+    }
   },
   {
     "name": "block_user",
@@ -1126,9 +1083,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "buy_paid_media",
@@ -1227,9 +1182,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "messaging",
-    "deferred": false
+    }
   },
   {
     "name": "cancel_export",
@@ -1252,9 +1205,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_export",
-    "deferred": false
+    }
   },
   {
     "name": "cancel_scheduled_message",
@@ -1309,9 +1260,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "scheduled",
-    "deferred": false
+    }
   },
   {
     "name": "check_account_session",
@@ -1338,9 +1287,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "accounts",
-    "deferred": false
+    }
   },
   {
     "name": "check_channel_username",
@@ -1385,9 +1332,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "channel_admin",
-    "deferred": false
+    }
   },
   {
     "name": "check_secret_custody",
@@ -1416,9 +1361,7 @@
       "destructiveHint": true,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "clear_chat_history",
@@ -1470,9 +1413,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "chat_removal",
-    "deferred": false
+    }
   },
   {
     "name": "clear_draft",
@@ -1524,9 +1465,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "clear_secret_history",
@@ -1564,9 +1503,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "click_button",
@@ -1637,9 +1574,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "buttons",
-    "deferred": false
+    }
   },
   {
     "name": "close_poll",
@@ -1684,9 +1619,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "polls",
-    "deferred": false
+    }
   },
   {
     "name": "close_secret_chat",
@@ -1720,9 +1653,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "configure_secret_backend",
@@ -1869,9 +1800,7 @@
       "destructiveHint": true,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "convert_to_gigagroup",
@@ -1912,9 +1841,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_structure",
-    "deferred": false
+    }
   },
   {
     "name": "copy_into_secret_chat",
@@ -1964,9 +1891,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "copy_message",
@@ -2089,9 +2014,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages_relay",
-    "deferred": false
+    }
   },
   {
     "name": "create_business_chat_link",
@@ -2136,9 +2059,7 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "business_links",
-    "deferred": false
+    }
   },
   {
     "name": "create_channel",
@@ -2191,9 +2112,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "create_community",
@@ -2253,9 +2172,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "create_folder",
@@ -2353,9 +2270,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "create_forum_topic",
@@ -2422,9 +2337,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "topics",
-    "deferred": false
+    }
   },
   {
     "name": "create_group",
@@ -2472,9 +2385,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "create_invite_link",
@@ -2552,9 +2463,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "create_paid_invite_link",
@@ -2610,9 +2519,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "invite_link_admin",
-    "deferred": false
+    }
   },
   {
     "name": "create_poll",
@@ -2814,15 +2721,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "topic_id": {
           "anyOf": [
             {
@@ -2858,9 +2756,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "poll_creation",
-    "deferred": false
+    }
   },
   {
     "name": "create_secret_chat",
@@ -2901,9 +2797,7 @@
       "destructiveHint": false,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "deactivate_channel_usernames",
@@ -2944,9 +2838,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_identity",
-    "deferred": false
+    }
   },
   {
     "name": "delete_business_chat_link",
@@ -2980,9 +2872,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business_links",
-    "deferred": false
+    }
   },
   {
     "name": "delete_channel",
@@ -3023,9 +2913,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_structure",
-    "deferred": false
+    }
   },
   {
     "name": "delete_chat",
@@ -3077,9 +2965,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "chat_removal",
-    "deferred": false
+    }
   },
   {
     "name": "delete_chat_history",
@@ -3128,9 +3014,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "messages_delete",
-    "deferred": false
+    }
   },
   {
     "name": "delete_chat_photo",
@@ -3171,9 +3055,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "delete_community",
@@ -3214,9 +3096,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "delete_community_photo",
@@ -3257,9 +3137,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "delete_contact",
@@ -3300,9 +3178,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "delete_contact_alias",
@@ -3336,9 +3212,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "contact_aliases",
-    "deferred": false
+    }
   },
   {
     "name": "delete_fact_check",
@@ -3383,9 +3257,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "fact_checks",
-    "deferred": false
+    }
   },
   {
     "name": "delete_folder",
@@ -3419,9 +3291,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "delete_forum_topic",
@@ -3466,9 +3336,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "topic_admin",
-    "deferred": false
+    }
   },
   {
     "name": "delete_message",
@@ -3517,9 +3385,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_delete",
-    "deferred": false
+    }
   },
   {
     "name": "delete_messages_bulk",
@@ -3573,9 +3439,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_delete",
-    "deferred": false
+    }
   },
   {
     "name": "delete_poll_option",
@@ -3624,9 +3488,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "delete_profile_photo",
@@ -3688,9 +3550,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "delete_quick_reply",
@@ -3745,9 +3605,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "quick_replies",
-    "deferred": false
+    }
   },
   {
     "name": "delete_revoked_invite_links",
@@ -3806,9 +3664,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "invite_link_admin",
-    "deferred": false
+    }
   },
   {
     "name": "delete_saved_secret_messages",
@@ -3842,9 +3698,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "delete_scheduled_message",
@@ -3892,9 +3746,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "delete_secret_chat",
@@ -3928,9 +3780,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "delete_secret_chat_both_sides",
@@ -3964,9 +3814,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "delete_secret_message",
@@ -4011,9 +3859,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "delete_story",
@@ -4068,9 +3914,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "demote_admin",
@@ -4122,9 +3966,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "admin_rights",
-    "deferred": false
+    }
   },
   {
     "name": "disable_forum_topics",
@@ -4165,9 +4007,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "topic_admin",
-    "deferred": false
+    }
   },
   {
     "name": "disable_incoming_feed",
@@ -4184,9 +4024,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "events",
-    "deferred": false
+    }
   },
   {
     "name": "download_media",
@@ -4231,15 +4069,6 @@
             {
               "type": "integer"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
             {
               "type": "null"
             }
@@ -4294,9 +4123,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "download_rich_media",
@@ -4352,9 +4179,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "rich_messages",
-    "deferred": false
+    }
   },
   {
     "name": "download_user_saved_music",
@@ -4431,9 +4256,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "edit_admin_rights",
@@ -4810,9 +4633,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "edit_admin_rights_community",
@@ -4923,9 +4744,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "edit_admin_rights_group",
@@ -5146,9 +4965,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "edit_business_chat_link",
@@ -5197,9 +5014,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business_links",
-    "deferred": false
+    }
   },
   {
     "name": "edit_chat_about",
@@ -5244,9 +5059,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "edit_chat_photo",
@@ -5266,15 +5079,6 @@
         },
         "file_path": {
           "type": "string"
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "account": {
           "anyOf": [
@@ -5300,9 +5104,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "edit_chat_title",
@@ -5347,9 +5149,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "edit_forum_topic",
@@ -5438,9 +5238,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "topics",
-    "deferred": false
+    }
   },
   {
     "name": "edit_invite_link",
@@ -5529,9 +5327,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "edit_message",
@@ -5625,9 +5421,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "edit_message_media",
@@ -5744,9 +5538,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "quick_replies",
-    "deferred": false
+    }
   },
   {
     "name": "edit_scheduled_message",
@@ -5854,9 +5646,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "scheduled",
-    "deferred": false
+    }
   },
   {
     "name": "enable_forum_topics",
@@ -5901,9 +5691,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "topics",
-    "deferred": false
+    }
   },
   {
     "name": "enable_incoming_feed",
@@ -5925,9 +5713,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "events",
-    "deferred": false
+    }
   },
   {
     "name": "export_chat_history",
@@ -6056,15 +5842,6 @@
           "type": "string",
           "default": ""
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -6088,9 +5865,7 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "chat_export",
-    "deferred": false
+    }
   },
   {
     "name": "export_chat_invite",
@@ -6131,9 +5906,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "invites",
-    "deferred": false
+    }
   },
   {
     "name": "export_contacts",
@@ -6162,9 +5935,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "export_recent_actions",
@@ -6332,15 +6103,6 @@
           "type": "string",
           "default": ""
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -6364,9 +6126,7 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "admin_log_export",
-    "deferred": false
+    }
   },
   {
     "name": "export_secret_chat",
@@ -6502,15 +6262,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -6534,9 +6285,7 @@
       "destructiveHint": false,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "export_status",
@@ -6565,9 +6314,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "chat_export",
-    "deferred": false
+    }
   },
   {
     "name": "export_unread_messages",
@@ -6657,9 +6404,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "forward_message",
@@ -6814,9 +6559,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages_relay",
-    "deferred": false
+    }
   },
   {
     "name": "forward_messages",
@@ -6960,9 +6703,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages_relay",
-    "deferred": false
+    }
   },
   {
     "name": "forward_secret_media",
@@ -7029,9 +6770,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "get_admins",
@@ -7072,9 +6811,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "admin_rights",
-    "deferred": false
+    }
   },
   {
     "name": "get_banned_users",
@@ -7115,9 +6852,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "moderation",
-    "deferred": false
+    }
   },
   {
     "name": "get_blocked_users",
@@ -7146,9 +6881,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "get_bot_commands",
@@ -7177,9 +6910,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_bot_info",
@@ -7213,9 +6944,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_business_settings",
@@ -7244,9 +6973,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "get_channel_statistics",
@@ -7306,9 +7033,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "channel_stats",
-    "deferred": false
+    }
   },
   {
     "name": "get_chat",
@@ -7349,9 +7074,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "get_chatlist_invite",
@@ -7385,9 +7108,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "folder_invites",
-    "deferred": false
+    }
   },
   {
     "name": "get_chats",
@@ -7428,9 +7149,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "get_checklist",
@@ -7475,9 +7194,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "checklists",
-    "deferred": false
+    }
   },
   {
     "name": "get_common_chats",
@@ -7543,9 +7260,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "get_community_chats",
@@ -7590,9 +7305,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "get_community_link_requests",
@@ -7637,9 +7350,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "get_connection_route",
@@ -7668,9 +7379,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "proxy_tools",
-    "deferred": false
+    }
   },
   {
     "name": "get_contact_chats",
@@ -7711,9 +7420,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "get_contact_ids",
@@ -7742,9 +7449,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "get_custom_emoji",
@@ -7824,9 +7529,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media_inspection",
-    "deferred": false
+    }
   },
   {
     "name": "get_custom_emoji_pack",
@@ -7920,7 +7623,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": []
     },
     "annotations": {
       "title": "Get Custom Emoji Packs",
@@ -7962,9 +7666,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "get_drafts",
@@ -8020,9 +7722,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "get_fact_check",
@@ -8070,26 +7770,14 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "fact_checks",
-    "deferred": false
+    }
   },
   {
     "name": "get_file_roots_status",
     "description": "Report which folders the file tools may use, and how another one is allowed.\n\n`download_media`, `send_file` and the other file tools use `files/outbox` and\n`files/downloads` in the installation freely; any other folder needs the owner's\napproval through the safeguard. This tool lists the folders usable right now so\nan agent can pick one instead of guessing.\n\nNote: the folders are the owner's configuration, not sender-controlled, so\nnothing in this response is untrusted user content.",
     "inputSchema": {
       "type": "object",
-      "properties": {
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
+      "properties": {},
       "required": [],
       "additionalProperties": false
     },
@@ -8099,9 +7787,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "diagnostics",
-    "deferred": false
+    }
   },
   {
     "name": "get_folder",
@@ -8135,9 +7821,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "get_folder_limits",
@@ -8152,7 +7836,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": []
     },
     "annotations": {
       "title": "Get Folder Limits",
@@ -8175,7 +7860,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": []
     },
     "annotations": {
       "title": "Get Folder Snapshot",
@@ -8224,9 +7910,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "get_full_user",
@@ -8267,9 +7951,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_ghost_mode",
@@ -8316,9 +7998,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "ghost_tools",
-    "deferred": false
+    }
   },
   {
     "name": "get_gif_search",
@@ -8360,9 +8040,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "gifs",
-    "deferred": false
+    }
   },
   {
     "name": "get_history",
@@ -8418,9 +8096,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "get_invite_link",
@@ -8461,9 +8137,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invites",
-    "deferred": false
+    }
   },
   {
     "name": "get_invite_link_qr",
@@ -8473,15 +8147,6 @@
       "properties": {
         "link": {
           "type": "string"
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         }
       },
       "required": [
@@ -8495,9 +8160,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invite_link_admin",
-    "deferred": false
+    }
   },
   {
     "name": "get_last_interaction",
@@ -8538,9 +8201,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "get_me",
@@ -8569,9 +8230,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_media_details",
@@ -8616,9 +8275,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media_inspection",
-    "deferred": false
+    }
   },
   {
     "name": "get_media_frames",
@@ -8686,9 +8343,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media_inspection",
-    "deferred": false
+    }
   },
   {
     "name": "get_media_info",
@@ -8733,9 +8388,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "get_media_thumbnail",
@@ -8806,9 +8459,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media_inspection",
-    "deferred": false
+    }
   },
   {
     "name": "get_member_admin_status",
@@ -8860,9 +8511,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "admin_rights",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_context",
@@ -8911,9 +8560,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_effect",
@@ -8970,9 +8617,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "effects",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_link",
@@ -9021,9 +8666,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_reactions",
@@ -9083,9 +8726,7 @@
       "readOnlyHint": true,
       "idempotentHint": true,
       "destructiveHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_read_by",
@@ -9130,9 +8771,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "read_receipts",
-    "deferred": false
+    }
   },
   {
     "name": "get_message_views",
@@ -9180,9 +8819,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "message_views",
-    "deferred": false
+    }
   },
   {
     "name": "get_messages",
@@ -9266,9 +8903,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "get_messages_after",
@@ -9439,9 +9074,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messaging",
-    "deferred": false
+    }
   },
   {
     "name": "get_part_link",
@@ -9508,9 +9141,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "get_participants",
@@ -9559,9 +9190,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "members",
-    "deferred": false
+    }
   },
   {
     "name": "get_photo_sheet",
@@ -9628,9 +9257,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "photos",
-    "deferred": false
+    }
   },
   {
     "name": "get_pinned_messages",
@@ -9671,9 +9298,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "get_poll_results",
@@ -9718,9 +9343,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "polls",
-    "deferred": false
+    }
   },
   {
     "name": "get_poll_statistics",
@@ -9769,9 +9392,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "get_poll_voters",
@@ -9842,9 +9463,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "polls",
-    "deferred": false
+    }
   },
   {
     "name": "get_post_comments",
@@ -9901,9 +9520,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "get_privacy_settings",
@@ -9936,9 +9553,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile_privacy",
-    "deferred": false
+    }
   },
   {
     "name": "get_recent_actions",
@@ -10026,9 +9641,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "moderation",
-    "deferred": false
+    }
   },
   {
     "name": "get_saved_history",
@@ -10073,9 +9686,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "get_scheduled_messages",
@@ -10116,9 +9727,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "get_secret_backend_status",
@@ -10147,9 +9756,7 @@
       "destructiveHint": false,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "get_secret_pause_status",
@@ -10183,9 +9790,7 @@
       "destructiveHint": false,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "get_send_as",
@@ -10258,9 +9863,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "channel_admin",
-    "deferred": false
+    }
   },
   {
     "name": "get_stars_receipt",
@@ -10294,9 +9897,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "star_receipts",
-    "deferred": false
+    }
   },
   {
     "name": "get_sticker_sets",
@@ -10329,9 +9930,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "get_stories",
@@ -10386,9 +9985,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "get_stories_feed",
@@ -10435,9 +10032,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "get_telegram_frames",
@@ -10504,9 +10099,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "visual",
-    "deferred": false
+    }
   },
   {
     "name": "get_telegram_region",
@@ -10589,9 +10182,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "visual",
-    "deferred": false
+    }
   },
   {
     "name": "get_telegram_screen",
@@ -10661,9 +10252,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "visual",
-    "deferred": false
+    }
   },
   {
     "name": "get_user_photos",
@@ -10708,9 +10297,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_user_saved_music",
@@ -10762,9 +10349,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "get_user_status",
@@ -10805,9 +10390,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "import_chat_invite",
@@ -10841,9 +10424,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "invites",
-    "deferred": false
+    }
   },
   {
     "name": "import_contacts",
@@ -10877,9 +10458,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "incoming_feed_status",
@@ -10896,9 +10475,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
-    },
-    "module": "events",
-    "deferred": false
+    }
   },
   {
     "name": "inline_query",
@@ -10958,9 +10535,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "inline_bots",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_buttons",
@@ -11016,9 +10591,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "buttons",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_custom_emoji",
@@ -11063,9 +10636,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "custom_emoji_edit",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_document",
@@ -11175,9 +10746,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "inspection",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_messages",
@@ -11226,9 +10795,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "inspection",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_paid_media",
@@ -11294,9 +10861,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messaging",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_secret_media",
@@ -11358,9 +10923,7 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "title": "Inspect secret media"
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "inspect_sticker_set",
@@ -11436,9 +10999,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "install_sticker_set",
@@ -11504,9 +11065,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": false
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "invite_to_group",
@@ -11561,9 +11120,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "invite_users_to_bot",
@@ -11620,9 +11177,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "join_chat_by_link",
@@ -11656,9 +11211,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "invites",
-    "deferred": false
+    }
   },
   {
     "name": "kick_user",
@@ -11710,9 +11263,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "moderation",
-    "deferred": false
+    }
   },
   {
     "name": "leave_chat",
@@ -11753,9 +11304,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "list_accounts",
@@ -11772,9 +11321,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
-    },
-    "module": "accounts",
-    "deferred": false
+    }
   },
   {
     "name": "list_authorizations",
@@ -11803,9 +11350,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "authorizations",
-    "deferred": false
+    }
   },
   {
     "name": "list_business_chat_links",
@@ -11834,9 +11379,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "business_links",
-    "deferred": false
+    }
   },
   {
     "name": "list_calls",
@@ -11876,7 +11419,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": []
     },
     "annotations": {
       "title": "List Calls",
@@ -11940,9 +11484,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "command_preview",
-    "deferred": false
+    }
   },
   {
     "name": "list_chats",
@@ -12013,9 +11555,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "list_communities",
@@ -12044,9 +11584,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "list_contact_aliases",
@@ -12075,9 +11613,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
-    },
-    "module": "contact_aliases",
-    "deferred": false
+    }
   },
   {
     "name": "list_contacts",
@@ -12106,9 +11642,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "list_disappearing_media",
@@ -12153,9 +11687,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "ephemeral",
-    "deferred": false
+    }
   },
   {
     "name": "list_discussion_candidates",
@@ -12184,9 +11716,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "channel_identity",
-    "deferred": false
+    }
   },
   {
     "name": "list_folders",
@@ -12215,9 +11745,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "list_forum_topic_icons",
@@ -12246,9 +11774,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "topic_icons",
-    "deferred": false
+    }
   },
   {
     "name": "list_inline_buttons",
@@ -12311,9 +11837,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "list_invite_link_admins",
@@ -12354,9 +11878,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invite_link_admin",
-    "deferred": false
+    }
   },
   {
     "name": "list_invite_links",
@@ -12423,9 +11945,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "list_join_requests",
@@ -12481,9 +12001,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "list_link_joins",
@@ -12536,9 +12054,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "invite_link_admin",
-    "deferred": false
+    }
   },
   {
     "name": "list_message_effects",
@@ -12590,9 +12106,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "effects",
-    "deferred": false
+    }
   },
   {
     "name": "list_messages",
@@ -12687,9 +12201,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages_read",
-    "deferred": false
+    }
   },
   {
     "name": "list_my_communities",
@@ -12718,9 +12230,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "list_peer_gifts",
@@ -12812,9 +12322,7 @@
       "destructiveHint": false,
       "readOnlyHint": true,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "list_peer_stories",
@@ -12859,9 +12367,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "list_photos",
@@ -12917,9 +12423,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "photos",
-    "deferred": false
+    }
   },
   {
     "name": "list_proxies",
@@ -12948,9 +12452,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "proxy_tools",
-    "deferred": false
+    }
   },
   {
     "name": "list_quick_replies",
@@ -12979,9 +12481,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "list_saved_dialogs",
@@ -13014,9 +12514,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "list_saved_gifs",
@@ -13045,9 +12543,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "saved_gifs",
-    "deferred": false
+    }
   },
   {
     "name": "list_saved_sounds",
@@ -13076,9 +12572,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_notifications",
-    "deferred": false
+    }
   },
   {
     "name": "list_saved_tags",
@@ -13107,9 +12601,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "list_scheduled_messages",
@@ -13150,9 +12642,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "scheduled",
-    "deferred": false
+    }
   },
   {
     "name": "list_secret_chats",
@@ -13186,9 +12676,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "list_secret_deliveries",
@@ -13230,9 +12718,7 @@
       "destructiveHint": false,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "list_send_as",
@@ -13273,9 +12759,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "list_stories",
@@ -13349,9 +12833,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "list_telegram_windows",
@@ -13380,9 +12862,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "visual",
-    "deferred": false
+    }
   },
   {
     "name": "list_topics",
@@ -13481,9 +12961,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "topics",
-    "deferred": false
+    }
   },
   {
     "name": "list_transcription_models",
@@ -13518,9 +12996,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "list_unread_poll_votes",
@@ -13565,9 +13041,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "lookup_peer",
@@ -13608,9 +13082,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "peer_lookup",
-    "deferred": false
+    }
   },
   {
     "name": "mark_as_read",
@@ -13662,9 +13134,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "read_receipts",
-    "deferred": false
+    }
   },
   {
     "name": "mark_chat_unread",
@@ -13705,9 +13175,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_list",
-    "deferred": false
+    }
   },
   {
     "name": "mark_poll_votes_read",
@@ -13748,9 +13216,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "mark_secret_read",
@@ -13798,9 +13264,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "mark_topic_as_read",
@@ -13916,9 +13380,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "mute_chat",
@@ -13971,9 +13433,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_state",
-    "deferred": false
+    }
   },
   {
     "name": "name_saved_tag",
@@ -14042,9 +13502,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "open_mini_app",
@@ -14136,9 +13594,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "mini_apps",
-    "deferred": false
+    }
   },
   {
     "name": "open_photo",
@@ -14224,9 +13680,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "photos",
-    "deferred": false
+    }
   },
   {
     "name": "pause_secret_chat",
@@ -14260,9 +13714,7 @@
       "destructiveHint": true,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "pin_chat",
@@ -14314,9 +13766,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_list",
-    "deferred": false
+    }
   },
   {
     "name": "pin_forum_topic",
@@ -14365,9 +13815,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "topic_admin",
-    "deferred": false
+    }
   },
   {
     "name": "pin_message",
@@ -14416,9 +13864,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "post_story",
@@ -14462,15 +13908,6 @@
           "type": "boolean",
           "default": false
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -14495,9 +13932,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "prepare_upload",
@@ -14612,9 +14047,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "press_reply_button",
@@ -14667,9 +14100,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "reply_keyboard",
-    "deferred": false
+    }
   },
   {
     "name": "preview_custom_emoji",
@@ -14793,9 +14224,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "story_preview",
-    "deferred": false
+    }
   },
   {
     "name": "promote_admin",
@@ -15095,9 +14524,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "promote_admin_community",
@@ -15193,9 +14620,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "promote_admin_group",
@@ -15401,9 +14826,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
-    },
-    "module": "admin_rights_by_type",
-    "deferred": false
+    }
   },
   {
     "name": "rate_voice_transcription",
@@ -15518,9 +14941,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": false
-    },
-    "module": "stories",
-    "deferred": false
+    }
   },
   {
     "name": "read_quick_reply",
@@ -15554,9 +14975,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "quick_replies",
-    "deferred": false
+    }
   },
   {
     "name": "read_rich_message",
@@ -15601,9 +15020,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "rich_messages",
-    "deferred": false
+    }
   },
   {
     "name": "read_secret_messages",
@@ -15645,9 +15062,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "receive_secret_media",
@@ -15700,9 +15115,7 @@
       "destructiveHint": true,
       "openWorldHint": true,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "reject_community_link_request",
@@ -15765,9 +15178,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "rekey_secret_chat",
@@ -15801,9 +15212,7 @@
       "destructiveHint": true,
       "openWorldHint": true,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "remove_chat_from_community",
@@ -15855,9 +15264,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "remove_chat_from_folder",
@@ -15902,9 +15309,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "remove_checklist_tasks",
@@ -15953,9 +15358,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "checklists",
-    "deferred": false
+    }
   },
   {
     "name": "remove_member_exception",
@@ -16007,9 +15410,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "group_permissions",
-    "deferred": false
+    }
   },
   {
     "name": "remove_proxies",
@@ -16056,9 +15457,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "proxy_tools",
-    "deferred": false
+    }
   },
   {
     "name": "remove_reaction",
@@ -16103,9 +15502,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "remove_saved_sound",
@@ -16139,9 +15536,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "chat_notifications",
-    "deferred": false
+    }
   },
   {
     "name": "remove_sticker_from_set",
@@ -16209,9 +15604,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "remove_user",
@@ -16295,9 +15688,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "rename_quick_reply",
@@ -16335,9 +15726,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "quick_replies",
-    "deferred": false
+    }
   },
   {
     "name": "reorder_channel_usernames",
@@ -16385,9 +15774,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_identity",
-    "deferred": false
+    }
   },
   {
     "name": "reorder_folders",
@@ -16424,9 +15811,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "folders",
-    "deferred": false
+    }
   },
   {
     "name": "reorder_pinned_chats",
@@ -16478,9 +15863,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "pinned_order",
-    "deferred": false
+    }
   },
   {
     "name": "reorder_pinned_topics",
@@ -16532,9 +15915,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "topic_admin",
-    "deferred": false
+    }
   },
   {
     "name": "replace_chat_photo",
@@ -16557,15 +15938,6 @@
             {
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
             {
               "type": "null"
             }
@@ -16595,9 +15967,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "chat_photo_history",
-    "deferred": false
+    }
   },
   {
     "name": "replace_custom_emoji",
@@ -16671,9 +16041,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "custom_emoji_edit",
-    "deferred": false
+    }
   },
   {
     "name": "reply_to_message",
@@ -16886,9 +16254,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "reply_to_part",
@@ -16970,9 +16336,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "poll_manage",
-    "deferred": false
+    }
   },
   {
     "name": "report_anti_spam_false_positive",
@@ -17017,9 +16381,7 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "channel_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "report_spam",
@@ -17060,9 +16422,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "channel_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "resolve_business_chat_link",
@@ -17096,9 +16456,7 @@
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "business_links",
-    "deferred": false
+    }
   },
   {
     "name": "resolve_phone",
@@ -17161,9 +16519,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "resume_secret_chat",
@@ -17197,9 +16553,7 @@
       "destructiveHint": true,
       "openWorldHint": true,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "retry_pending_secret_messages",
@@ -17233,9 +16587,7 @@
       "destructiveHint": true,
       "openWorldHint": true,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "revoke_always_approval",
@@ -17304,9 +16656,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "ghost_tools",
-    "deferred": false
+    }
   },
   {
     "name": "revoke_invite_link",
@@ -17355,9 +16705,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "invite_links",
-    "deferred": false
+    }
   },
   {
     "name": "safeguard_status",
@@ -17386,9 +16734,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": true
-    },
-    "module": "ghost_tools",
-    "deferred": false
+    }
   },
   {
     "name": "save_disappearing_media",
@@ -17443,15 +16789,6 @@
           "type": "integer",
           "default": 1568
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -17476,9 +16813,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "ephemeral",
-    "deferred": false
+    }
   },
   {
     "name": "save_draft",
@@ -17549,9 +16884,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "save_gif",
@@ -17596,9 +16929,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": false
-    },
-    "module": "saved_gifs",
-    "deferred": false
+    }
   },
   {
     "name": "save_secret_media",
@@ -17633,15 +16964,6 @@
         "honour_sender_restriction": {
           "type": "boolean",
           "default": false
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "account": {
           "anyOf": [
@@ -17700,9 +17022,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "schedule_message",
@@ -17813,9 +17133,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "scheduled",
-    "deferred": false
+    }
   },
   {
     "name": "search_contacts",
@@ -17849,9 +17167,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "search_global",
@@ -17914,9 +17230,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "message_search",
-    "deferred": false
+    }
   },
   {
     "name": "search_messages",
@@ -18011,9 +17325,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "message_search",
-    "deferred": false
+    }
   },
   {
     "name": "search_my_chats",
@@ -18062,9 +17374,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_list",
-    "deferred": false
+    }
   },
   {
     "name": "search_posts",
@@ -18105,9 +17415,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "message_search",
-    "deferred": false
+    }
   },
   {
     "name": "search_public_chats",
@@ -18149,9 +17457,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chats",
-    "deferred": false
+    }
   },
   {
     "name": "search_public_posts",
@@ -18207,9 +17513,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "message_search",
-    "deferred": false
+    }
   },
   {
     "name": "search_secret_messages",
@@ -18251,9 +17555,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "secret_chat_status",
@@ -18293,9 +17595,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "send_album",
@@ -18335,15 +17635,6 @@
             {
               "type": "integer"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
             {
               "type": "null"
             }
@@ -18443,9 +17734,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "send_checklist",
@@ -18502,9 +17791,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "checklists",
-    "deferred": false
+    }
   },
   {
     "name": "send_contact",
@@ -18582,9 +17869,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "send_disappearing_media",
@@ -18628,15 +17913,6 @@
           "type": "boolean",
           "default": false
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -18661,9 +17937,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "ephemeral",
-    "deferred": false
+    }
   },
   {
     "name": "send_file",
@@ -18763,15 +18037,6 @@
                 }
               ]
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
             {
               "type": "null"
             }
@@ -18885,9 +18150,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "send_gif",
@@ -18950,9 +18213,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "gifs",
-    "deferred": false
+    }
   },
   {
     "name": "send_inline_result",
@@ -19008,9 +18269,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "inline_bots",
-    "deferred": false
+    }
   },
   {
     "name": "send_location",
@@ -19140,9 +18399,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "messaging",
-    "deferred": false
+    }
   },
   {
     "name": "send_message",
@@ -19272,15 +18529,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -19349,9 +18597,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "send_quick_reply",
@@ -19410,9 +18656,7 @@
       "readOnlyHint": false,
       "idempotentHint": false,
       "destructiveHint": false
-    },
-    "module": "saved",
-    "deferred": false
+    }
   },
   {
     "name": "send_reaction",
@@ -19493,9 +18737,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "send_scheduled_message",
@@ -19598,9 +18840,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "send_scheduled_messages_now",
@@ -19650,9 +18890,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "messages_queue",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_batch",
@@ -19725,9 +18963,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_contact",
@@ -19802,9 +19038,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_external_document",
@@ -19978,9 +19212,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_location",
@@ -20033,9 +19265,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_media",
@@ -20091,15 +19321,6 @@
             {
               "type": "string"
             },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
             {
               "type": "null"
             }
@@ -20244,9 +19465,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_message",
@@ -20369,9 +19588,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_messaging",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_screenshot_notification",
@@ -20427,9 +19644,7 @@
       "destructiveHint": false,
       "openWorldHint": true,
       "idempotentHint": false
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_typing",
@@ -20467,9 +19682,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_actions",
-    "deferred": false
+    }
   },
   {
     "name": "send_secret_venue",
@@ -20552,9 +19765,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "send_sticker",
@@ -20586,15 +19797,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -20619,9 +19821,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "send_timed_secret_media",
@@ -20664,15 +19864,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "as_video_note": {
           "type": "boolean",
           "description": "Transcode an ordinary video into a square 1:1 round video note (max 480x480, 60s)."
@@ -20708,9 +19899,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_timed",
-    "deferred": false
+    }
   },
   {
     "name": "send_timed_secret_message",
@@ -20823,9 +20012,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "secret_timed",
-    "deferred": false
+    }
   },
   {
     "name": "send_typing",
@@ -20881,9 +20068,7 @@
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true
-    },
-    "module": "typing_indicator",
-    "deferred": false
+    }
   },
   {
     "name": "send_voice",
@@ -20915,15 +20100,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -20948,9 +20124,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "set_anti_spam",
@@ -20995,9 +20169,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "set_authorization_calls",
@@ -21042,9 +20214,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "authorizations",
-    "deferred": false
+    }
   },
   {
     "name": "set_authorization_secret_chats",
@@ -21089,9 +20259,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "authorizations",
-    "deferred": false
+    }
   },
   {
     "name": "set_autotranslation",
@@ -21136,9 +20304,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_structure",
-    "deferred": false
+    }
   },
   {
     "name": "set_boosts_to_unblock",
@@ -21183,9 +20349,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "set_bot_commands",
@@ -21219,9 +20383,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "set_bot_info",
@@ -21299,9 +20461,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "identity_tools",
-    "deferred": false
+    }
   },
   {
     "name": "set_business_away_message",
@@ -21386,9 +20546,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "set_business_greeting",
@@ -21447,9 +20605,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "set_business_hours",
@@ -21500,9 +20656,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "set_business_intro",
@@ -21569,9 +20723,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "set_business_location",
@@ -21634,9 +20786,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "business",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_color",
@@ -21703,9 +20853,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_appearance",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_emoji_pack",
@@ -21757,9 +20905,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_appearance",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_emoji_status",
@@ -21811,9 +20957,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_appearance",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_location",
@@ -21866,9 +21010,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_structure",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_stickers",
@@ -21920,9 +21062,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_appearance",
-    "deferred": false
+    }
   },
   {
     "name": "set_channel_username",
@@ -21967,9 +21107,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "channel_admin",
-    "deferred": false
+    }
   },
   {
     "name": "set_chat_ai_style",
@@ -22099,9 +21237,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "set_chat_sound_disabled",
@@ -22146,9 +21282,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_notifications",
-    "deferred": false
+    }
   },
   {
     "name": "set_chat_tone",
@@ -22188,15 +21322,6 @@
           ],
           "default": null
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -22220,9 +21345,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_notifications",
-    "deferred": false
+    }
   },
   {
     "name": "set_chat_username",
@@ -22267,9 +21390,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "channel_admin",
-    "deferred": false
+    }
   },
   {
     "name": "set_checklist_tasks_done",
@@ -22336,9 +21457,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "checklists",
-    "deferred": false
+    }
   },
   {
     "name": "set_community_photo",
@@ -22358,15 +21477,6 @@
         },
         "file_path": {
           "type": "string"
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "account": {
           "anyOf": [
@@ -22392,9 +21502,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "set_community_who_can_add",
@@ -22439,9 +21547,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "communities",
-    "deferred": false
+    }
   },
   {
     "name": "set_contact_alias",
@@ -22483,9 +21589,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "contact_aliases",
-    "deferred": false
+    }
   },
   {
     "name": "set_default_chat_permissions",
@@ -22619,9 +21723,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "messages",
-    "deferred": false
+    }
   },
   {
     "name": "set_discussion_group",
@@ -22680,9 +21782,7 @@
       "readOnlyHint": false,
       "idempotentHint": true,
       "destructiveHint": true
-    },
-    "module": "channel_admin",
-    "deferred": false
+    }
   },
   {
     "name": "set_fact_check",
@@ -22731,9 +21831,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "fact_checks",
-    "deferred": false
+    }
   },
   {
     "name": "set_ghost_mode",
@@ -22785,9 +21883,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "ghost_tools",
-    "deferred": false
+    }
   },
   {
     "name": "set_group_permissions",
@@ -23055,9 +22151,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "group_permissions",
-    "deferred": false
+    }
   },
   {
     "name": "set_join_request",
@@ -23102,9 +22196,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "set_join_to_send",
@@ -23149,9 +22241,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "set_member_exception",
@@ -23401,9 +22491,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "group_permissions",
-    "deferred": false
+    }
   },
   {
     "name": "set_member_tag",
@@ -23466,9 +22554,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "members",
-    "deferred": false
+    }
   },
   {
     "name": "set_my_username",
@@ -23502,9 +22588,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "identity_tools",
-    "deferred": false
+    }
   },
   {
     "name": "set_participants_hidden",
@@ -23549,9 +22633,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "set_prehistory_hidden",
@@ -23596,9 +22678,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "set_privacy_settings",
@@ -23699,9 +22779,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "profile_privacy",
-    "deferred": false
+    }
   },
   {
     "name": "set_profile_photo",
@@ -23734,15 +22812,6 @@
           "type": "boolean",
           "default": false
         },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "account": {
           "anyOf": [
             {
@@ -23766,9 +22835,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "set_secret_accepting_requests",
@@ -23802,9 +22869,7 @@
       "destructiveHint": true,
       "openWorldHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "set_secret_chat_timer",
@@ -23842,9 +22907,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "secret_chats",
-    "deferred": false
+    }
   },
   {
     "name": "set_secret_chats_only_device",
@@ -23885,9 +22948,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "authorizations",
-    "deferred": false
+    }
   },
   {
     "name": "set_signatures",
@@ -23936,9 +22997,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "set_view_forum_as_messages",
@@ -23983,9 +23042,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_settings",
-    "deferred": false
+    }
   },
   {
     "name": "start_secret_auto_save",
@@ -24006,15 +23063,6 @@
             }
           ],
           "default": null
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         }
       },
       "required": [
@@ -24028,9 +23076,7 @@
       "destructiveHint": false,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "stop_secret_auto_save",
@@ -24059,9 +23105,7 @@
       "destructiveHint": false,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "secret_autosave",
-    "deferred": false
+    }
   },
   {
     "name": "subscribe_public_channel",
@@ -24102,9 +23146,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_state",
-    "deferred": false
+    }
   },
   {
     "name": "suggest_sticker_set_name",
@@ -24138,9 +23180,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "terminate_authorization",
@@ -24185,9 +23225,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": true
-    },
-    "module": "authorizations",
-    "deferred": false
+    }
   },
   {
     "name": "test_proxies",
@@ -24230,9 +23268,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "proxy_tools",
-    "deferred": false
+    }
   },
   {
     "name": "toggle_channel_username",
@@ -24281,9 +23317,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "channel_identity",
-    "deferred": false
+    }
   },
   {
     "name": "toggle_slow_mode",
@@ -24328,9 +23362,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "groups",
-    "deferred": false
+    }
   },
   {
     "name": "transcribe_audio",
@@ -24401,9 +23433,7 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "title": "Transcribe secret voice"
-    },
-    "module": "secret_custody",
-    "deferred": false
+    }
   },
   {
     "name": "transcribe_voice",
@@ -24554,9 +23584,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "translation",
-    "deferred": false
+    }
   },
   {
     "name": "unarchive_chat",
@@ -24597,9 +23625,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_state",
-    "deferred": false
+    }
   },
   {
     "name": "unban_community_member",
@@ -24651,9 +23677,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "community_moderation",
-    "deferred": false
+    }
   },
   {
     "name": "unban_user",
@@ -24705,9 +23729,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "moderation",
-    "deferred": false
+    }
   },
   {
     "name": "unblock_user",
@@ -24748,9 +23770,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "contacts",
-    "deferred": false
+    }
   },
   {
     "name": "uninstall_sticker_set",
@@ -24812,9 +23832,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "stickers",
-    "deferred": false
+    }
   },
   {
     "name": "unmute_chat",
@@ -24855,9 +23873,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "chat_state",
-    "deferred": false
+    }
   },
   {
     "name": "unpin_all_messages",
@@ -24898,9 +23914,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "unpin_chat",
@@ -24952,9 +23966,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "chat_list",
-    "deferred": false
+    }
   },
   {
     "name": "unpin_message",
@@ -24999,9 +24011,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "messages_state",
-    "deferred": false
+    }
   },
   {
     "name": "unsave_gif",
@@ -25042,9 +24052,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
-    },
-    "module": "saved_gifs",
-    "deferred": false
+    }
   },
   {
     "name": "update_folder",
@@ -25260,9 +24268,7 @@
       "destructiveHint": true,
       "idempotentHint": true,
       "readOnlyHint": false
-    },
-    "module": "profile",
-    "deferred": false
+    }
   },
   {
     "name": "upgrade_group_to_supergroup",
@@ -25339,9 +24345,7 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
-    },
-    "module": "topic_admin",
-    "deferred": false
+    }
   },
   {
     "name": "upload_file",
@@ -25351,15 +24355,6 @@
       "properties": {
         "file_path": {
           "type": "string"
-        },
-        "ctx": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "account": {
           "anyOf": [
@@ -25384,9 +24379,7 @@
       "destructiveHint": true,
       "readOnlyHint": false,
       "idempotentHint": false
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "view_video",
@@ -25480,9 +24473,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "media",
-    "deferred": false
+    }
   },
   {
     "name": "vote_in_poll",
@@ -25538,9 +24529,7 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "polls",
-    "deferred": false
+    }
   },
   {
     "name": "vote_poll",
@@ -25633,7 +24622,8 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": []
     },
     "annotations": {
       "title": "Wait For Events",
@@ -25696,9 +24686,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "events",
-    "deferred": false
+    }
   },
   {
     "name": "wait_for_settled_message",
@@ -25753,8 +24741,6 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true
-    },
-    "module": "events",
-    "deferred": false
+    }
   }
 ]

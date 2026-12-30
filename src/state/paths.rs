@@ -55,9 +55,67 @@ fn matching_temporary_grant(resolved: &Path, access: FileAccess) -> Option<PathB
     })
 }
 
+/// Validate whether a single filename segment is a reserved Windows device name.
+pub(crate) fn is_windows_reserved_device_name(name: &str) -> bool {
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or(trimmed)
+        .trim_end_matches(['.', ' '])
+        .to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    let device_port = port.is_some_and(|port| {
+        matches!(
+            port,
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+        )
+    });
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || device_port
+}
+
+/// Shared denylist for private configuration, state, Safeguard, and session path segments.
+pub(crate) fn is_protected_component(component: Component<'_>) -> bool {
+    let Component::Normal(name) = component else {
+        return false;
+    };
+    let name = name.to_string_lossy();
+    if cfg!(windows) && name.contains(':') {
+        return true;
+    }
+    let name = name.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        ".state"
+            | ".ai"
+            | ".git"
+            | ".claude"
+            | ".codex"
+            | ".agents"
+            | "safeguard"
+            | "secrets.md"
+            | "bypass.json"
+            | "sealed.json"
+            | "state.lock"
+            | "folder-grants.json"
+            | "always-approvals.json"
+            | "account-rename-transaction.json"
+    ) || name == ".env"
+        || name.starts_with(".env.")
+        || name.contains(".session")
+        || name.starts_with("approval-")
+        || name.starts_with("folder-grants.corrupt-")
+}
+
 pub const DANGEROUS_SUFFIXES: &[&str] = &[
     ".hta", ".cmd", ".bat", ".com", ".exe", ".scr", ".pif", ".msi", ".msp", ".ps1", ".vbs", ".vbe",
-    ".js", ".jse", ".wsf", ".wsh", ".reg", ".lnk", ".url",
+    ".js", ".jse", ".wsf", ".wsh", ".reg", ".lnk", ".url", ".html", ".htm", ".xhtml", ".svg",
+    ".mht", ".mhtml", ".dll", ".chm", ".cpl", ".iso", ".msc",
 ];
 
 /// Validate a file suffix against the portable safe-download policy.
@@ -121,10 +179,24 @@ pub fn sanitize_download_filename(name: &str) -> Result<String> {
         let (stem, ext) = effective.split_at(dot);
         let stem = stem.trim_end_matches(['.', ' ']);
         ensure!(!stem.is_empty(), "Download filename stem is empty");
-        return Ok(format!("{stem}{}", safe_suffix(ext)));
+        let candidate = format!("{stem}{}", safe_suffix(ext));
+        return Ok(if is_windows_reserved_device_name(&candidate) {
+            format!("download-{candidate}")
+        } else {
+            candidate
+        });
+    }
+    if effective.starts_with('.') {
+        let lower = effective.to_ascii_lowercase();
+        if DANGEROUS_SUFFIXES.contains(&lower.as_str()) {
+            return Ok(format!("{effective}.bin"));
+        }
     }
     if had_trailing_dot {
         return Ok(format!("{effective}.bin"));
+    }
+    if is_windows_reserved_device_name(effective) {
+        return Ok(format!("download-{effective}"));
     }
     Ok(effective.to_owned())
 }
@@ -141,21 +213,47 @@ pub fn validate_path_syntax(path: &Path) -> Result<()> {
     if raw.contains('\0') {
         bail!("NUL bytes are not allowed in a file path");
     }
+    if raw.starts_with("//") {
+        bail!("UNC and network-share paths are not allowed");
+    }
+    if raw.starts_with("\\\\") {
+        let is_clean_verbatim_disk = {
+            let mut comps = path.components();
+            matches!(
+                comps.next(),
+                Some(Component::Prefix(prefix))
+                    if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+            )
+        };
+        if !is_clean_verbatim_disk {
+            bail!("UNC, device-namespace, and verbatim paths are not allowed");
+        }
+    }
     let mut components = path.components().peekable();
     while let Some(component) = components.next() {
         match component {
             Component::ParentDir => bail!("Parent traversal is not allowed in a file path"),
-            Component::Prefix(prefix) => {
-                if matches!(prefix.kind(), std::path::Prefix::Disk(_))
-                    && !matches!(components.peek(), Some(Component::RootDir))
+            Component::Prefix(prefix) => match prefix.kind() {
+                std::path::Prefix::UNC(..)
+                | std::path::Prefix::VerbatimUNC(..)
+                | std::path::Prefix::DeviceNS(..)
+                | std::path::Prefix::Verbatim(..) => {
+                    bail!("UNC, device-namespace, and verbatim paths are not allowed");
+                }
+                std::path::Prefix::Disk(_)
+                    if !matches!(components.peek(), Some(Component::RootDir)) =>
                 {
                     bail!(
                         "Drive-relative paths and alternate data streams are not allowed in a file path"
                     );
                 }
-            }
+                _ => {}
+            },
             Component::Normal(segment) => {
                 let text = segment.to_string_lossy();
+                if text == "." || text == ".." {
+                    bail!("Parent traversal is not allowed in a file path");
+                }
                 if text.chars().any(|c| matches!(c, '*' | '?' | ':')) {
                     bail!("Wildcards and alternate data streams are not allowed in a file path");
                 }
@@ -358,7 +456,7 @@ impl State {
             .or_else(|| matching_temporary_grant(&resolved, access))
             .context("The path is outside configured file roots")?;
         reject_tilde_tail(&resolved, &matched_root)?;
-        if resolved.components().any(|part| matches!(part, Component::Normal(name) if [".env", ".git", ".ai", ".codex", ".agents"].iter().any(|blocked| name.to_string_lossy().eq_ignore_ascii_case(blocked)))) {
+        if resolved.components().any(is_protected_component) {
             bail!("The path names private configuration or repository data");
         }
         if access == FileAccess::Read && !resolved.is_file() {
@@ -413,11 +511,7 @@ impl State {
         {
             bail!("The installation is protected; use its files directory");
         }
-        if canonical_parent.components().any(|part| {
-            matches!(part, Component::Normal(name) if [".env", ".git", ".ai", ".codex", ".agents"]
-                .iter()
-                .any(|blocked| name.to_string_lossy().eq_ignore_ascii_case(blocked)))
-        }) {
+        if canonical_parent.components().any(is_protected_component) {
             bail!("The path names private configuration or repository data");
         }
         ensure!(

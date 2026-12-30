@@ -2,7 +2,6 @@
 
 use crate::state::{FileAccess, State};
 use anyhow::{Context, Result, bail};
-use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -19,10 +18,12 @@ pub fn clean_relative_path(raw: &str) -> Option<String> {
     {
         return None;
     }
-    if raw
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
-    {
+    if raw.split('/').any(|part| {
+        part.is_empty()
+            || part == "."
+            || part == ".."
+            || crate::state::paths::is_windows_reserved_device_name(part)
+    }) {
         return None;
     }
     Some(raw.to_owned())
@@ -68,19 +69,28 @@ pub fn write_new_export_file(export_dir: &Path, suggested: &str, bytes: &[u8]) -
             .parent()
             .context("Export file path has no parent directory")?;
         std::fs::create_dir_all(parent).context("Export asset directory could not be created")?;
-        match File::options()
-            .create_new(true)
-            .write(true)
-            .open(&destination)
-        {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                file.flush()?;
-                file.sync_all()?;
-                return Ok(rel);
+        let upload = match crate::transfer::files::Upload::new(&state, &destination) {
+            Ok(upload) => upload,
+            Err(err) if destination.exists() => {
+                let _ = err;
+                continue;
             }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(err).context("Export asset could not be written"),
+            Err(err) => return Err(err).context("Export destination could not be anchored"),
+        };
+        let mut file = upload
+            .writer()
+            .context("Export asset could not be opened")?;
+        file.write_all(bytes)?;
+        file.flush()?;
+        file.sync_all()?;
+        drop(file);
+        match upload.publish(&state) {
+            Ok(()) => return Ok(rel),
+            Err(err) if destination.exists() => {
+                let _ = err;
+                continue;
+            }
+            Err(err) => return Err(err).context("Export asset could not be published"),
         }
     }
     bail!("Export asset collided repeatedly; existing files were not overwritten")

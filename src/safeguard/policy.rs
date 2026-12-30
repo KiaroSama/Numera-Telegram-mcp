@@ -145,13 +145,79 @@ pub fn decide(
     {
         return refusal("touches_approval_channel");
     }
+    let normalize_for_compare = |path: &std::path::Path| -> String {
+        let mut out = PathBuf::new();
+        for comp in path.components() {
+            match comp {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                other => out.push(other.as_os_str()),
+            }
+        }
+        let text = out.to_string_lossy().replace('\\', "/");
+        let stripped = text.strip_prefix("//?/").unwrap_or(&text).to_owned();
+        if cfg!(windows) {
+            stripped.to_ascii_lowercase()
+        } else {
+            stripped
+        }
+    };
+    let normalized_protected: Vec<String> = facts
+        .protected_paths
+        .iter()
+        .map(|root| {
+            let resolved = crate::state::canonical_existing(root).unwrap_or_else(|_| root.clone());
+            normalize_for_compare(&resolved)
+        })
+        .collect();
     if values.iter().filter_map(|v| v.as_str()).any(|text| {
         if text
             .replace('\\', "/")
             .to_lowercase()
             .contains("numera_telegram_mcp/safeguard")
         {
-            return !facts.protected_paths.is_empty();
+            return !normalized_protected.is_empty();
+        }
+        // Never pass UNC or device-namespace paths to filesystem resolution (prevents SMB/NTLMv2 leaks).
+        if text.starts_with("\\\\") || text.starts_with("//") {
+            let stripped = text
+                .strip_prefix("\\\\?\\")
+                .or_else(|| text.strip_prefix("//?/"));
+            let is_clean_verbatim_disk = stripped.is_some_and(|rest| {
+                let b = rest.as_bytes();
+                b.len() >= 3
+                    && b[0].is_ascii_alphabetic()
+                    && b[1] == b':'
+                    && matches!(b[2], b'\\' | b'/')
+            });
+            if !is_clean_verbatim_disk {
+                return false;
+            }
+            let candidate = normalize_for_compare(std::path::Path::new(text));
+            return normalized_protected
+                .iter()
+                .any(|root| candidate == *root || candidate.starts_with(&format!("{root}/")));
+        }
+        // Skip strings that cannot plausibly reference a local path.
+        if text.is_empty()
+            || text.contains(['\n', '\r'])
+            || text.starts_with("http://")
+            || text.starts_with("https://")
+            || text.starts_with("tg://")
+            || (!text.contains(['/', '\\'])
+                && !normalized_protected.iter().any(|root| {
+                    root.rsplit('/').next().is_some_and(|leaf| {
+                        if cfg!(windows) {
+                            text.eq_ignore_ascii_case(leaf)
+                        } else {
+                            text == leaf
+                        }
+                    })
+                }))
+        {
+            return false;
         }
         // Preserve native Windows verbatim prefixes. Changing backslashes to
         // slashes before constructing a path changes the prefix's meaning.
@@ -162,11 +228,10 @@ pub fn decide(
             std::env::current_dir().unwrap_or_default().join(path)
         };
         let resolved = crate::state::canonical_existing(&absolute).unwrap_or(absolute);
-        facts.protected_paths.iter().any(|root| {
-            resolved.starts_with(
-                crate::state::canonical_existing(root).unwrap_or_else(|_| root.clone()),
-            )
-        })
+        let candidate = normalize_for_compare(&resolved);
+        normalized_protected
+            .iter()
+            .any(|root| candidate == *root || candidate.starts_with(&format!("{root}/")))
     }) {
         return refusal("touches_safeguard_files");
     }

@@ -450,12 +450,23 @@ fn linked_destination_or_payload_is_refused() {
     #[cfg(unix)]
     let created = std::os::unix::fs::symlink(&target, &linked);
     #[cfg(windows)]
-    let created = std::os::windows::fs::symlink_dir(&target, &linked);
+    let created = std::os::windows::fs::symlink_dir(&target, &linked).or_else(|_| {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&linked)
+            .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("mklink /J failed"))
+        }
+    });
     #[cfg(not(any(unix, windows)))]
     let created: std::io::Result<()> = Err(std::io::Error::other("No symlink support"));
-    if created.is_err() {
-        return;
-    }
+    created.expect("symlink or junction creation must succeed so link refusal is tested");
     assert!(install::install(&source, &linked.join("skills")).is_err());
     assert!(fs::read_dir(target).unwrap().next().is_none());
 }

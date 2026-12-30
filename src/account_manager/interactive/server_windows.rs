@@ -189,6 +189,11 @@ fn command_args(handle: &OwnedHandle) -> Option<Vec<OsString>> {
     if argv.is_null() {
         return None;
     }
+    if count <= 0 {
+        // SAFETY: argv is non-null and owned by this call until freed via LocalFree.
+        unsafe { LocalFree(argv.cast()) };
+        return None;
+    }
     // SAFETY: CommandLineToArgvW returns count valid pointers to nul-terminated argument strings.
     let args = unsafe { std::slice::from_raw_parts(argv, count as usize) }
         .iter()

@@ -27,9 +27,9 @@ jobs:
       - uses: ./.github/actions/seed-grammers-cache
       - name: Refuse private source or history before exporting Git objects
         run: |
-          cargo run --locked --bin ci -- privacy
-          cargo run --locked --bin ci -- privacy-history
-          cargo run --locked --bin ci -- gitleaks
+          cargo run --locked -p numera-telegram-ci --bin ci -- privacy
+          cargo run --locked -p numera-telegram-ci --bin ci -- privacy-history
+          cargo run --locked -p numera-telegram-ci --bin ci -- gitleaks
       - name: Archive explicit source and locked Rust dependencies
         run: |
           set -euo pipefail

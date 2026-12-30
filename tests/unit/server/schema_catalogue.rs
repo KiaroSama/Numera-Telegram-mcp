@@ -157,12 +157,46 @@ fn all_catalogue_tools_have_native_implementations() {
             "{} is missing capability annotations",
             tool.name
         );
+        if tool.name.as_ref() == "list_peer_gifts" {
+            let hints = tool.annotations.as_ref().unwrap();
+            assert_eq!(hints.read_only_hint, Some(true));
+            assert_eq!(hints.idempotent_hint, Some(true));
+            assert_eq!(hints.destructive_hint, Some(false));
+            assert_eq!(hints.open_world_hint, Some(true));
+        }
         assert!(
             tool.input_schema.get("properties").is_some(),
             "{} has no argument schema",
             tool.name
         );
+        assert!(
+            tool.input_schema.get("required").is_some(),
+            "{} is missing required array",
+            tool.name
+        );
+        if let Some(props) = tool.input_schema.get("properties").and_then(Value::as_object) {
+            assert!(!props.contains_key("ctx"), "{} still has phantom ctx", tool.name);
+        }
     }
+}
+
+#[test]
+fn validate_arguments_enforces_max_length_and_pattern() {
+    let schema: serde_json::Map<String, Value> = serde_json::from_value(json!({
+        "type": "object",
+        "properties": {
+            "file_name": {"type": "string", "maxLength": 5},
+            "id": {"type": "string", "pattern": "^[1-9][0-9]*$"}
+        },
+        "additionalProperties": false
+    }))
+    .unwrap();
+    let mut ok = json!({"file_name": "سلام!", "id": "12345"});
+    validate_arguments(&mut ok, &schema).unwrap();
+    let mut too_long = json!({"file_name": "123456"});
+    assert!(validate_arguments(&mut too_long, &schema).is_err());
+    let mut bad_pat = json!({"id": "0123"});
+    assert!(validate_arguments(&mut bad_pat, &schema).is_err());
 }
 #[test]
 fn schema_defaults_are_applied_before_dispatch() {

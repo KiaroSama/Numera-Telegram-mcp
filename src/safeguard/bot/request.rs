@@ -194,7 +194,7 @@ impl Request {
                 result = &mut self.outcome => break result.unwrap_or(Outcome::Unavailable),
                 () = tokio::time::sleep_until(self.deadline) => break Outcome::TimedOut,
                 _ = ticket.tick() => {
-                    if crate::safeguard::terminal::has_grant(&bot.state, fingerprint, tool, args)? { break Outcome::Approved; }
+                    if crate::safeguard::terminal::has_grant(&bot.state, fingerprint, tool, args, allow_always)? { break Outcome::Approved; }
                 }
             }
         };

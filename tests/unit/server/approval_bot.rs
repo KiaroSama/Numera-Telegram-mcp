@@ -458,8 +458,12 @@ async fn bypass_menu_is_bound_to_its_owner_chat_and_message() {
         .await;
     // The first /bypass menu has the same body; wait for the reply to /bypass off.
     tokio::time::timeout(Duration::from_secs(3), async {
-        while f.count("sendMessage", |b| b["text"] == OFF_MENU) < 2 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+        loop {
+            let notified = f.wire.changed.notified();
+            if f.count("sendMessage", |b| b["text"] == OFF_MENU) >= 2 {
+                break;
+            }
+            notified.await;
         }
     })
     .await
@@ -624,8 +628,12 @@ async fn accounts_refresh_edits_in_place_and_stays_clickable() {
             .await;
     }
     tokio::time::timeout(Duration::from_secs(3), async {
-        while f.count("editMessageText", |body| body["message_id"] == 66) < 2 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+        loop {
+            let notified = f.wire.changed.notified();
+            if f.count("editMessageText", |body| body["message_id"] == 66) >= 2 {
+                break;
+            }
+            notified.await;
         }
     })
     .await

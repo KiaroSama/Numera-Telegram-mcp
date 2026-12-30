@@ -15,6 +15,8 @@ mod privacy;
 mod process;
 #[path = "ci/status.rs"]
 mod status;
+#[path = "ci/version_sync.rs"]
+mod version_sync;
 
 use anyhow::{Result, bail};
 use std::{env, path::Path};
@@ -64,10 +66,12 @@ fn run() -> Result<()> {
         Some("gitleaks") if args.len() == 1 => gitleaks::scan(),
         Some("gitleaks-full-history") if args.len() == 1 => gitleaks::scan_full_history(),
         Some("status") if args.len() == 3 => status::publish(&args[1], &args[2]),
+        Some("sync-version") if args.len() == 1 => version_sync::run(false),
+        Some("sync-version") if args.len() == 2 && args[1] == "--check" => version_sync::run(true),
         Some("package") if args.len() == 2 => evidence::package(&args[1]),
         Some("--help") | Some("help") | None => {
             println!(
-                "ci record LABEL JUNIT OUTPUT\nci compare RECORDS_DIR\nci coverage LCOV_DIR\nci parity RECORDS_DIR\nci parity-rows INVENTORY EVIDENCE OUTPUT SHA\nci parity-replay FIRST SECOND\nci privacy\nci gitleaks\nci status begin|finish WORKFLOW\nci package TARGET"
+                "ci record LABEL JUNIT OUTPUT\nci compare RECORDS_DIR\nci coverage LCOV_DIR\nci parity RECORDS_DIR\nci parity-rows INVENTORY EVIDENCE OUTPUT SHA\nci parity-replay FIRST SECOND\nci privacy\nci privacy-history\nci gitleaks\nci gitleaks-full-history\nci status begin|finish WORKFLOW\nci sync-version [--check]\nci package TARGET"
             );
             Ok(())
         }

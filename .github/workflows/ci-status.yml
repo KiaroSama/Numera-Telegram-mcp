@@ -35,7 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: ./.github/actions/seed-grammers-cache
       - name: Build the status reporter without a GitHub write token
-        run: cargo build --locked --bin ci
+        run: cargo build --locked -p numera-telegram-ci --bin ci
       - name: Publish only the observed exact-commit evidence
         env:
           GH_TOKEN: ${{ github.token }}

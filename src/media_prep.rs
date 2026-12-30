@@ -183,7 +183,11 @@ pub(crate) fn allocate_temp_path(
             .suffix(suffix)
             .tempfile_in(&dir)
         {
-            Ok(file) => return Ok(file.into_temp_path()),
+            Ok(file) => {
+                let path = file.into_temp_path();
+                let _ = crate::state::storage::restrict(&path, false);
+                return Ok(path);
+            }
             Err(err) => last_err = Some(err),
         }
     }
@@ -193,17 +197,31 @@ pub(crate) fn allocate_temp_path(
     .context("Cannot allocate temporary media file")
 }
 
+pub(crate) const MEDIA_SUBPROCESS_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "SystemRoot",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_RUNTIME_DIR",
+    "FONTCONFIG_PATH",
+    "FONTCONFIG_FILE",
+];
+
 pub(super) fn scrub_subprocess_env(cmd: &mut Command) {
-    for (key, _) in std::env::vars_os() {
-        let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("TELEGRAM_")
-            || name == "GH_TOKEN"
-            || name == "GITHUB_TOKEN"
-            || name.ends_with("_API_KEY")
-            || name.ends_with("_SECRET")
-            || name.ends_with("_PASSWORD")
-        {
-            cmd.env_remove(key);
+    cmd.env_clear();
+    for key in MEDIA_SUBPROCESS_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
         }
     }
 }
@@ -215,10 +233,21 @@ pub(super) fn run_bounded_ffmpeg(
 ) -> Result<Vec<u8>> {
     let mut cmd = Command::new(FFMPEG_BIN);
     scrub_subprocess_env(&mut cmd);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.args([
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-max_alloc",
+        "67108864",
+        "-threads",
+        "1",
+        "-filter_threads",
+        "1",
+    ])
+    .args(args)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
     let mut child = cmd
         .spawn()
         .context("FFmpeg is required for this media operation; install ffmpeg and retry")?;

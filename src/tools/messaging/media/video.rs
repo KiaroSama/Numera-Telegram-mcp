@@ -138,7 +138,7 @@ async fn scene_times(
     if length > 90.0 {
         return Ok(Vec::new());
     }
-    let (mut child, _tree) = crate::tools::visual::capture::containment::spawn(
+    let (mut child, mut tree) = crate::tools::visual::capture::containment::spawn(
         decoder()
             .args([
                 "-nostdin",
@@ -186,7 +186,9 @@ async fn scene_times(
             bytes.len() <= 128 * 1024,
             "Scene output exceeded its byte limit"
         );
-        ensure!(child.wait().await?.success(), "Scene detection failed");
+        let status = child.wait().await?;
+        tree.disarm();
+        ensure!(status.success(), "Scene detection failed");
         Ok::<_, anyhow::Error>(bytes)
     })
     .await??;
@@ -291,7 +293,7 @@ async fn transcript_clip(
     start: f64,
     end: f64,
 ) -> Result<Value> {
-    let (mut child, _tree) = crate::tools::visual::capture::containment::spawn(
+    let (mut child, mut tree) = crate::tools::visual::capture::containment::spawn(
         decoder()
             .args([
                 "-nostdin",
@@ -326,6 +328,7 @@ async fn transcript_clip(
             .kill_on_drop(true),
     )?;
     let status = child.wait().await?;
+    tree.disarm();
     ensure!(status.success(), "Video audio extraction failed");
     let path = audio.to_str().context("Video work path is not UTF-8")?;
     let mut result =

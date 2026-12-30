@@ -471,7 +471,7 @@ pub fn html_message(message: &Value, peers: &BTreeMap<String, Value>) -> Result<
             .and_then(Value::as_str)
             .unwrap_or(media);
         html.push_str(&format!(
-            "<a class=\"media\" href=\"{}\">{}</a>",
+            "<a class=\"media\" download href=\"{}\">{}</a>",
             html_escape(&href),
             html_escape(label)
         ));

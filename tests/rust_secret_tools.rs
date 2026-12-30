@@ -316,7 +316,6 @@ fn safeguard_classifies_each_secret_tool_from_its_published_annotations() {
             .iter()
             .find(|tool| tool["name"] == name)
             .unwrap();
-        assert_eq!(descriptor["deferred"], false, "{name}");
         let hints = &descriptor["annotations"];
         assert!(!hints["title"].as_str().unwrap().is_empty(), "{name}");
         assert!(

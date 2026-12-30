@@ -103,7 +103,17 @@ impl Settings {
             .map(str::to_owned);
         if let Some(language) = &language {
             ensure!(
-                language.len() <= 16
+                !language.is_empty()
+                    && language.len() <= 16
+                    && language
+                        .bytes()
+                        .next()
+                        .is_some_and(|b| b.is_ascii_alphabetic())
+                    && language
+                        .bytes()
+                        .last()
+                        .is_some_and(|b| b.is_ascii_alphabetic())
+                    && !language.contains("--")
                     && language
                         .bytes()
                         .all(|b| b.is_ascii_alphabetic() || b == b'-'),

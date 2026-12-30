@@ -215,43 +215,6 @@ pub(super) fn key_picture(state: &State, name: &str, hash: &[u8]) -> Result<Path
     Ok(path)
 }
 
-#[cfg(test)]
-pub(super) fn assert_key_picture_state_dir_and_cleanup(state: &State) {
-    let prefix = key_picture_prefix("acc", 42);
-    let other_prefix = key_picture_prefix("acc", 99);
-    let hash1 = [0x5Au8; 36];
-    let hash2 = [0xA5u8; 36];
-
-    let png1 = key_picture(state, &prefix, &hash1).unwrap();
-    let png2 = key_picture(state, &prefix, &hash1).unwrap();
-    assert_eq!(png1, png2);
-    let expected_dir = state.root().join("secret-chats").join("key-pictures");
-    assert_eq!(png1.parent(), Some(expected_dir.as_path()));
-    let png_bytes = std::fs::read(&png1).unwrap();
-    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
-
-    let downloads = state.default_downloads().unwrap();
-    assert!(
-        !downloads.exists(),
-        "key_picture must not create default_downloads"
-    );
-
-    let other_png = key_picture(state, &other_prefix, &hash1).unwrap();
-    let rotated_png = key_picture(state, &prefix, &hash2).unwrap();
-    assert_ne!(png1, rotated_png);
-    assert!(
-        !png1.exists(),
-        "stale fingerprint PNG must be removed on rotation"
-    );
-    assert!(rotated_png.exists());
-    assert!(other_png.exists());
-
-    assert_eq!(cleanup_key_pictures(state, &prefix, None).unwrap(), 1);
-    assert!(!rotated_png.exists());
-    assert!(other_png.exists(), "cleanup must not touch other chats");
-    assert_eq!(cleanup_key_pictures(state, &prefix, None).unwrap(), 0);
-}
-
 pub(super) fn write_history(
     state: &State,
     label: &str,

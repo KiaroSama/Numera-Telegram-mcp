@@ -25,19 +25,13 @@ pub async fn call(api: &dyn Telegram, name: &str, a: &Value) -> Option<Result<Va
     previews::call(api, name, a).await
 }
 
-/// Codec helpers receive no account, repository or API credentials.
+/// Codec helpers receive only a minimal OS environment allowlist.
 pub fn child(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
-    for (key, _) in std::env::vars_os() {
-        let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("TELEGRAM_")
-            || name == "GH_TOKEN"
-            || name == "GITHUB_TOKEN"
-            || name.ends_with("_API_KEY")
-            || name.ends_with("_SECRET")
-            || name.ends_with("_PASSWORD")
-        {
-            command.env_remove(key);
+    command.env_clear();
+    for key in crate::media_prep::MEDIA_SUBPROCESS_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
         }
     }
     command

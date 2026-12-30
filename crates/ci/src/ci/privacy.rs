@@ -173,6 +173,14 @@ pub fn scan() -> Result<()> {
         }
     }
     ensure!(count > 0, "No tracked source was scanned");
+    let dockerignore = fs::read_to_string(".dockerignore")
+        .context("Missing .dockerignore required to exclude local state and signing material")?;
+    for required in [".state/", ".signing/", ".env*", "secrets.md", ".ai/"] {
+        ensure!(
+            dockerignore.lines().any(|line| line.trim() == required),
+            ".dockerignore must exclude {required}"
+        );
+    }
     ensure!(
         findings == 0,
         "Publication privacy/native-source gate found {findings} issue(s)"
@@ -184,5 +192,5 @@ pub fn scan() -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_privacy.rs"]
+#[path = "../../../../tests/unit/ci_privacy.rs"]
 mod tests;

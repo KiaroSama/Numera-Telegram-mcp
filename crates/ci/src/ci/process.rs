@@ -85,7 +85,7 @@ pub fn capture(command: &mut Command, seconds: u64) -> Result<Output> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_process.rs"]
+#[path = "../../../../tests/unit/ci_process.rs"]
 mod tests;
 
 pub fn text(command: &mut Command, seconds: u64) -> Result<String> {

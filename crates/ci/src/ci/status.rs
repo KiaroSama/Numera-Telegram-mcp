@@ -143,6 +143,7 @@ pub fn publish(phase: &str, workflow: &str) -> Result<()> {
             name.as_str(),
             "CI status pending / Commit status publisher"
                 | "CI status final / Commit status publisher"
+                | "Publish live coverage badge"
         ) {
             continue;
         }
@@ -228,5 +229,5 @@ fn status_accepts_plural_job_url_only_with_numeric_id() {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_status.rs"]
+#[path = "../../../../tests/unit/ci_status.rs"]
 mod tests;

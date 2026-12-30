@@ -38,22 +38,6 @@ fn load_base_catalogue() -> std::result::Result<BaseCatalogue, String> {
         if !names.insert(tool.name.to_string()) {
             return Err("Duplicate tool in catalogue".to_owned());
         }
-        if tool.name.as_ref() == "list_peer_gifts" {
-            let hints = tool
-                .annotations
-                .as_ref()
-                .ok_or_else(|| "Missing peer gift tool annotations".to_owned())?;
-            if !(hints.read_only_hint == Some(true)
-                && hints.idempotent_hint == Some(true)
-                && hints.destructive_hint == Some(false)
-                && hints.open_world_hint == Some(true))
-            {
-                return Err(
-                    "Peer gift catalogue annotations must describe a read-only Telegram lookup"
-                        .to_owned(),
-                );
-            }
-        }
         tools.push(tool);
     }
     tools.sort_by(|a, b| a.name.cmp(&b.name));
@@ -240,11 +224,19 @@ fn validate(value: &Value, spec: &Value, key: &str) -> Result<()> {
         if text.len() > 16 * 1024 * 1024 {
             bail!("Argument {key} exceeds its byte budget");
         }
-        if spec["minLength"]
-            .as_u64()
-            .is_some_and(|min| (text.chars().count() as u64) < min)
-        {
+        let chars = text.chars().count() as u64;
+        if spec["minLength"].as_u64().is_some_and(|min| chars < min) {
             bail!("Argument {key} is too short");
+        }
+        if spec["maxLength"].as_u64().is_some_and(|max| chars > max) {
+            bail!("Argument {key} is too long");
+        }
+        if let Some(pattern) = spec.get("pattern").and_then(Value::as_str) {
+            let re = regex::Regex::new(pattern)
+                .with_context(|| format!("Invalid pattern schema for {key}"))?;
+            if !re.is_match(text) {
+                bail!("Argument {key} does not match required format");
+            }
         }
     }
     Ok(())

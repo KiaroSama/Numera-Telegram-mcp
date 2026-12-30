@@ -142,17 +142,28 @@ pub fn initialize() -> Result<()> {
     let path = std::env::var_os("NUMERA_TELEGRAM_MCP_LOG_FILE")
         .map(PathBuf::from)
         .unwrap_or_else(|| state.root().join("mcp.log"));
-    if !path.starts_with(state.root()) {
+    crate::state::validate_path_syntax(&path)
+        .context("Runtime log must remain in private state")?;
+    if !path.is_absolute() {
         bail!("Runtime log must remain in private state");
     }
-    let parent = path
+    let resolved = crate::state::canonical_existing(&path)
+        .context("Runtime log must remain in private state")?;
+    if !resolved.starts_with(state.root()) {
+        bail!("Runtime log must remain in private state");
+    }
+    let parent = resolved
         .parent()
         .context("Runtime log has no parent directory")?;
     std::fs::create_dir_all(parent)?;
+    let parent_meta = parent.symlink_metadata()?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        bail!("Runtime log directory must be a regular directory");
+    }
     if !parent.canonicalize()?.starts_with(state.root()) {
         bail!("Runtime log directory escapes private state");
     }
-    if path
+    if resolved
         .symlink_metadata()
         .is_ok_and(|m| m.file_type().is_symlink() || !m.is_file())
     {

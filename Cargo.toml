@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/ci"]
+default-members = ["."]
+resolver = "3"
+
 [package]
 name = "numera-telegram-mcp"
 version = "3.15.2"
@@ -18,9 +23,6 @@ path = "src/lib.rs"
 name = "Numera-Telegram-mcp"
 path = "src/main.rs"
 
-[[bin]]
-name = "ci"
-path = "src/bin/ci.rs"
 
 [dependencies]
 aes = "0.9"
@@ -56,7 +58,6 @@ reqwest = { version = "0.13", features = ["json", "query", "multipart"] }
 rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "=0.7.1"
 rmcp = { version = "3.12.1", default-features = false, features = ["base64", "client", "elicitation", "macros", "server", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
-roxmltree = "0.21"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "limits", "hooks"] }
 rpassword = "8"
 serde = { version = "1", features = ["derive"] }

@@ -109,7 +109,15 @@ pub fn thumb_for(root: &Path, id: &str) -> Result<Option<PathBuf>> {
 }
 
 pub fn read_catalogue(root: &Path) -> Result<(BTreeMap<String, Entry>, Vec<String>)> {
-    let index = read_json(&root.join("index.json"))?;
+    let canon_root = root
+        .canonicalize()
+        .context("Emoji catalogue root is unavailable")?;
+    let index_path = canon_root.join("index.json");
+    ensure!(
+        index_path.canonicalize()?.starts_with(&canon_root),
+        "Emoji catalogue index escapes its root"
+    );
+    let index = read_json(&index_path)?;
     let mut entries = BTreeMap::new();
     let mut problems = Vec::new();
     let catalogue = index["packs"]
@@ -127,7 +135,15 @@ pub fn read_catalogue(root: &Path) -> Result<(BTreeMap<String, Entry>, Vec<Strin
             problems.push(format!("{name}: unsafe sticker-set name"));
             continue;
         }
-        let detail = match read_json(&root.join(format!("{name}.json"))) {
+        let detail_path = canon_root.join(format!("{name}.json"));
+        if !detail_path
+            .canonicalize()
+            .is_ok_and(|resolved| resolved.starts_with(&canon_root))
+        {
+            problems.push(format!("{name}: catalogue file escapes its root"));
+            continue;
+        }
+        let detail = match read_json(&detail_path) {
             Ok(value) => value,
             Err(error) => {
                 problems.push(format!("{name}: {error}"));
@@ -173,7 +189,15 @@ pub fn read_catalogue(root: &Path) -> Result<(BTreeMap<String, Entry>, Vec<Strin
 }
 
 pub fn source_map(root: &Path) -> Result<BTreeMap<String, String>> {
-    let value = read_json(&root.join("index.json"))?;
+    let canon_root = root
+        .canonicalize()
+        .context("Emoji catalogue root is unavailable")?;
+    let index_path = canon_root.join("index.json");
+    ensure!(
+        index_path.canonicalize()?.starts_with(&canon_root),
+        "Emoji catalogue index escapes its root"
+    );
+    let value = read_json(&index_path)?;
     Ok(value["by_source_id"]
         .as_object()
         .into_iter()
@@ -187,23 +211,6 @@ pub fn source_map(root: &Path) -> Result<BTreeMap<String, String>> {
         .collect())
 }
 
-pub fn ffmpeg_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("FFMPEG")
-        .map(PathBuf::from)
-        .filter(|path| path.is_file())
-    {
-        return Some(path);
-    }
-    let name = if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|path| path.join(name))
-        .find(|path| path.is_file())
-}
-
 pub fn alpha_weight(image: &DynamicImage) -> u64 {
     image
         .to_rgba8()
@@ -213,9 +220,11 @@ pub fn alpha_weight(image: &DynamicImage) -> u64 {
 }
 
 pub async fn open_picture(path: &Path) -> Result<DynamicImage> {
-    let metadata = std::fs::metadata(path)?;
+    const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+    let file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
     ensure!(
-        metadata.is_file() && metadata.len() <= 64 * 1024 * 1024,
+        metadata.is_file() && metadata.len() <= MAX_PICTURE_BYTES,
         "Emoji picture exceeds the file byte limit"
     );
     if path
@@ -224,7 +233,15 @@ pub async fn open_picture(path: &Path) -> Result<DynamicImage> {
     {
         return best_video_frame(path).await;
     }
-    let bytes = std::fs::read(path)?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, MAX_PICTURE_BYTES + 1),
+        &mut bytes,
+    )?;
+    ensure!(
+        bytes.len() as u64 <= MAX_PICTURE_BYTES,
+        "Emoji picture exceeds the file byte limit"
+    );
     let suffix = if bytes.starts_with(b"RIFF") && bytes.windows(4).any(|part| part == b"ANIM") {
         Some("webp")
     } else if bytes.starts_with(b"GIF8") {
@@ -305,11 +322,8 @@ pub fn video_arguments(input: &Path, output: &Path) -> Vec<std::ffi::OsString> {
 }
 
 async fn best_video_frame(path: &Path) -> Result<DynamicImage> {
-    let executable = ffmpeg_path().context(
-        "FFmpeg is required for WebM emoji thumbnails; install it and run refresh again",
-    )?;
     let scratch = tempfile::tempdir()?;
-    let mut child = crate::tools::messaging::media::child(executable)
+    let mut child = crate::tools::messaging::media::decoder()
         .args(video_arguments(path, &scratch.path().join("%03d.png")))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

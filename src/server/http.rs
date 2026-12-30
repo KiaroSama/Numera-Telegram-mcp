@@ -12,7 +12,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 pub(super) const OWNER_BEARER_CHALLENGE: &str = "Bearer realm=\"Numera-Telegram-mcp\"";
@@ -55,10 +55,37 @@ mod drain_tests;
 #[path = "../../tests/rust_mcp_transport/shutdown_signal.rs"]
 mod shutdown_signal_tests;
 
+#[derive(Default)]
+struct NonceWindow {
+    order: std::collections::VecDeque<String>,
+    seen: std::collections::HashSet<String>,
+}
+
+impl NonceWindow {
+    fn record_if_fresh(&mut self, nonce: &str) -> bool {
+        if self.seen.contains(nonce) {
+            return false;
+        }
+        let owned = nonce.to_ascii_lowercase();
+        if self.seen.contains(&owned) {
+            return false;
+        }
+        self.seen.insert(owned.clone());
+        self.order.push_back(owned);
+        while self.order.len() > 1024 {
+            if let Some(oldest) = self.order.pop_front() {
+                self.seen.remove(&oldest);
+            }
+        }
+        true
+    }
+}
+
 #[derive(Clone)]
 struct ServiceAuthentication {
     local: String,
     external: Option<String>,
+    seen_nonces: Arc<std::sync::Mutex<NonceWindow>>,
 }
 
 fn health_signature(
@@ -202,6 +229,17 @@ async fn tls_configuration(
         }
         (Some(cert), Some(key)) => {
             use tokio::io::AsyncReadExt;
+            let cert_meta =
+                std::fs::symlink_metadata(&cert).context("TLS certificate path is unavailable")?;
+            let key_meta =
+                std::fs::symlink_metadata(&key).context("TLS key path is unavailable")?;
+            anyhow::ensure!(
+                cert_meta.is_file()
+                    && !cert_meta.file_type().is_symlink()
+                    && key_meta.is_file()
+                    && !key_meta.file_type().is_symlink(),
+                "TLS certificate and key must be regular non-symlink files"
+            );
             let mut certificate = Vec::new();
             tokio::fs::File::open(cert)
                 .await?
@@ -267,7 +305,8 @@ pub(super) async fn serve(server: Mcp, address: std::net::SocketAddr) -> Result<
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    let lease = options.open(path)?;
+    let lease = options.open(&path)?;
+    crate::state::storage::restrict(&path, false)?;
     FileExt::try_lock_exclusive(&lease)
         .context("A shared HTTP service already owns this state directory")?;
     let shutdown = tokio_util::sync::CancellationToken::new();
@@ -288,9 +327,22 @@ pub(super) async fn serve(server: Mcp, address: std::net::SocketAddr) -> Result<
         config,
     );
     let bot = server.runtime.guard.bot.clone();
+    let request_limit = Arc::new(tokio::sync::Semaphore::new(64));
     let router = Router::new()
         .nest_service("/mcp", service)
         .route("/health", axum::routing::get(health))
+        .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            request_limit,
+            |AxumState(limit): AxumState<Arc<tokio::sync::Semaphore>>,
+             request: Request,
+             next: Next| async move {
+                let Ok(_permit) = limit.try_acquire_owned() else {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                };
+                next.run(request).await
+            },
+        ))
         .with_state(server)
         .merge(crate::transfer::http::router(crate::transfer::global()?));
     let router = authenticated_router(router, token.clone(), configured);
@@ -365,7 +417,11 @@ pub(super) fn authenticated_router(
     external: Option<String>,
 ) -> Router {
     router.layer(middleware::from_fn_with_state(
-        ServiceAuthentication { local, external },
+        ServiceAuthentication {
+            local,
+            external,
+            seen_nonces: Arc::default(),
+        },
         authorize,
     ))
 }
@@ -418,6 +474,13 @@ async fn authorize(
         {
             return StatusCode::UNAUTHORIZED.into_response();
         }
+        let fresh = authentication
+            .seen_nonces
+            .lock()
+            .is_ok_and(|mut window| window.record_if_fresh(&nonce));
+        if !fresh {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
         if request.headers().contains_key(axum::http::header::ORIGIN) {
             return StatusCode::FORBIDDEN.into_response();
         }
@@ -446,14 +509,16 @@ async fn authorize(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or_default();
-    let local: bool = provided
-        .as_bytes()
-        .ct_eq(authentication.local.as_bytes())
+    let provided_digest = Sha256::digest(provided.as_bytes());
+    let local_digest = Sha256::digest(authentication.local.as_bytes());
+    let local: bool = provided_digest
+        .as_slice()
+        .ct_eq(local_digest.as_slice())
         .into();
-    let external = authentication
-        .external
-        .as_ref()
-        .is_some_and(|expected| bool::from(provided.as_bytes().ct_eq(expected.as_bytes())));
+    let external = authentication.external.as_ref().is_some_and(|expected| {
+        let expected_digest = Sha256::digest(expected.as_bytes());
+        bool::from(provided_digest.as_slice().ct_eq(expected_digest.as_slice()))
+    });
     if !local && !external {
         return (
             StatusCode::UNAUTHORIZED,

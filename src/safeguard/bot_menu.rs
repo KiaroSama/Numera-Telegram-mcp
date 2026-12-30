@@ -282,11 +282,16 @@ impl View {
                     let requests = lang.pick("Pending requests", "درخواست‌های در انتظار تأیید");
                     let chats = lang.pick("Permanent chat approvals", "مجوزهای دائمی گفتگو");
                     let folders = lang.pick("Recorded folder grants", "مجوزهای ثبت‌شدهٔ پوشه‌ها");
+                    let grants_file = state
+                        .read_json("folder-grants.json", json!({"folders":[]}))
+                        .unwrap_or_else(|_| json!({"folders":[]}));
+                    let folder_count =
+                        rows(&grants, "folders").len() + rows(&grants_file, "folders").len();
                     text(&format!(
                         "📊 <b>{title}</b>\n⏳ {requests}: {}\n♾️ {chats}: {}\n📁 {folders}: {}",
                         lang.number(pending.len()),
                         lang.number(rows(&grants, "grants").len()),
-                        lang.number(rows(&grants, "folders").len())
+                        lang.number(folder_count)
                     ))
                 } else {
                     text(unreadable_pending)
@@ -355,7 +360,17 @@ fn grant_list(state: &State, view: View, page: usize, token: &str, lang: Languag
     if !store["error"].is_null() {
         return text(unreadable_grants(lang));
     }
-    let entries = rows(&store, key);
+    let folder_file = if kind == "f" {
+        state
+            .read_json("folder-grants.json", json!({"folders":[]}))
+            .unwrap_or_else(|_| json!({"folders":[]}))
+    } else {
+        json!({"folders":[]})
+    };
+    let mut entries: Vec<Value> = rows(&store, key).to_vec();
+    if kind == "f" {
+        entries.extend(rows(&folder_file, "folders").iter().cloned());
+    }
     if entries.is_empty() {
         return text(&format!(
             "📭 {label}: {}",
@@ -385,6 +400,10 @@ fn grant_list(state: &State, view: View, page: usize, token: &str, lang: Languag
             )
         } else if let Some(path) = row.as_str() {
             path.to_owned()
+        } else if let Some(path) = row["directory"].as_str() {
+            let acct = row["account"].as_str().unwrap_or("default");
+            let scope = row["scope"].as_str().unwrap_or("read");
+            format!("{acct} ({scope}): {path}")
         } else {
             continue;
         };
@@ -424,7 +443,7 @@ pub(super) fn callback(state: &State, data: &str, lang: Language) -> Result<&'st
             _ => return Ok(lang.pick("Unknown action", "این گزینه شناخته نشد")),
         },
     };
-    let removed = state.update_json(
+    let mut removed = state.update_json(
         "always-approvals.json",
         json!({"grants":[],"folders":[]}),
         |store| {
@@ -437,6 +456,26 @@ pub(super) fn callback(state: &State, data: &str, lang: Language) -> Result<&'st
             Ok(rows.len() != before)
         },
     )?;
+    if key == "folders"
+        && let Some(id) = target
+        && state
+            .root()
+            .join("folder-grants.json")
+            .try_exists()
+            .unwrap_or(false)
+    {
+        let removed_grant =
+            state.update_json("folder-grants.json", json!({"folders":[]}), |store| {
+                let rows = store
+                    .get_mut("folders")
+                    .and_then(Value::as_array_mut)
+                    .context("Folder grant store is invalid")?;
+                let before = rows.len();
+                rows.retain(|row| row_key(row) != id);
+                Ok(rows.len() != before)
+            })?;
+        removed = removed || removed_grant;
+    }
     Ok(if removed {
         lang.pick("🗑️ Approval removed", "🗑️ مجوز حذف شد")
     } else {

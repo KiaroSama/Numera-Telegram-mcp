@@ -23,10 +23,24 @@ pub(super) struct Memory {
     accounts: HashMap<String, Account>,
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
 fn normalized_chars(text: &str) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
     let mut pending_space = false;
     for ch in text.chars() {
+        if is_invisible_format_char(ch) {
+            continue;
+        }
         if ch.is_whitespace() {
             if !out.is_empty() {
                 pending_space = true;
@@ -196,7 +210,8 @@ impl Memory {
                 }
             }
             Value::Object(map) => {
-                if map.get("out").and_then(Value::as_bool) == Some(true)
+                if (map.get("out").and_then(Value::as_bool) == Some(true)
+                    || map.get("is_outgoing").and_then(Value::as_bool) == Some(true))
                     && map.get("fwd_from").is_none_or(Value::is_null)
                 {
                     return;

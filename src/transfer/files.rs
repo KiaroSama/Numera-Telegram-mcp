@@ -163,7 +163,7 @@ impl Directory {
     }
 }
 
-pub(super) struct Upload {
+pub(crate) struct Upload {
     destination: PathBuf,
     file: File,
     #[cfg(unix)]
@@ -296,9 +296,16 @@ impl Upload {
         }
         #[cfg(windows)]
         {
-            self.temporary
+            let Self {
+                file,
+                temporary,
+                destination,
+                ..
+            } = self;
+            drop(file);
+            temporary
                 .context("Upload staging file is unavailable")?
-                .persist_noclobber(&self.destination)
+                .persist_noclobber(&destination)
                 .context("Upload destination exists or publication failed")?;
             Ok(())
         }

@@ -525,11 +525,15 @@ impl Safeguard {
                 if capabilities.availability(ApprovalChannel::OwnerTerminal)
                     == ChannelAvailability::Available =>
             {
-                return terminal::outcome(&self.state, fingerprint, tool, args);
+                return terminal::outcome(&self.state, fingerprint, tool, args, allow_always);
             }
             ChannelOutcome::Unsupported => {}
         }
         Ok(outcome)
+    }
+
+    pub(crate) fn has_active_seals(&self, account: &str) -> bool {
+        self.seals.has_active_seals(account)
     }
 
     pub(crate) fn observe_approval_account(

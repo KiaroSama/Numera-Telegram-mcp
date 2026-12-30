@@ -3,15 +3,36 @@ use tokio::process::{Child, Command};
 
 #[cfg(windows)]
 pub(crate) struct Tree(std::os::windows::io::OwnedHandle);
+#[cfg(windows)]
+impl Tree {
+    pub(crate) fn kill_and_disarm(&mut self) {}
+    pub(crate) fn disarm(&mut self) {}
+}
 #[cfg(unix)]
-pub(crate) struct Tree(i32);
+pub(crate) struct Tree {
+    pgid: i32,
+    armed: bool,
+}
+#[cfg(unix)]
+impl Tree {
+    pub(crate) fn kill_and_disarm(&mut self) {
+        if self.armed {
+            // SAFETY: the positive ID was assigned to the private group by process_group(0)
+            // and has not yet been reaped.
+            unsafe {
+                libc::kill(-self.pgid, libc::SIGKILL);
+            }
+            self.armed = false;
+        }
+    }
+    pub(crate) fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
 #[cfg(unix)]
 impl Drop for Tree {
     fn drop(&mut self) {
-        // SAFETY: the positive ID was assigned to the private group by process_group(0).
-        unsafe {
-            libc::kill(-self.0, libc::SIGKILL);
-        }
+        self.kill_and_disarm();
     }
 }
 #[cfg(unix)]
@@ -22,7 +43,13 @@ pub(crate) fn spawn(cmd: &mut Command) -> Result<(Child, Tree)> {
         .and_then(|id| i32::try_from(id).ok())
         .filter(|id| *id > 0)
         .context("Missing worker group ID")?;
-    Ok((child, Tree(id)))
+    Ok((
+        child,
+        Tree {
+            pgid: id,
+            armed: true,
+        },
+    ))
 }
 #[cfg(windows)]
 pub(crate) fn spawn(cmd: &mut Command) -> Result<(Child, Tree)> {

@@ -13,7 +13,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// the service's ordinary owner-token authentication.
 pub fn router(registry: Arc<Transfers>) -> Router {
     Router::new()
-        .route("/upload/{token}", axum::routing::put(upload))
+        .route(
+            "/upload/{token}",
+            axum::routing::put(upload).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/media/{token}", axum::routing::get(download))
         .with_state(registry)
 }
@@ -32,6 +35,9 @@ async fn upload_inner(
     token: &str,
     request: Request,
 ) -> std::result::Result<Value, StatusCode> {
+    let _permit = registry
+        .try_acquire_upload_permit()
+        .ok_or(StatusCode::TOO_MANY_REQUESTS)?;
     let Ticket::Upload { path, max_bytes } = registry
         .take_upload(token)
         .map_err(|_| StatusCode::NOT_FOUND)?

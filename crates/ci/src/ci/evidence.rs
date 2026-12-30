@@ -23,8 +23,39 @@ const NATIVE_TARGETS: [(&str, &str, &str); 4] = [
     ("windows", "aarch64", "aarch64-pc-windows-msvc"),
 ];
 
+pub(super) fn workspace_root() -> std::path::PathBuf {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if manifest.ends_with("crates/ci") || manifest.ends_with(r"crates\ci") {
+        manifest
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(manifest)
+            .to_path_buf()
+    } else {
+        manifest.to_path_buf()
+    }
+}
+
+pub(super) fn pinned_rust_channel() -> Result<String> {
+    let raw = fs::read_to_string(workspace_root().join("rust-toolchain.toml"))
+        .context("Cannot read rust-toolchain.toml")?;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("channel")
+            && let Some(val) = rest.trim_start().strip_prefix('=')
+        {
+            let ch = val.trim().trim_matches('"').trim();
+            ensure!(!ch.is_empty(), "rust-toolchain.toml channel is empty");
+            return Ok(ch.to_owned());
+        }
+    }
+    anyhow::bail!("rust-toolchain.toml is missing channel")
+}
+
 pub(super) fn native_legs() -> Result<BTreeMap<String, NativeLeg>> {
-    let legs = serde_json::from_slice(&fs::read(".github/expected-native-legs.json")?)?;
+    let legs = serde_json::from_slice(&fs::read(
+        workspace_root().join(".github/expected-native-legs.json"),
+    )?)?;
     validate_leg_manifest(&legs)?;
     Ok(legs)
 }
@@ -119,7 +150,7 @@ pub fn record(label: &str, junit: &Path, destination: &Path) -> Result<()> {
             .context("Native compiler version is missing")?
             .to_owned(),
         commit,
-        lock_sha256: process::digest(Path::new("Cargo.lock"))?,
+        lock_sha256: process::digest(&workspace_root().join("Cargo.lock"))?,
         total: cases.len(),
         failed,
         skipped,
@@ -267,9 +298,9 @@ fn validated_records(directory: &Path) -> Result<Vec<Record>> {
     let expected = native_legs()?;
     let records = records(directory)?;
     let checkout = process::git(&["rev-parse", "HEAD"])?.trim().to_owned();
-    let lock = process::digest(Path::new("Cargo.lock"))?;
+    let lock = process::digest(&workspace_root().join("Cargo.lock"))?;
     let expected_cases: BTreeMap<String, Vec<String>> = serde_json::from_slice(
-        &fs::read(".github/expected-native-tests.json")
+        &fs::read(workspace_root().join(".github/expected-native-tests.json"))
             .context("Expected native case inventory is missing")?,
     )?;
     validate_record_set(&records, &expected, &expected_cases, &checkout, &lock)?;
@@ -317,7 +348,7 @@ fn validate_record_set(
         );
         require_complete_execution(record)?;
         ensure!(
-            record.rustc.split_whitespace().nth(1) == Some("1.101.0"),
+            record.rustc.split_whitespace().nth(1) == pinned_rust_channel().ok().as_deref(),
             "A CI leg used a different Rust compiler"
         );
     }
@@ -476,5 +507,5 @@ fn package_files(
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_evidence.rs"]
+#[path = "../../../../tests/unit/ci_evidence.rs"]
 mod tests;

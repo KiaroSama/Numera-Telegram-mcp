@@ -2169,6 +2169,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "numera-telegram-ci"
+version = "3.15.2"
+dependencies = [
+ "anyhow",
+ "regex",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "numera-telegram-mcp"
 version = "3.15.2"
 dependencies = [
@@ -2206,7 +2219,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rmcp",
- "roxmltree",
  "rpassword",
  "rusqlite",
  "rustls",

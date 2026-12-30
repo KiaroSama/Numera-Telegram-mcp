@@ -420,11 +420,13 @@ fn finish(
 }
 
 pub(super) fn reply_decision(text: &str, code: &str, allow_always: bool) -> Option<ChannelOutcome> {
-    let (command, supplied) = text.trim().split_once(' ')?;
-    if !supplied.eq_ignore_ascii_case(code) {
+    let mut parts = text.split_whitespace();
+    let command = parts.next()?.to_ascii_uppercase();
+    let supplied = parts.next()?;
+    if parts.next().is_some() || !supplied.eq_ignore_ascii_case(code) {
         return None;
     }
-    match command {
+    match command.as_str() {
         "APPROVE" => Some(ChannelOutcome::ApprovedOnce),
         "ALWAYS" if allow_always => Some(ChannelOutcome::ApprovedAlways),
         "DENY" => Some(ChannelOutcome::Denied),

@@ -52,16 +52,9 @@ const TRUSTED_METADATA_KEYS: &[&str] = &[
     "next_offset",
     "next_max_id",
     "cursor",
-    "link",
     "permalink",
-    "url",
-    "uri",
     "download_url",
     "upload_url",
-    "mime_type",
-    "mimeType",
-    "type",
-    "data",
     "sha256",
     "md5",
     "md5_checksum",
@@ -69,7 +62,6 @@ const TRUSTED_METADATA_KEYS: &[&str] = &[
     "ts",
     "version",
     "code",
-    "error",
 ];
 
 const SINGLE_LINE_UNTRUSTED_KEYS: &[&str] = &[
@@ -199,18 +191,20 @@ pub fn roots_status_payload(state: &State, client_roots: Option<Vec<PathBuf>>) -
     })
 }
 
+pub const INTERNAL_SECRET_KEYS: &[&str] = &[
+    "access_hash",
+    "auth_key",
+    "api_hash",
+    "phone_code_hash",
+    "file_reference",
+    "secret_chat_key",
+];
+
 pub fn redact_internal(value: &mut Value) {
     match value {
         Value::Object(object) => {
-            for key in [
-                "access_hash",
-                "auth_key",
-                "api_hash",
-                "phone_code_hash",
-                "file_reference",
-                "secret_chat_key",
-            ] {
-                object.remove(key);
+            for key in INTERNAL_SECRET_KEYS {
+                object.remove(*key);
             }
             for value in object.values_mut() {
                 redact_internal(value);

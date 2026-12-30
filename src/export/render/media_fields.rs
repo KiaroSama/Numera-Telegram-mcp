@@ -6,21 +6,7 @@ use crate::text_fidelity::{DEFAULT_MAX_NAME_CHARS, display_name};
 use serde_json::{Map, Value, json};
 
 pub(super) fn scrub_wire_credentials(value: &mut Value) {
-    match value {
-        Value::Object(map) => {
-            map.remove("access_hash");
-            map.remove("file_reference");
-            for val in map.values_mut() {
-                scrub_wire_credentials(val);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                scrub_wire_credentials(item);
-            }
-        }
-        _ => {}
-    }
+    crate::server::results::redact_internal(value);
 }
 
 pub(super) fn push_document_fields(out: &mut Value, document: &Value) {

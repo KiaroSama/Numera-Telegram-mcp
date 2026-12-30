@@ -86,7 +86,7 @@ fn render_snapshot_media(snapshot: &MessageSnapshot) -> String {
         .and_then(|p| relative_href(&p).map(|href| (p, href)))
     {
         out.push_str(&format!(
-            "<a class=\"media\" href=\"{}\">{}</a>",
+            "<a class=\"media\" download href=\"{}\">{}</a>",
             html_escape(&href),
             html_escape(&rel)
         ));

@@ -34,6 +34,7 @@ jobs:
       workflow: gitleaks.yml
   gitleaks:
     name: Gitleaks secret scan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -65,7 +66,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: ./.github/actions/seed-grammers-cache
       - name: Run the checksum-pinned scanner with private diagnostics
-        run: cargo run --locked --bin ci -- gitleaks
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- gitleaks
   status_finish:
     name: CI status final
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

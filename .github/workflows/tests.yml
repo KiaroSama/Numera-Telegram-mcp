@@ -255,6 +255,7 @@ jobs:
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: worker-environment-probe-${{ matrix.label }}
           path: ${{ runner.temp }}/worker-environment-probe-*/
           if-no-files-found: error
@@ -268,6 +269,7 @@ jobs:
         if: always() && matrix.target == 'aarch64-pc-windows-msvc'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: compiler-coverage-probe-${{ matrix.label }}
           path: ${{ runner.temp }}/native-arm64-coverage-*/
           if-no-files-found: error
@@ -305,15 +307,19 @@ jobs:
       - name: Package the actual release and provenance
         id: package
         if: always() && steps.release.outcome == 'success' && steps.release_smoke.outcome == 'success'
-        run: cargo run --locked --bin ci -- package ${{ matrix.target }}
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- package ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.package.outcome == 'success'
         with:
+          overwrite: true
           name: Numera-Telegram-mcp-${{ matrix.target }}
           path: dist/${{ matrix.target }}/
           if-no-files-found: error
       - name: Install actual native media tools for behavioral fixtures
         uses: ./.github/actions/media-tools
+      - name: Require installed media tools in tests
+        shell: bash
+        run: echo "TELEGRAM_REQUIRE_MEDIA_TOOLS=1" >> "$GITHUB_ENV"
       - name: Create disposable private state and file roots for tests
         timeout-minutes: 1
         uses: ./.github/actions/native-test-state
@@ -345,7 +351,7 @@ jobs:
           if ($profiles.Count -eq 0) { throw 'Native tests produced no profile files; coverage cannot be claimed.' }
       - name: Record the cases this operating system actually ran
         if: always()
-        run: cargo run --locked --bin ci -- record ${{ matrix.label }} target/nextest/ci/junit.xml cases/${{ matrix.label }}.json
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- record ${{ matrix.label }} target/nextest/ci/junit.xml cases/${{ matrix.label }}.json
       - name: Verify profiling evidence survived the case recorder
         if: always()
         shell: pwsh
@@ -394,18 +400,21 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: case-record-${{ matrix.label }}
           path: cases/${{ matrix.label }}.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: coverage-${{ matrix.label }}
           path: coverage-${{ matrix.label }}.info
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: junit-${{ matrix.label }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: error
@@ -472,6 +481,7 @@ jobs:
         if: always() && matrix.target == 'aarch64-pc-windows-msvc'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: compiler-coverage-probe-renderer-${{ matrix.label }}
           path: ${{ runner.temp }}/native-arm64-coverage-*/
           if-no-files-found: error
@@ -527,6 +537,9 @@ jobs:
           if (-not (Test-Path $env:TELEGRAM_RLOTTIE_LIBRARY -PathType Leaf)) { throw 'The native renderer library is missing.' }
       - name: Install actual native media tools for behavioral fixtures
         uses: ./.github/actions/media-tools
+      - name: Require installed media tools in tests
+        shell: bash
+        run: echo "TELEGRAM_REQUIRE_MEDIA_TOOLS=1" >> "$GITHUB_ENV"
       - name: Create disposable private state and file roots for tests
         timeout-minutes: 1
         uses: ./.github/actions/native-test-state
@@ -558,7 +571,7 @@ jobs:
           if ($profiles.Count -eq 0) { throw 'Renderer tests produced no profile files; coverage cannot be claimed.' }
       - name: Record real renderer-leg cases
         if: always()
-        run: cargo run --locked --bin ci -- record renderer-${{ matrix.label }} target/nextest/ci/junit.xml cases/renderer-${{ matrix.label }}.json
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- record renderer-${{ matrix.label }} target/nextest/ci/junit.xml cases/renderer-${{ matrix.label }}.json
       - name: Verify profiling evidence survived the case recorder
         if: always()
         shell: pwsh
@@ -572,18 +585,21 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: case-record-renderer-${{ matrix.label }}
           path: cases/renderer-${{ matrix.label }}.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: coverage-renderer-${{ matrix.label }}
           path: coverage-renderer-${{ matrix.label }}.info
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          overwrite: true
           name: junit-renderer-${{ matrix.label }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: error
@@ -673,7 +689,7 @@ jobs:
           pattern: case-record-*
           path: case-records
           merge-multiple: true
-      - run: cargo run --locked --bin ci -- compare case-records
+      - run: cargo run --locked -p numera-telegram-ci --bin ci -- compare case-records
 
   parity:
     name: Critical native behavior categories are verified
@@ -696,7 +712,7 @@ jobs:
           pattern: case-record-*
           path: case-records
           merge-multiple: true
-      - run: cargo run --locked --bin ci -- parity case-records
+      - run: cargo run --locked -p numera-telegram-ci --bin ci -- parity case-records
 
   coverage:
     name: Combined coverage gate
@@ -722,12 +738,14 @@ jobs:
       - name: Measure combined coverage and generate live badge JSON
         env:
           COVERAGE_BADGE_OUT: coverage-badge/coverage-badge.json
-        run: cargo run --locked --bin ci -- coverage coverage-records
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- coverage coverage-records
       - name: Disable Jekyll processing for coverage badge site
         run: touch coverage-badge/.nojekyll
       - name: Upload live coverage badge artifact for GitHub Pages
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: coverage-badge
 
   publish_coverage_badge:
@@ -747,6 +765,8 @@ jobs:
       - name: Deploy live coverage badge to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   status_finish:
     name: CI status final

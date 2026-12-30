@@ -237,5 +237,5 @@ pub fn scan() -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/ci_history.rs"]
+#[path = "../../../../tests/unit/ci_history.rs"]
 mod tests;

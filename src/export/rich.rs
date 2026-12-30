@@ -50,7 +50,7 @@ fn media_link(value: &Value, key: &str, ctx: &RichCtx<'_>, image: bool) -> Strin
             ));
         }
         out.push_str(&format!(
-            "<a href=\"{}\">Media {}</a>",
+            "<a download href=\"{}\">Media {}</a>",
             html_escape(&path),
             html_escape(&id)
         ));

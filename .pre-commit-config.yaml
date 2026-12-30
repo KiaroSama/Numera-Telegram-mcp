@@ -20,13 +20,13 @@ repos:
         stages: [pre-push]
       - id: publication-privacy
         name: Refuse credentials private paths and unmigrated source
-        entry: cargo run --locked --bin ci -- privacy
+        entry: cargo run --locked -p numera-telegram-ci --bin ci -- privacy
         language: system
         pass_filenames: false
         stages: [pre-push]
       - id: publication-history
         name: Scan reachable history before publication
-        entry: cargo run --locked --bin ci -- privacy-history
+        entry: cargo run --locked -p numera-telegram-ci --bin ci -- privacy-history
         language: system
         pass_filenames: false
         stages: [pre-push]

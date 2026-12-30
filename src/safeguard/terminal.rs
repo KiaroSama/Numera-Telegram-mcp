@@ -28,18 +28,31 @@ pub fn approve_from_terminal(state: Arc<State>, fingerprint: &str) -> Result<()>
     }
     let seals = super::sealed::SealedStore::new(Arc::clone(&state));
     let display = super::approval_details::prompt_summary(&seals.redact_value(request));
+    let allow_always = !request["reasons"].as_array().is_some_and(|reasons| {
+        reasons.iter().any(|reason| {
+            matches!(
+                reason.as_str(),
+                Some("paid_stars_spend" | "outside_project_folder")
+            )
+        })
+    });
     eprintln!("Review this operation:\n{display}");
-    eprint!(
-        "Type APPROVE for this request once, ALWAYS for this tool/chat/account, or anything else to deny: "
-    );
+    if allow_always {
+        eprint!(
+            "Type APPROVE for this request once, ALWAYS for this tool/chat/account, or anything else to deny: "
+        );
+    } else {
+        eprint!("Type APPROVE for this request once, or anything else to deny: ");
+    }
     std::io::stderr().flush()?;
     let mut reply = String::new();
     std::io::stdin().read_line(&mut reply)?;
-    if !["APPROVE", "ALWAYS"].contains(&reply.trim()) {
+    let trimmed = reply.trim();
+    if trimmed != "APPROVE" && !(allow_always && trimmed == "ALWAYS") {
         remove_pending(&state, fingerprint)?;
         bail!("Approval denied; no grant was written");
     }
-    let always = reply.trim() == "ALWAYS";
+    let always = allow_always && trimmed == "ALWAYS";
     accept(&state, fingerprint, always, false)?;
     if always {
         eprintln!("Always approval saved for this tool, chat and account. Retry the operation.");
@@ -54,13 +67,16 @@ pub(super) fn outcome(
     fingerprint: &str,
     tool: &str,
     args: &serde_json::Value,
+    allow_always: bool,
 ) -> Result<super::channels::ChannelOutcome> {
     use super::channels::ChannelOutcome;
-    Ok(if has_grant(state, fingerprint, tool, args)? {
-        ChannelOutcome::ApprovedOnce
-    } else {
-        ChannelOutcome::Unsupported
-    })
+    Ok(
+        if has_grant(state, fingerprint, tool, args, allow_always)? {
+            ChannelOutcome::ApprovedOnce
+        } else {
+            ChannelOutcome::Unsupported
+        },
+    )
 }
 
 pub(super) fn remove_pending(state: &State, fingerprint: &str) -> Result<()> {
@@ -77,10 +93,13 @@ pub(super) fn has_grant(
     fingerprint: &str,
     tool: &str,
     args: &serde_json::Value,
+    allow_always: bool,
 ) -> Result<bool> {
-    if super::chat_target(args).is_some_and(|chat| {
-        state.approval_is_granted(args["account"].as_str().unwrap_or("default"), tool, chat)
-    }) {
+    if allow_always
+        && super::chat_target(args).is_some_and(|chat| {
+            state.approval_is_granted(args["account"].as_str().unwrap_or("default"), tool, chat)
+        })
+    {
         return Ok(true);
     }
     let grants = state.read_json("approval-grants.json", json!({}))?;
@@ -117,6 +136,18 @@ fn accept(state: &State, fingerprint: &str, always: bool, remove_request: bool) 
         bail!("Approval request fingerprint does not match its contents");
     }
     let (file, grants) = if always {
+        let allow_always = !request["reasons"].as_array().is_some_and(|reasons| {
+            reasons.iter().any(|reason| {
+                matches!(
+                    reason.as_str(),
+                    Some("paid_stars_spend" | "outside_project_folder")
+                )
+            })
+        });
+        anyhow::ensure!(
+            allow_always,
+            "Permanent approvals are not permitted for paid_stars_spend or outside_project_folder requests"
+        );
         let chat = super::chat_target(args).context("Always approval requires a specific chat")?;
         let account = args["account"].as_str().unwrap_or("default");
         let file = "always-approvals.json";

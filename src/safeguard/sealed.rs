@@ -8,8 +8,43 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const FILE: &str = "sealed.json";
+const MAX_CODES: usize = 2048;
+const MAX_REDACTION_MATERIAL: usize = 256;
 pub const HIDDEN_REQUEST: &str = "[approval request - hidden]";
 pub const HIDDEN_CODE: &str = "[hidden]";
+
+fn evict_seals(seals: &mut Seals) {
+    if seals.codes.len() > MAX_CODES {
+        let protected: BTreeSet<&str> = seals
+            .pending_request
+            .values()
+            .map(PendingRequest::code)
+            .collect();
+        let excess = seals.codes.len() - MAX_CODES;
+        let to_drop: Vec<String> = seals
+            .codes
+            .iter()
+            .filter(|code| !protected.contains(code.as_str()))
+            .take(excess)
+            .cloned()
+            .collect();
+        for code in to_drop {
+            seals.codes.remove(&code);
+        }
+    }
+    if seals.redaction_material.len() > MAX_REDACTION_MATERIAL {
+        let excess = seals.redaction_material.len() - MAX_REDACTION_MATERIAL;
+        let to_drop: Vec<String> = seals
+            .redaction_material
+            .iter()
+            .take(excess)
+            .cloned()
+            .collect();
+        for item in to_drop {
+            seals.redaction_material.remove(&item);
+        }
+    }
+}
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +62,8 @@ struct Seals {
 struct AccountSeals {
     #[serde(default)]
     self_peer: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    self_username: Option<String>,
     #[serde(default, alias = "selves", skip_serializing_if = "BTreeSet::is_empty")]
     legacy_peers: BTreeSet<String>,
     #[serde(alias = "messages")]
@@ -173,6 +210,7 @@ impl SealedStore {
                 .redaction_material
                 .extend(bodies.iter().map(|body| (*body).to_owned()));
             seals.pending_request.insert(request_id.clone(), pending);
+            evict_seals(seals);
             live.ids.insert(request_id);
             Ok(())
         })
@@ -291,6 +329,17 @@ impl SealedStore {
         })
     }
 
+    pub(super) fn has_active_seals(&self, account: &str) -> bool {
+        let Ok(seals) = self.readable() else {
+            return true;
+        };
+        seals
+            .accounts
+            .get(account)
+            .is_some_and(|entry| !entry.message_ids.is_empty() || entry.self_peer.is_some())
+            || !seals.pending_request.is_empty()
+    }
+
     pub(super) fn seal_prompt(&self, code: &str, texts: [&str; 2]) -> Result<()> {
         ensure!(valid_code(code), "Invalid sealed approval code");
         self.modify(|seals, _| {
@@ -299,6 +348,7 @@ impl SealedStore {
                 "Approval code has already been issued"
             );
             seals.redaction_material.extend(texts.map(str::to_owned));
+            evict_seals(seals);
             Ok(())
         })
     }
@@ -329,8 +379,13 @@ impl AccountSeals {
     }
 
     fn matches_peer(&self, peer: &str) -> bool {
+        let normalized = peer_key(peer);
         self_alias(peer)
             || self.self_peer.is_some_and(|id| peer == id.to_string())
+            || self
+                .self_username
+                .as_deref()
+                .is_some_and(|name| !name.is_empty() && peer_key(name) == normalized)
             || self.legacy_peers.contains(peer)
     }
 }

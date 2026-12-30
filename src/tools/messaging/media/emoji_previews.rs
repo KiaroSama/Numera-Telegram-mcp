@@ -32,6 +32,7 @@ pub async fn individual(
         let temp = tempfile::Builder::new()
             .prefix(".telegram-emoji-")
             .tempdir_in(root)?;
+        crate::state::storage::restrict(temp.path(), true)?;
         let path = temp.path().join(format!("animation.{suffix}"));
         std::fs::write(&path, data)?;
         match crate::tools::visual::frames::extract_frames(&path, count.clamp(1, 10), dimension)
@@ -92,7 +93,7 @@ impl VideoProbe {
 }
 
 pub(super) async fn probe(path: &std::path::Path) -> Result<VideoProbe> {
-    let (mut child, _tree) = crate::tools::visual::capture::containment::spawn(super::child("ffprobe")
+    let (mut child, mut tree) = crate::tools::visual::capture::containment::spawn(super::child("ffprobe")
         .args([
             "-v",
             "error",
@@ -124,7 +125,9 @@ pub(super) async fn probe(path: &std::path::Path) -> Result<VideoProbe> {
             bytes.len() <= 1024 * 1024,
             "Video probe output exceeds its byte bound"
         );
-        ensure!(child.wait().await?.success(), "Video metadata probe failed");
+        let status = child.wait().await?;
+        tree.disarm();
+        ensure!(status.success(), "Video metadata probe failed");
         let value: Value = serde_json::from_slice(&bytes)?;
         let streams = value["streams"]
             .as_array()
@@ -185,6 +188,7 @@ pub(super) async fn video(
     let temp = tempfile::Builder::new()
         .prefix(".telegram-emoji-video-")
         .tempdir_in(root)?;
+    crate::state::storage::restrict(temp.path(), true)?;
     let input = temp.path().join("source-media");
     std::fs::write(&input, data)?;
     let metadata = probe(&input).await?;
@@ -257,7 +261,7 @@ pub(super) async fn frames(
                 "rgba",
             ])
             .arg(&output);
-        let (mut child, _tree) = crate::tools::visual::capture::containment::spawn(
+        let (mut child, mut tree) = crate::tools::visual::capture::containment::spawn(
             command
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -266,12 +270,16 @@ pub(super) async fn frames(
         )
         .context("FFmpeg is required for video emoji previews")?;
         match tokio::time::timeout_at(deadline, child.wait()).await {
-            Ok(status) => ensure!(
-                status?.success(),
-                "Video emoji decoding failed at {at:.3} seconds"
-            ),
+            Ok(status) => {
+                tree.disarm();
+                ensure!(
+                    status?.success(),
+                    "Video emoji decoding failed at {at:.3} seconds"
+                );
+            }
             Err(_) => {
-                let _ = child.kill().await;
+                tree.kill_and_disarm();
+                let _ = child.wait().await;
                 anyhow::bail!("Video emoji decoding exceeded its request budget");
             }
         }

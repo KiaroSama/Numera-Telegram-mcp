@@ -3,7 +3,7 @@
 mod aliases;
 mod events;
 mod grants;
-mod paths;
+pub(crate) mod paths;
 pub(crate) mod storage;
 mod stream;
 

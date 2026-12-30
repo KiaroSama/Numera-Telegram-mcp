@@ -3,6 +3,14 @@
 .specify/
 specs/
 plans/
+.signing/
+.state/
+bin/
+.config/
+.opencode/
+.pi/
+dev.kiro/
+.*-plugin/
 graphify-out/
 .codebase-memory/
 .personal/

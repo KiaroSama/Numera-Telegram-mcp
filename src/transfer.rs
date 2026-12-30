@@ -46,6 +46,7 @@ pub struct Transfers {
     pub(crate) state: Arc<State>,
     pending: Mutex<HashMap<String, Entry>>,
     active_downloads: Arc<tokio::sync::Semaphore>,
+    active_uploads: Arc<tokio::sync::Semaphore>,
 }
 impl Transfers {
     pub fn new(state: Arc<State>) -> Self {
@@ -53,7 +54,11 @@ impl Transfers {
             state,
             pending: Mutex::new(HashMap::new()),
             active_downloads: Arc::new(tokio::sync::Semaphore::new(16)),
+            active_uploads: Arc::new(tokio::sync::Semaphore::new(8)),
         }
+    }
+    pub(crate) fn try_acquire_upload_permit(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        Arc::clone(&self.active_uploads).try_acquire_owned().ok()
     }
     fn issue(&self, ticket: Ticket, base: &str, route: &str) -> Result<String> {
         let base = validate_base(base)?;
@@ -192,25 +197,8 @@ pub fn validate_filename(name: &str) -> Result<()> {
             .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c)),
         "Upload filename must be a plain portable filename"
     );
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let port = stem
-        .strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"));
-    let device_port = port.is_some_and(|port| {
-        matches!(
-            port,
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-        )
-    });
     ensure!(
-        !matches!(
-            stem.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        ) && !device_port,
+        !crate::state::paths::is_windows_reserved_device_name(name),
         "Upload filename is reserved by Windows"
     );
     Ok(())

@@ -538,3 +538,32 @@ fn paid_stars_operations_always_require_one_time_safeguard_approval() {
     };
     assert!(reasons.contains(&"paid_stars_spend".to_owned()));
 }
+
+#[test]
+fn every_non_read_only_catalogue_tool_is_explicitly_classified_in_tables() {
+    let raw = std::fs::read_to_string("resources/tool-catalogue.json").unwrap();
+    let catalogue: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let tools = catalogue
+        .as_array()
+        .or_else(|| catalogue["tools"].as_array())
+        .unwrap();
+    let missing: Vec<&str> = tools
+        .iter()
+        .filter(|tool| {
+            !tool["annotations"]["readOnlyHint"]
+                .as_bool()
+                .unwrap_or(false)
+        })
+        .filter_map(|tool| tool["name"].as_str())
+        .filter(|name| {
+            !tables::GATED.contains(name)
+                && !tables::SEEN_SIGNAL.contains(name)
+                && !tables::SEND.contains(name)
+                && !tables::FREE_WRITES.contains(name)
+        })
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "Non-read-only tools missing explicit safeguard classification: {missing:?}"
+    );
+}

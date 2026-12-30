@@ -45,15 +45,36 @@ pub fn normalize(name: &str, args: &Value) -> Result<Value> {
     if !["png", "jpeg", "jpg", "webp"].contains(&format.as_str()) {
         bail!("Unsupported image_format; expected png, jpeg, jpg or webp");
     }
+    const ALLOWED_PROCESSES: &[&str] = &[
+        "Telegram.exe",
+        "AyuGram.exe",
+        "Kotatogram.exe",
+        "Unigram.exe",
+        "64Gram.exe",
+    ];
+    let configured = std::env::var("TELEGRAM_DESKTOP_PROCESS")
+        .ok()
+        .filter(|s| !s.is_empty());
     let process = args["process_name"]
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
-        .or_else(|| std::env::var("TELEGRAM_DESKTOP_PROCESS").ok())
+        .or_else(|| configured.clone())
         .unwrap_or_else(|| "Telegram.exe".into());
     if process.len() > 260 || process.contains(['/', '\\']) || process.chars().any(char::is_control)
     {
         bail!("process_name must be an executable file name");
+    }
+    let allowed = ALLOWED_PROCESSES
+        .iter()
+        .any(|name| process.eq_ignore_ascii_case(name))
+        || configured
+            .as_deref()
+            .is_some_and(|name| process.eq_ignore_ascii_case(name));
+    if !allowed {
+        bail!(
+            "process_name must be a known Telegram Desktop executable (or match TELEGRAM_DESKTOP_PROCESS)"
+        );
     }
     request["tool"] = name.into();
     request["method"] = method.into();
@@ -186,7 +207,7 @@ pub(crate) async fn run_child(request: Value) -> Result<Value> {
     {
         command.env("TELEGRAM_RLOTTIE_LIBRARY", value);
     }
-    let (mut child, _tree) = containment::spawn(
+    let (mut child, mut tree) = containment::spawn(
         command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -215,6 +236,7 @@ pub(crate) async fn run_child(request: Value) -> Result<Value> {
             bail!("Capture response exceeds the byte limit");
         }
         let status = child.wait().await?;
+        tree.disarm();
         if !status.success() {
             bail!("Capture worker exited before returning a complete result");
         }
