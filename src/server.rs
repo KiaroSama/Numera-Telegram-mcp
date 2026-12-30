@@ -11,6 +11,7 @@ mod catalogue;
 mod dispatch;
 mod event_wait;
 mod http;
+mod prompts;
 mod recipient;
 pub mod request_context;
 pub mod results;
@@ -206,6 +207,7 @@ impl Mcp {
         {
             return Ok(cancelled);
         }
+        recipient::normalize_secret_chat_id_alias(name, &mut args)?;
         validate_arguments(&mut args, &tool.input_schema)?;
         request_context::preflight_validate_tool(name, &args)?;
         let folder_paths = dispatch::FolderPaths::for_call(self, name, &args)?;

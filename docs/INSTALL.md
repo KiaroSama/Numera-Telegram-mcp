@@ -17,7 +17,7 @@ Each release includes a `.sha256` checksum and a detached `.sig` for each archiv
 
 Each archive has one executable: `bin/Numera-Telegram-mcp.exe` on Windows or `bin/Numera-Telegram-mcp` on Linux. All helpers and supervisors are subcommands of that binary: `emoji-studio`, `operator-plugin`, `manage`, and `supervise`. The Windows archive includes the thin PowerShell 7 shim `Manage-Accounts.ps1`, and the Linux archive includes the matching POSIX shell shim `manage-accounts.sh`. If extraction drops Linux executable permissions, run `chmod +x bin/Numera-Telegram-mcp manage-accounts.sh`.
 
-When upgrading, preserve your private configuration and state and keep the previous verified archive for rollback. Run `.\bin\Numera-Telegram-mcp.exe --version` in PowerShell or `./bin/Numera-Telegram-mcp --version` on Linux and compare the result with the signed release tag (for example, `v3.15.2` reports `numera-telegram-mcp 3.15.2`). Confirm that your client can connect before retiring the rollback archive. The executable archive does not include the skill source; see [Numera Telegram Operator setup](operator-plugin.md) for the matching source revision.
+When upgrading, preserve your private configuration and state and keep the previous verified archive for rollback. Run `.\bin\Numera-Telegram-mcp.exe --version` in PowerShell or `./bin/Numera-Telegram-mcp --version` on Linux and compare the result with the signed release tag (for example, `v3.20.0` reports `numera-telegram-mcp 3.20.0`). Confirm that your client can connect before retiring the rollback archive. The executable archive does not include the skill source; see [Numera Telegram Operator setup](operator-plugin.md) for the matching source revision.
 
 For the commands below, add the `bin/` directory to `PATH` or use the full path to the executable. The server does not require Python. The launchers use `bin/` by default; to use a different executable, set `NUMERA_TELEGRAM_MCP_BINARY` to its full path. See [CONTRIBUTING.md](../CONTRIBUTING.md) for hosted build and test details.
 
@@ -96,15 +96,19 @@ For the approval bot setup and its `/accounts`, `/bypass` and `/language` comman
 [Owner approvals](../README.md#owner-approvals). Bypass can skip approval prompts
 but cannot override hard refusals.
 
+> **Safeguard kernel boundary:** Do not edit `src/safeguard.rs` or `src/safeguard/`
+> without explicit owner authorization recorded in `.github/CODEOWNERS` and
+> [ADR 0007](adr/0007-an-approval-comes-from-where-the-model-cannot-answer.md).
+
 ## Persistent private state
 
 `Numera-Telegram-mcp state-path` prints the actual private state directory without revealing
 its contents. Resolution follows:
 
 1. `TELEGRAM_STATE_DIR`, when explicitly configured;
-2. `XDG_STATE_HOME/Numera-Telegram-mcp`;
-3. All operating systems: `$HOME/.local/state/Numera-Telegram-mcp`, falling back to
-   `%USERPROFILE%/.local/state/Numera-Telegram-mcp` when `HOME` is unavailable.
+2. `XDG_STATE_HOME/numera-telegram-mcp`;
+3. All operating systems: `$HOME/.local/state/numera-telegram-mcp`, falling back to
+   `%USERPROFILE%/.local/state/numera-telegram-mcp` when `HOME` is unavailable.
 
 The service stores authorization sessions, account-scoped data, pending approvals and
 logs there. Keep the directory private to the owner. Back it up only through a reviewed
@@ -222,8 +226,8 @@ into a non-root Debian runtime with native FFmpeg/FFprobe. Persistent state reso
 under `/data/state`.
 
 ```bash
-docker build --tag Numera-Telegram-mcp:local .
-docker run --rm -i --env-file .env --volume Numera-Telegram-mcp-state:/data Numera-Telegram-mcp:local serve
+docker build --tag numera-telegram-mcp:local .
+docker run --rm -i --env-file .env --volume numera-telegram-mcp-state:/data numera-telegram-mcp:local serve
 ```
 
 For the shared HTTPS service, replace `TELEGRAM_HTTP_TOKEN` in private `.env` with
@@ -238,6 +242,23 @@ Compose binds inside the container to `0.0.0.0:8765`, requires TLS and the expli
 token, and publishes only `127.0.0.1:8765` on the host. The `telegram-state` volume persists
 account state across replacement. Do not use `docker compose down --volumes` unless
 you intentionally want to delete that state.
+
+## Local transcription environment
+
+`transcribe_audio` and `transcribe_secret_voice` run locally with native Whisper only.
+No audio leaves the machine.
+
+| Variable | Purpose |
+| --- | --- |
+| `TELEGRAM_TRANSCRIBE` | Transcription mode: `off`, `on-demand`, or `auto` |
+| `TELEGRAM_TRANSCRIBE_ENGINE` | Engine selector (use `whisper` for local-only mode) |
+| `TELEGRAM_TRANSCRIBE_WHISPER_CLI` | Optional path to the local `whisper-cli` executable |
+| `TELEGRAM_TRANSCRIBE_WHISPER_MODEL_PATH` | Path to a local Whisper GGML model file (alias: `TELEGRAM_TRANSCRIBE_WHISPER_MODEL`) |
+| `TELEGRAM_TRANSCRIBE_LANGUAGE` | Optional default ISO language code (empty for auto-detect) |
+| `TELEGRAM_TRANSCRIBE_TIMEOUT` | Optional per-file timeout in seconds |
+
+Run `Numera-Telegram-mcp doctor` to verify `ffmpeg`, `ffprobe`, `whisper-cli`, and
+optional `rlottie` availability without reading credentials.
 
 ## Verify the installed revision
 

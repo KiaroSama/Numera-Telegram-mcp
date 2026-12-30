@@ -16,7 +16,7 @@ proof that every implementation or test has reached parity. CI reports those gap
 - **Cloud chat:** ordinary Telegram conversation routed through grammers. Fetching a
   message does not automatically mark it read or prove a delivery/view acknowledgment.
 - **Secret chat:** end-to-end encrypted protocol state with independent key/counter
-  custody, provided by the pinned `grammers-secret-chat` v0.8.1 backend over the account's
+  custody, provided by the pinned `numera-grammers-secret-chat` v1.0.3 backend over the account's
   shared connection. Durable ingress and verified authorization identity must be
   established before normal update consumption. An ordinary Telegram session cannot
   regenerate lost secret-chat keys.
@@ -45,10 +45,11 @@ proof that every implementation or test has reached parity. CI reports those gap
 
 ## Navigation
 
-`src/backend.rs` and `src/tl/` connect native requests to grammers. `src/tools/` owns
+See [docs/architecture.md](docs/architecture.md) for the full 18-subsystem architecture map.
+`src/backend/` and `src/tl/` connect native requests to grammers. `src/tools/` owns
 ordinary-chat tool behavior. `src/state/` and `src/safeguard/` own persistence and
-approval boundaries. `src/server/` owns MCP exposure and transports. The binary CLI
-is in `src/main.rs`; Rust CI helpers are under `src/bin/ci/`.
+approval boundaries. `src/server/` owns MCP exposure, prompts, progress, and transports.
+The binary CLI is in `src/main.rs`; Rust CI helpers live in `crates/ci/`.
 
 The retained PowerShell launchers call the compiled binary and never install a Python
 runtime. Operator instructions are canonical under root `skills/`; plugin directories

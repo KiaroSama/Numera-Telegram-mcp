@@ -384,6 +384,7 @@ async fn read_batch(
             return Err(StreamStop::UpdatesOnly);
         };
         failures = failures.saturating_add(1);
+        crate::metrics::inc_update_retries();
         tracing::warn!("Telegram update read failed temporarily; retry is scheduled");
         tokio::select! {
             biased;
@@ -617,6 +618,7 @@ pub(super) async fn run_with_secret(
                             );
                         } else {
                             let reason = secret_deferral_reason(cause);
+                            crate::metrics::inc_ingress_deferrals();
                             if deferral_log.should_warn(&account, reason, std::time::Instant::now())
                             {
                                 tracing::warn!(

@@ -3,12 +3,14 @@
 pub mod account_manager;
 pub mod args;
 pub mod backend;
+pub mod doctor;
 pub mod documents;
 pub mod emoji;
 pub mod export;
 pub mod fs_private;
 pub mod logging;
 pub(crate) mod media_prep;
+pub mod metrics;
 pub mod permalinks;
 pub mod proxy;
 pub mod safeguard;

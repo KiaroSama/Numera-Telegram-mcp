@@ -1,8 +1,8 @@
 # Updating the native secret-chat backend
 
-The server uses the `grammers-secret-chat` v0.8.2 crate from
-[Grammers Secret Chat](https://github.com/KiaroSama/Grammers-Secret-Chat), pinned at
-[`1423c09dc062`](https://github.com/KiaroSama/Grammers-Secret-Chat/commit/1423c09dc062a3856a38984cf2dc7fe2132b3569).
+The server uses the `numera-grammers-secret-chat` v1.0.3 crate from
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat), pinned at
+[`225bf8566cd3`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/commit/225bf8566cd36388343ef087ac6898e06dd1fad9).
 See the [upstream review](api-coverage.md#upstream-sync-2026-12-02-v361) before
 a new upgrade. `Cargo.toml` pins the backend and its matching
 `grammers-client`, `grammers-mtsender` and `grammers-session` crates to the same exact

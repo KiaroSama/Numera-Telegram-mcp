@@ -9,11 +9,11 @@ alone does not establish parity.
 | --- | --- |
 | `advanced` | 96 |
 | `documents and upload preparation` | 2 |
-| `identity` | 154 |
+| `identity` | 155 |
 | `local` | 25 |
 | `messaging` | 86 |
 | `visual` | 8 |
-| [Secret chats](COMMANDS.md#secret-chat-tools) | 35 |
+| [Secret chats](COMMANDS.md#secret-chat-tools) | 46 |
 
 See [COMMANDS.md](COMMANDS.md) for exact tool names and the runtime schema for current
 arguments/defaults. Telegram API layer 237 is pinned with grammers 0.12.0. Where grammers lacks a high-level helper, the native adapters validate raw
@@ -55,7 +55,7 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v1.0.0) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v1.0.3) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
@@ -66,8 +66,9 @@ backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
 before reporting success.
-`export_secret_chat` does not support `peer_user` filtering. The runtime refuses a
-nonempty filter instead of exporting an unfiltered chat.
+`export_secret_chat` requires `peer_user` when exporting a deleted or forgotten secret chat whose active peer record is no longer present, and verifies it against active chats when supplied.
+
+`import_chat_history`: not built — export-only by design (decision recorded in `DIR-10`; Telegram Desktop exports are produced via `export_chat_history` and `export_secret_chat`).
 
 ## Restricted capabilities
 
@@ -85,6 +86,13 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-30, v3.20.0)
+
+- Execute the full audited improvement plan (`plans/019`–`068`): extract `crates/ci`, remove legacy `resources/migration-baseline.json`, add `deny.toml` (`cargo-deny`) and Miri/live-Docker-TLS CI jobs, break module cycles, and eliminate clippy `allow` waivers.
+- Add lock-free state cache, rolling-hash taint memory, overflow-safe ICC scaling, SIMD watermark mask, and chunked ordered multi-part download/upload pipelines with `metrics` counters (`health --json` and `/health`).
+- Deliver secret/cloud parity (`DIR-02` unified `chat_id`/`secret_chat_id`, `DIR-03` cloud audio metadata & cover art, `DIR-04` cloud `<tg-emoji>` HTML, `DIR-08` mixed encrypted + `ExternalDocument` batch saves) and operational MCP features (`DIR-05` terminal `safeguard` CLI, `DIR-06` throttled `notifications/progress`, `DIR-07` 6 embedded skill `prompts`, `DIR-09` read-only `doctor` CLI, `DIR-11` atomic metrics; `DIR-10` export-only documented).
+- Create `docs/architecture.md`, sync all 418 tools in `docs/COMMANDS.md` with an automated parity test, reconcile core docs/ADRs/constitution/skills/README badges, and sync all 18 version manifests to `3.20.0`.
 
 ### Release notes (2026-12-30, v3.15.2)
 

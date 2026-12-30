@@ -1180,7 +1180,7 @@
       "title": "Buy Paid Media",
       "openWorldHint": true,
       "readOnlyHint": false,
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false
     }
   },
@@ -4028,7 +4028,7 @@
   },
   {
     "name": "download_media",
-    "description": "Download media from a message or story inside allowed roots. Preserves literal [ and ] in Telegram filenames, derives real extensions (e.g. .mp4 for video notes), and marks downloaded video notes as watermark_free: true.",
+    "description": "Download media from a message or story into an allowed root.\n\nUses ordered multi-part chunked downloads, preserves literal `[` and `]` in Telegram filenames, derives real extensions (such as `.mp4` for video notes), supports optional `strip_watermark` (default `false`), and reports `watermark_free: true` for saved round video notes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6130,7 +6130,7 @@
   },
   {
     "name": "export_secret_chat",
-    "description": "Export a secret chat's AUTO-SAVED messages exactly as Telegram Desktop exports a chat.\n\nRuns in the background and answers at once with a `job_id`; `export_status` shows\nits progress and result, `cancel_export` stops it.\n\nOnly what `start_secret_auto_save` kept can be exported: a secret chat has no\nserver copy. Same options, and the same rule, as `export_chat_history`: a client\nwith forms shows Desktop's export dialog; otherwise ASK THE OWNER format, photos,\nvideos, voice_messages, video_messages, stickers, gifs, files, size_limit_mb and the\nperiod (date_from/date_to), and pass them all.\n\nArgs:\n    secret_chat_id: From `list_secret_chats`; the `chat_id` is accepted too, and a\n        deleted chat's id works while its saved copy exists.\n    destination: The folder to export into; empty is this server's downloads folder.\n    peer_user: The other person, needed only for a DELETED chat (id or username).",
+    "description": "Export a secret chat's auto-saved messages in Telegram Desktop format.\n\nStarts a background job and returns `job_id`; check `export_status` for progress or stop it with `cancel_export`. Only messages kept by `start_secret_auto_save` exist locally because secret chats have no server copy.\n\nArgs:\n    secret_chat_id: Chat ID from `list_secret_chats` (`chat_id` is also accepted). A deleted chat's ID works while its saved copy exists.\n    destination: Target folder; leave empty for the server downloads folder.\n    peer_user: The other participant (ID or username), required for deleted chats.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7774,7 +7774,7 @@
   },
   {
     "name": "get_file_roots_status",
-    "description": "Report which folders the file tools may use, and how another one is allowed.\n\n`download_media`, `send_file` and the other file tools use `files/outbox` and\n`files/downloads` in the installation freely; any other folder needs the owner's\napproval through the safeguard. This tool lists the folders usable right now so\nan agent can pick one instead of guessing.\n\nNote: the folders are the owner's configuration, not sender-controlled, so\nnothing in this response is untrusted user content.",
+    "description": "List the folders that file tools may access right now and explain how outside paths are approved.\n\nConfigured file roots (from `TELEGRAM_ALLOWED_FILE_ROOTS` or the default downloads folder) are usable directly; any path outside them requires owner approval through Safeguard. This response reflects owner configuration only and contains no untrusted sender content.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -10922,7 +10922,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "title": "Inspect secret media"
+      "title": "Inspect Secret Media"
     }
   },
   {
@@ -15066,7 +15066,7 @@
   },
   {
     "name": "receive_secret_media",
-    "description": "Return exact capped decoded media as base64, without a content file or ack.\n\nmax_bytes is required, positive and at most the custody byte budget/64MiB.\nPadded ciphertext/temporary-buffer budgets can refuse even a smaller file.\nIndependent ON archive still may save; returned bytes, swap, crash dumps,\nexternal logging/transport queues and RSS are outside the no-content-file claim.\n\nSupports both encrypted files and cloud external documents (such as stickers), including unacknowledged pending deliveries with ttl=0. Returns a capacity error when media exceeds max_bytes.",
+    "description": "Decode capped secret-chat media into memory and return base64 without writing a content file or sending an ack.\n\n`max_bytes` is required, positive, and at most the custody byte budget (64 MiB). Supports both encrypted files and cloud external documents (such as stickers), including timed messages (`ttl > 0`) unless `honour_sender_restriction=true` is passed (defaults to `false`). Returns a capacity error when media exceeds `max_bytes`. An enabled `start_secret_auto_save` archive may still write independently.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16933,7 +16933,7 @@
   },
   {
     "name": "save_secret_media",
-    "description": "Keep a copy of media from a secret chat.\n\nSaves. A secret chat's media is decrypted on this device in order to be shown\nat all, so the bytes are already here, and keeping them is the owner's call\nabout a message sent to them - the same thing a screenshot has always done.\nPass `honour_sender_restriction=True` to refuse whenever the message arrived\nunder a self-destruct timer instead.\n\n**The file's key travels inside the message.** The encrypted layer puts a\none-time key in the message body and the address outside it. This server keeps\nthat key for every file it receives (until the chat is closed or forgotten), so\na file stays saveable after a restart. A file received before that store\nexisted, or on another device, has no key here and is reported as unfetchable.\n\nArgs:\n    chat_id: From `list_secret_chats`.\n    message_id: From `read_secret_messages`.\n    destination: Where to put the copy - a path under the allowed roots.\n        Defaults to `<first_root>/downloads/`.\n    honour_sender_restriction: Refuse when the message carries a timer.\n\nAlso downloads cloud external documents (such as secret-chat stickers) atomically under allowed roots; refused in protected custody mode.",
+    "description": "Save decrypted secret-chat media (or cloud external documents such as stickers) to an allowed folder.\n\nAccepts `message_id` or `message_ids` for concurrent batch saves (including mixed encrypted and external-document batches). Preserves original filenames, honours `max_bytes`, refuses external documents in protected custody mode, supports `strip_watermark` (default `false`) for Android round video notes, and accepts `honour_sender_restriction=true` to refuse timed messages. Encryption keys persist across restarts until the chat is closed or forgotten.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -18906,7 +18906,118 @@
           "minItems": 1,
           "maxItems": 50,
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "description": "Item action: message/text, media, external_document/sticker, location/geo_point, venue, or contact."
+              },
+              "type": {
+                "type": "string",
+                "description": "Alias for `action`."
+              },
+              "message": {
+                "type": "string",
+                "description": "Message body for message/text items."
+              },
+              "text": {
+                "type": "string",
+                "description": "Alias for `message` on text items."
+              },
+              "file_path": {
+                "type": "string",
+                "description": "Allowed source file path for media items."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Optional media kind override."
+              },
+              "caption": {
+                "type": "string",
+                "description": "Optional caption for media items."
+              },
+              "parse_mode": {
+                "type": "string",
+                "description": "Optional formatting mode (plain, markdown, html)."
+              },
+              "entities": {
+                "type": "array",
+                "description": "Explicit UTF-16 message entities (including custom_emoji)."
+              },
+              "caption_entities": {
+                "type": "array",
+                "description": "Explicit UTF-16 caption entities for media items."
+              },
+              "file_name": {
+                "type": "string",
+                "description": "Optional outgoing display filename for media items."
+              },
+              "grouped_id": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "description": "Optional 64-bit album group ID (string preserves full precision)."
+              },
+              "reply_to_message_id": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "description": "Optional message ID to reply to."
+              },
+              "self_destruct_seconds": {
+                "type": "integer",
+                "description": "Must be 0 for concurrent media runs."
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "Alias for `self_destruct_seconds`."
+              },
+              "lat": {
+                "type": "number",
+                "description": "Latitude (-90 to 90) for location/venue items."
+              },
+              "long": {
+                "type": "number",
+                "description": "Longitude (-180 to 180) for location/venue items."
+              },
+              "title": {
+                "type": "string",
+                "description": "Venue title."
+              },
+              "address": {
+                "type": "string",
+                "description": "Venue address."
+              },
+              "provider": {
+                "type": "string",
+                "description": "Optional venue provider."
+              },
+              "venue_id": {
+                "type": "string",
+                "description": "Optional venue identifier."
+              },
+              "phone_number": {
+                "type": "string",
+                "description": "Phone number for contact items."
+              },
+              "first_name": {
+                "type": "string",
+                "description": "First name for contact items."
+              },
+              "last_name": {
+                "type": "string",
+                "description": "Optional last name for contact items."
+              },
+              "user_id": {
+                "type": [
+                  "integer",
+                  "string"
+                ],
+                "description": "Optional Telegram user ID for contact items."
+              }
+            }
           }
         },
         "grouped_id": {
@@ -19269,7 +19380,7 @@
   },
   {
     "name": "send_secret_media",
-    "description": "Send a file of any kind a secret chat carries; all eight of them.\n\nPhoto, video, document, audio, animation, sticker, video note and voice\nnote. Those eight are the whole of what the encrypted protocol accepts; a\npoll, a dice, a game, an invoice or a live location has no representation\nthere at all, which `secret_chat_status` reports in full.\n\nEverything sent here obeys the CHAT's self-destruct timer, set with\n`set_secret_chat_timer`. A per-message timer is a feature of ordinary\nprivate chats and has no equivalent here.\n\nArgs:\n    chat_id: From `create_secret_chat` or `list_secret_chats`.\n    file_path: Path to the file, resolved under the same allowed roots as\n        `upload_file`; this tool does not widen the filesystem surface.\n    kind: One of photo, video, document, audio, animation, sticker,\n        video_note, voice_note. Leave unset to choose from the file itself;\n        the result always reports which kind was actually sent. A kind the\n        file cannot be is refused before anything is uploaded, because\n        Telegram refuses it only after the bytes have crossed.\n    self_destruct_seconds: NOT usable here. Telegram accepts a per-message\n        timer only in ordinary private chats; pass 0 and set the chat's\n        timer with set_secret_chat_timer, which is the mechanism secret\n        chats actually have. A non-zero value is refused with that\n        instruction rather than silently ignored.\n    as_voice: Deprecated alias for `kind=\"voice_note\"`, kept so existing\n        callers keep working. Passing it together with a different `kind`\n        is refused rather than resolved one way or the other.\n    caption: Optional caption. A sticker and a video note have no caption\n        field in the protocol, so one given with either is refused rather\n        than dropped in transit.\n    reply_to_message_id: A message id from `read_secret_messages` to reply\n        to, checked against this device's copy first.\n    duration, width, height, thumbnail_path, title, performer, sticker_alt,\n    waveform: What the other side's app shows BEFORE downloading - length in\n        seconds (audio, video, voice/video note), pixel size (photo, video),\n        a preview image (JPEG, WEBP for a sticker; under 200 KB, sides up to\n        320), track title/performer (audio), a sticker's emoji, and a voice\n        note's waveform (up to 100 samples, each 0-31). Each is refused before\n        the upload when the kind cannot carry it.\n\nPhotos emit native photo media with automatic PNG/JPEG/WebP dimension sniffing, animations accept `duration`, and outgoing history records the actual media type.\n\nAuto-generates Android-safe JPEG thumbnails when omitted (<= 100x100 / 6000 B for photo, <= 320x320 / 20000 B for video/GIF/document) and transcodes non-Ogg-Opus voice notes via ffmpeg when available.",
+    "description": "Send a photo, video, document, audio, animation, sticker, video note, or voice note in a secret chat.\n\nSupports `parse_mode` and `caption_entities` (with `dropped_formatting` warnings when the negotiated layer strips an entity), optional `file_name`, automatic Android-safe JPEG thumbnails and audio metadata/cover art extraction (`MediaKind::Audio`), `as_voice`, `as_video_note`, and optional `grouped_id` for albums. `self_destruct_seconds` must remain 0; use `set_secret_chat_timer` for the chat timer or `send_timed_secret_media` for a one-off timed send.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -19825,7 +19936,7 @@
   },
   {
     "name": "send_timed_secret_media",
-    "description": "Send one file that self-destructs, then put the chat's timer back.\n\nThe same three acts as `send_timed_secret_message`, for any of the eight\nkinds a secret chat carries. The upload happens while the timer is armed, so\na large file widens the window.\n\n**The window is shared.** Anything the OTHER person sends while the timer is\narmed is under it too; it belongs to the chat, not to the message.\n\nA failed restore is reported as `outcome: unconfirmed` with the timer the\nchat is left on.\n\nArgs:\n    chat_id: From `list_secret_chats`.\n    file_path: Path to the file, under the same allowed roots as\n        `upload_file`.\n    seconds: 1 to 604800 (one week).\n    kind: One of photo, video, document, audio, animation, sticker,\n        video_note, voice_note. Unset chooses from the file.\n    caption: Optional; refused for a sticker or video note, which carry none.",
+    "description": "Send one secret-chat media file under a temporary chat timer (1 to 604800 seconds), then restore the previous timer.\n\nSupports all eight secret-chat media kinds, `parse_mode`, `caption_entities`, `file_name`, and automatic audio metadata/cover art extraction. The chat timer applies to both sides while active; a failed restore is reported as `outcome: unconfirmed`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -23432,7 +23543,7 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "title": "Transcribe secret voice"
+      "title": "Transcribe Secret Voice"
     }
   },
   {

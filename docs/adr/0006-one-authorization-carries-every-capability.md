@@ -69,3 +69,11 @@ a second key store. Dropping secret chats would break existing tools despite a
 working replacement. Persisting file decryption keys would restore media access
 after restart but change what an operator keeps on disk. That choice was deferred
 rather than made on the operator's behalf.
+
+## Current Rust implementation addendum (2026-12-30)
+
+Secret-chat integration now uses `numera-grammers-secret-chat` v1.0.3
+(`https://github.com/KiaroSama/Numera-Grammers-Secret-Chat`) attached to the single account
+authorization via `src/secret/runtime.rs` and `src/backend/startup.rs`. Received one-time
+file decryption keys are now persisted inside the owner's private authorization-bound store
+(until the chat is closed or forgotten) so media remains saveable across restarts.

@@ -1,44 +1,11 @@
 use super::*;
 use grammers_tl_types::{Deserializable, Serializable};
-use regex::Regex;
 use serde_json::json;
-use std::sync::LazyLock;
 
-const CUSTOM_EMOJI_LINK_PREFIX: &str = "tg://numera-secret-emoji/";
+use crate::text_fidelity::CUSTOM_EMOJI_LINK_PREFIX;
 
 fn rewrite_tg_emoji_tags(input: &str) -> Result<String> {
-    static TG_EMOJI: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?is)<tg-emoji\b[^>]*\bemoji-id\s*=\s*(?:"([0-9]+)"|'([0-9]+)')[^>]*>(.*?)</tg-emoji>"#,
-        )
-        .expect("tg-emoji tag pattern")
-    });
-    if !input.contains('<') || !input.to_ascii_lowercase().contains("tg-emoji") {
-        return Ok(input.to_owned());
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut last = 0;
-    for caps in TG_EMOJI.captures_iter(input) {
-        let whole = caps.get(0).expect("full match");
-        let id_str = caps
-            .get(1)
-            .or_else(|| caps.get(2))
-            .map(|m| m.as_str())
-            .unwrap_or("");
-        let id: i64 = id_str
-            .parse()
-            .ok()
-            .filter(|n| *n > 0)
-            .context("tg-emoji emoji-id must be a positive 64-bit integer")?;
-        let inner = caps.get(3).map(|m| m.as_str()).unwrap_or("");
-        out.push_str(&input[last..whole.start()]);
-        out.push_str(&format!(
-            r#"<a href="{CUSTOM_EMOJI_LINK_PREFIX}{id}">{inner}</a>"#
-        ));
-        last = whole.end();
-    }
-    out.push_str(&input[last..]);
-    Ok(out)
+    crate::text_fidelity::rewrite_tg_emoji_tags(input)
 }
 
 fn convert_tg_emoji_links(

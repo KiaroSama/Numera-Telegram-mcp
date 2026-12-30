@@ -16,10 +16,7 @@
 [![Install from GitHub Releases](https://img.shields.io/badge/install-signed%20release-4f46e5?style=flat-square)](docs/INSTALL.md)
 [![Command and migration documentation](https://img.shields.io/badge/docs-commands%20%7C%20migration-0284c7?style=flat-square)](docs/COMMANDS.md)
 [![Repository size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Telegram-mcp?style=flat-square&color=ca8a04&label=size)](https://github.com/KiaroSama/Numera-Telegram-mcp)
-[![MCP Badge](https://badge.mcpx.dev)](https://modelcontextprotocol.io)
-[![M8ven Score](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
-[![M8ven Agent Verified](https://m8ven.ai/api/agent-verify/badge?score=75)](https://m8ven.ai/verified/verify?id=6bf8a0d29e8c8bae)
-[![M8ven Verified](https://m8ven.ai/badge/mcp/kiarosama/numera-telegram-mcp?variant=verified)](https://m8ven.ai/mcp/kiarosama/numera-telegram-mcp)
+[![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-0f766e?style=flat-square)](https://modelcontextprotocol.io)
 [![418 native MCP tools](https://img.shields.io/badge/tools-418%20native-7c3aed?style=flat-square)](docs/api-coverage.md)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
@@ -29,7 +26,7 @@ Numera Telegram mcp reads and searches chats, sends messages, handles media, and
 
 ## Releases and tags
 
-The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.15.2` upgrades `numera-grammers-secret-chat` to `v1.0.3` (`225bf8566cd36388343ef087ac6898e06dd1fad9`) for shared batch stall tracking (`60s` `WorkKind::File` window) and pure-Rust audio metadata sniffing; fills omitted audio `duration`, `title`, `performer`, and safe JPEG cover-art thumbnails (`<= 320px`, `<= 20,000 B`) across `send_secret_media` and `send_secret_batch` (with bounded `ffprobe`/`ffmpeg` fallback for codecs outside ID3v2/FLAC); and clarifies Safeguard owner-approval behavior in `get_file_roots_status`. Earlier releases appear in [docs/api-coverage.md](docs/api-coverage.md#upstream-sync).
+The tag badge follows [GitHub tags](https://github.com/KiaroSama/Numera-Telegram-mcp/tags), and [GitHub Releases](https://github.com/KiaroSama/Numera-Telegram-mcp/releases) publishes signed platform archives with checksums, signatures, and build provenance ([verification steps](docs/INSTALL.md#build-or-obtain-a-native-artifact)). Release `3.20.0` ships the full Wave 0–8 audit improvements: split `crates/ci` workspace crate, lock-free state cache and hot-path optimizations (up to 2.87x faster taint hashing, 1.75x faster ICC scaling with `i32` overflow fix), chunked multi-part downloads/uploads with active transfer metrics, pure-Rust audio metadata and cover-art fallback on cloud `send_file`, shared `<tg-emoji>` HTML rewriting, unified `chat_id`/`secret_chat_id` alias normalization, mixed encrypted + external-document batch saves, throttled MCP `notifications/progress`, embedded operator-skill `prompts`, read-only `doctor` CLI, human-terminal `safeguard` CLI, `docs/architecture.md`, and refreshed docs/skills/badges. Earlier releases appear in [docs/api-coverage.md](docs/api-coverage.md#upstream-sync).
 
 ## Install
 
@@ -152,13 +149,13 @@ On first open of an account with a supported legacy secret-chat store, the serve
 
 ## Numera Telegram Operator plugin
 
-This checkout contains the `numera-telegram-operator` 3.15.2 plugin. In Claude Code 2.1.275 or later, install it in one step with `/plugin install numera-telegram-operator --marketplace KiaroSama/Numera-Telegram-mcp`. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
+This checkout contains the `numera-telegram-operator` 3.20.0 plugin. In Claude Code 2.1.275 or later, install it in one step with `/plugin install numera-telegram-operator --marketplace KiaroSama/Numera-Telegram-mcp`. It keeps the same six workflow skills and declarative client routes; see the installation guide for the available routes and their verification limits. The skills cover chat migration, backup and restore, access audits, bot and Mini App reconstruction, full bot cloning with parity checks, and reproducing message formatting and custom emoji. The plugin bundles no MCP server configuration. [Configure the MCP server separately](#connect-an-mcp-client) and authorize the account. For plugin setup, see [installation](docs/operator-plugin.md).
 
 ## Docker
 
 ```bash
-docker build --tag Numera-Telegram-mcp:local .
-docker run --rm -i --env-file .env --volume Numera-Telegram-mcp-state:/data Numera-Telegram-mcp:local serve
+docker build --tag numera-telegram-mcp:local .
+docker run --rm -i --env-file .env --volume numera-telegram-mcp-state:/data numera-telegram-mcp:local serve
 ```
 
 Keep the state volume when replacing the container. For a shared HTTPS service, set the token and certificate paths before running `docker compose up --build -d`. Compose mounts the certificate and key read-only, binds port `8765` to loopback, and keeps private state in its `telegram-state` volume. See [Docker installation](docs/INSTALL.md#docker).

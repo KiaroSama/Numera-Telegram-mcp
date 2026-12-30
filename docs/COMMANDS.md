@@ -10,21 +10,23 @@ Telegram permissions and file-root restrictions apply regardless of tool annotat
 | Command | Purpose |
 | --- | --- |
 | `Numera-Telegram-mcp serve` | MCP over stdio |
-| `Numera-Telegram-mcp --config PATH ...` | Explicit private configuration for headless clients |
-| `Numera-Telegram-mcp login --env-file PATH --account LABEL` | Staged login bound to its selected configuration |
-| `Numera-Telegram-mcp session-validate` | Validate a legacy authorization read from stdin without network |
-| `Numera-Telegram-mcp session-health --env-file PATH --key KEY --json [--probe]` | Check an open session through the shared service. `--probe` also checks unopened accounts and uses a locked, read-only Telegram connection if the service is absent or refuses the connection. |
-| `Numera-Telegram-mcp rename-account --from LABEL --to LABEL` | Recoverable private-state rename |
-| `Numera-Telegram-mcp rename-account --from LABEL --to LABEL --env-file FILE --key KEY` | Rename the exact configuration key and private state in one recoverable transaction |
-| `Numera-Telegram-mcp remove-account --account LABEL --env-file FILE --key KEY` | Archive private account records and remove the exact file-owned configuration key |
 | `Numera-Telegram-mcp serve --http 127.0.0.1:8765` | Authenticated shared `/mcp` service |
+| `Numera-Telegram-mcp supervise` | Supervised local HTTP/stdio service with single-instance lock |
+| `Numera-Telegram-mcp manage` | Interactive native account and configuration manager |
 | `Numera-Telegram-mcp bridge` | Attach a stdio client to the shared service |
-| `Numera-Telegram-mcp login --account LABEL` | Interactive native authorization |
+| `Numera-Telegram-mcp --config PATH ...` | Explicit private configuration for headless clients |
+| `Numera-Telegram-mcp login --account LABEL [--env-file PATH]` | Interactive native authorization bound to the selected configuration |
+| `Numera-Telegram-mcp session-validate` | Validate a legacy authorization read from stdin without network |
+| `Numera-Telegram-mcp session-health --env-file PATH --key KEY --json [--probe]` | Check an open session through the shared service. `--probe` also checks unopened accounts using a locked, read-only Telegram connection when needed. |
+| `Numera-Telegram-mcp rename-account --from LABEL --to LABEL [--env-file FILE --key KEY]` | Recoverable private-state and optional configuration-key rename |
+| `Numera-Telegram-mcp remove-account --account LABEL --env-file FILE --key KEY` | Archive private account records and remove the exact file-owned configuration key |
 | `Numera-Telegram-mcp accounts --json` | Credential-free account inventory |
-| `Numera-Telegram-mcp health --json` | Local readiness evidence |
+| `Numera-Telegram-mcp health --json` | Local readiness evidence with non-sensitive numeric metrics |
+| `Numera-Telegram-mcp doctor [--json]` | Read-only environment, media tool, state, and custody diagnostics |
 | `Numera-Telegram-mcp state-path` | Actual private state directory |
 | `Numera-Telegram-mcp bind-address` | Resolved shared-service address from the selected configuration |
 | `Numera-Telegram-mcp approve FINGERPRINT` | Separate human-terminal approval |
+| `Numera-Telegram-mcp safeguard pending\|grants\|folders\|bypass` | Human-terminal Safeguard grant inspection and management |
 | `Numera-Telegram-mcp emoji-studio sheet`, `gif`, `index`, `refresh`, `nearest` | Actual emoji images, animation and visual search |
 | `Numera-Telegram-mcp emoji-studio lines`, `insert` | Inspect and compose messages through authenticated MCP |
 | `Numera-Telegram-mcp emoji-studio accuracy --catalog PATH` | Read-only local accuracy measurement |
@@ -322,7 +324,7 @@ Check the installed binary's `--help` for CLI arguments. Both helpers bypass the
 | `get_file_roots_status` | None | Yes |
 | `get_ghost_mode` | None | Yes |
 | `get_messages_after` | `chat_id` | Yes |
-| `get_messages_after_batch` | `checkpoints` | Yes |
+| `get_messages_after_batch` | None | Yes |
 | `incoming_feed_status` | None | Yes |
 | `list_accounts` | None | Yes |
 | `list_chat_commands` | `chat_id` | Yes |
@@ -361,7 +363,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
 | `answer_reply_button` | `chat_id`, `button_index`, `expect_text` | No |
-| `buy_paid_media` | `chat_id` + `message_id` or `message_link` | No |
+| `buy_paid_media` | None | No |
 | `cancel_scheduled_message` | `chat_id`, `message_id` | No |
 | `clear_draft` | `chat_id` | No |
 | `click_button` | `chat_id`, `message_id`, `button_index` | No |
@@ -400,7 +402,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `inspect_custom_emoji` | `chat_id`, `message_id` | Yes |
 | `inspect_message` | `chat_id`, `message_id` | Yes |
 | `inspect_messages` | `chat_id` | Yes |
-| `inspect_paid_media` | `chat_id` + `message_id` or `message_link` | Yes |
+| `inspect_paid_media` | None | Yes |
 | `list_calls` | None | Yes |
 | `list_disappearing_media` | `chat_id` | Yes |
 | `list_inline_buttons` | `chat_id` | Yes |
@@ -435,7 +437,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `send_reaction` | `chat_id`, `message_id` | No |
 | `send_scheduled_message` | `chat_id`, `message` | No |
 | `send_scheduled_messages_now` | `chat_id`, `message_ids` | No |
-| `send_sticker` | `chat_id`, `file_path` (`.webp`, `.webm`, `.tgs`) | No |
+| `send_sticker` | `chat_id`, `file_path` | No |
 | `send_typing` | `chat_id` | No |
 | `send_voice` | `chat_id`, `file_path` | No |
 | `set_default_send_as` | `chat_id`, `send_as` | No |
@@ -500,27 +502,27 @@ stay within configured roots.
 | `send_secret_contact` | `chat_id`, `phone_number`, `first_name` | No |
 | `send_secret_batch` | `chat_id`, `items` | No |
 | `read_secret_messages` | `chat_id` | Yes |
-| `save_secret_media` | `chat_id`, `message_id` | No |
+| `save_secret_media` | `chat_id` | No |
 | `forward_secret_media` | `from_chat_id`, `message_id`, `to_chat_id` | No |
 
 #### Timed ephemeral messaging (2)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
-| `send_timed_secret_message` | `chat_id`, `message`, `ttl_seconds` | No |
-| `send_timed_secret_media` | `chat_id`, `file_path`, `ttl_seconds` | No |
+| `send_timed_secret_message` | `chat_id`, `message`, `seconds` | No |
+| `send_timed_secret_media` | `chat_id`, `file_path`, `seconds` | No |
 
 #### Actions and search (6)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
-| `delete_secret_message` | `chat_id`, `message_ids` | No |
-| `clear_secret_history` | `chat_id` | No |
+| `delete_secret_message` | `chat_id`, `message_id` | No |
+| `clear_secret_history` | `chat_id`, `confirm_chat_id` | No |
 | `mark_secret_read` | `chat_id` | No |
 | `send_secret_typing` | `chat_id` | No |
-| `search_secret_messages` | `query` | Yes |
-| `copy_into_secret_chat` | `from_chat_id`, `message_id`, `to_secret_chat_id` | No |
-| `send_secret_screenshot_notification` | `chat_id` (`message_ids` optional) | No |
+| `search_secret_messages` | `chat_id`, `query` | Yes |
+| `copy_into_secret_chat` | `from_chat_id`, `message_id`, `to_chat_id` | No |
+| `send_secret_screenshot_notification` | `chat_id` | No |
 
 #### Auto-save, deletion and export (6)
 
@@ -530,23 +532,23 @@ stay within configured roots.
 | `stop_secret_auto_save` | None | No |
 | `delete_secret_chat` | `secret_chat_id` | No |
 | `delete_secret_chat_both_sides` | `secret_chat_id` | No |
-| `delete_saved_secret_messages` | `chat_id` | No |
-| `export_secret_chat` | `chat_id` | No |
+| `delete_saved_secret_messages` | `secret_chat_id` | No |
+| `export_secret_chat` | `secret_chat_id` | No |
 
 #### Custody, pause, delivery and backend control (9)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
-| `configure_secret_backend` | None | No |
+| `configure_secret_backend` | `mode` | No |
 | `get_secret_backend_status` | None | Yes |
-| `pause_secret_chat` | `chat_id` | No |
-| `get_secret_pause_status` | `chat_id` | Yes |
-| `check_secret_custody` | None | Yes |
-| `resume_secret_chat` | `chat_id` | No |
+| `pause_secret_chat` | `secret_chat_id` | No |
+| `get_secret_pause_status` | `secret_chat_id` | Yes |
+| `check_secret_custody` | None | No |
+| `resume_secret_chat` | `secret_chat_id` | No |
 | `retry_pending_secret_messages` | `secret_chat_id` | No |
 | `set_secret_accepting_requests` | `enabled` | No |
-| `list_secret_deliveries` | `chat_id` | Yes |
-| `acknowledge_secret_delivery` | `chat_id`, `seq_no` | No |
-| `receive_secret_media` | `chat_id`, `message_id` | No |
+| `list_secret_deliveries` | `secret_chat_id` | Yes |
+| `acknowledge_secret_delivery` | `secret_chat_id`, `seq_no` | No |
+| `receive_secret_media` | `secret_chat_id`, `message_id`, `max_bytes` | No |
 | `inspect_secret_media` | `secret_chat_id`, `message_id` | No |
 | `transcribe_secret_voice` | `secret_chat_id`, `message_id` | No |

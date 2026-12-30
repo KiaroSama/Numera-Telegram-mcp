@@ -66,7 +66,7 @@ silently, and each is now a test:
   translation of a field nobody asked to change;
 - `type` keeps its published spelling, and a quote or a list item stays NESTED blocks
   rather than becoming a bare string, because a caller can switch on both;
-- **formatting is re-emitted as markers** — `**bold**`, `[label](url)`, `$maths$`,
+- **formatting is re-emitted as markers** — `**bold**`, `` `[label](url)` ``, `$maths$`,
   `||spoiler||` and `glyph<tg-emoji id=N>` — because the text of a cell is not the whole
   of what the cell says. Dropping them would have lost every custom-emoji id, the exact
   loss an earlier fix in this project was written for.
@@ -90,3 +90,10 @@ capability lost — and unnecessary once the fetch was found.
 **Read the content off the ordinary message.** Not possible, and this is the part of the
 old explanation that survives: there is no rich content type on a message object. The
 fetch is not an optimisation, it is the only route.
+
+## Current Rust implementation addendum (2026-12-30)
+
+The historical Python module `numera_telegram_mcp/rich_blocks.py` was replaced by native Rust
+formatting and rich-block handling in `src/text_fidelity.rs`, `src/backend/login.rs`, and
+`src/tools/messaging/`. Shared `<tg-emoji>` HTML rewriting preserves UTF-16 offsets and
+custom-emoji document IDs across both cloud and secret-chat sends while skipping code blocks.

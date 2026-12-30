@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-ci"
-version = "3.15.2"
+version = "3.20.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -2175,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-mcp"
-version = "3.15.2"
+version = "3.20.0"
 dependencies = [
  "aes",
  "aes-gcm",

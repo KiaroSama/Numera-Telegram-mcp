@@ -1,8 +1,8 @@
 # Fidelity checks
 text_fidelity is the exact entity anchor; cleaned text is presentation. Offsets
-count UTF-16, not Unicode characters. A + non-BMP face + B: A0, face1 length2,
+count UTF-16, not Unicode characters. A + non-BMP face + B: A at 0, face at 1 (length 2),
 B3. Insertion before B shifts from unit3, not Unicode scalar index2. Keep graphemes.
-ID5934007978150595964 remains a string. Validate bounded ranges, complete fields,
+ID `5934007978150595964` remains a string. Validate bounded ranges, complete fields,
 Telegram-allowed nesting and unchanged links/spoilers/quotes. Never discard an
 entity merely because emoji is added.
 Rich blocks are separate content, not entities. Copy can preserve what ordinary

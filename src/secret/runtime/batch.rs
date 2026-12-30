@@ -245,6 +245,13 @@ impl SecretRuntime {
                                 }));
                             }
                             index = run_end;
+                            crate::server::request_context::report_progress(
+                                sent as f64,
+                                Some(end_index.saturating_sub(start_index) as f64),
+                                "batch_sending",
+                                false,
+                            )
+                            .await;
                             continue;
                         }
                         Err(error) => {
@@ -285,6 +292,13 @@ impl SecretRuntime {
                 }
             }
             index += 1;
+            crate::server::request_context::report_progress(
+                (index.saturating_sub(start_index)) as f64,
+                Some(end_index.saturating_sub(start_index) as f64),
+                "batch_sending",
+                false,
+            )
+            .await;
         }
         let _ = required_int(&json!({"chat_id": id}), "chat_id");
         let mut out = json!({

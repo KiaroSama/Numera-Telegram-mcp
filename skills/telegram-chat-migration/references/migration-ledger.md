@@ -11,7 +11,7 @@ acknowledgement -> unconfirmed -> inspect/reconcile. Unique observed match can
 confirm; no match does not prove failed send. Ambiguity remains stopped. No
 exactly-once guarantee from a text match.
 
-Synthetic example: album[41,42] spans pages; collect both. copied2 is not a mapping;
+Synthetic example: album `[41, 42]` spans pages; collect both. `copied: 2` is not a mapping;
 observe destination[81,82] before checkpoint42. Timeout on43 stops, never blind
 resend. Reply44->41 needs destination81 and actual reply-capable route; otherwise
 report/agree the gap before posting.

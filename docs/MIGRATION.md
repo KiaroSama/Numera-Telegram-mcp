@@ -18,7 +18,7 @@ The native secret-chat integration for `v3.1.0` has since merged into `main`.
 - Review upstream changes and dependency documentation.
 - Use the [locked `numera-grammers-secret-chat` backend](../Cargo.lock) for native MTProto 2.0 secret chats, without the legacy
   Python runtime. The native server exposes 418 tools: 372 cloud tools and all
-  35 [secret-chat tools](COMMANDS.md#secret-chat-tools), including `accept_secret_chat`
+  46 [secret-chat tools](COMMANDS.md#secret-chat-tools), including `accept_secret_chat`
   and automatic incoming `ChatRequested` acceptance.
 
 ## Approval channels and owner controls
@@ -206,8 +206,8 @@ with a bounded `InvokeWithoutUpdates` request. Backup, migration and custody
 initialization must then succeed before the normal update consumer starts. A failure
 refuses that startup. Keep the original files and backups private. Do not
 delete them to bypass an error. The automatic importer covers supported legacy
-layouts only. Use [`check_secret_custody`](COMMANDS.md#custody-pause-delivery-and-backend-control-9)
-to check custody status.
+layouts only. Use [`check_secret_custody`](COMMANDS.md#custody-pause-delivery-and-backend-control-13)
+to run a custody sweep (note: it is non-read-only and can pause compromised chats).
 
 ### Upgrading historical encrypted authorization bindings
 
@@ -410,7 +410,7 @@ features, permissions, network routing and server responses remain untested.
 - [Locked dependency versions and exact grammers and secret-chat revisions](../Cargo.lock)
 - [Numera Grammers Secret Chat source](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat)
 - [Official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
-- [Current upstream Numera Telegram mcp](https://github.com/chigwell/telegram-mcp)
+- [Current upstream chigwell/telegram-mcp](https://github.com/chigwell/telegram-mcp)
 - [CodeQL Rust build-mode support](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages#building-rust)
 - [CodeQL 2.27.2 Rust improvements](https://codeql.github.com/docs/codeql-overview/codeql-changelog/codeql-cli-2.27.2/#rust)
 

@@ -48,7 +48,7 @@ handle even when the retained file is made read-only before flushing.
 
 ## Preserve verification types
 
-The pre-migration Python baseline (commit `bd4b454c`) recorded the original suite inventory
+The pre-migration Python baseline (commit `bd4b454c`) recorded the original suite inventory. See [docs/architecture.md](docs/architecture.md) for the current Rust module map.
 and actual collected parameterized cases. The owner explicitly waived exact test-count
 parity: replace language-specific tests with meaningful Rust behavior tests. Do not
 inflate the count with repeated names, no-op tests or metadata-only assertions.

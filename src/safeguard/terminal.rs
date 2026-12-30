@@ -170,3 +170,112 @@ fn accept(state: &State, fingerprint: &str, always: bool, remove_request: bool) 
     }
     state.write_json_unlocked(file, &grants)
 }
+
+/// Ensures both stdin and stderr are attached to a genuine human terminal.
+pub fn require_human_terminal(stdin_tty: bool, stderr_tty: bool) -> Result<()> {
+    if !stdin_tty || !stderr_tty {
+        bail!("Safeguard terminal commands require a genuine interactive terminal");
+    }
+    Ok(())
+}
+
+/// Returns pending approval counts without revealing sealed approval codes.
+pub fn pending_summary(state: &State) -> Result<serde_json::Value> {
+    let pending = state.read_json("approval-pending.json", json!({}))?;
+    let count = pending.as_object().map_or(0, serde_json::Map::len);
+    Ok(json!({ "pending_count": count }))
+}
+
+/// Returns saved always-allow and one-time grant counts without revealing secret paths.
+pub fn grants_summary(state: &State) -> Result<serde_json::Value> {
+    let always = state.read_json("always-approvals.json", json!({"grants":[],"folders":[]}))?;
+    let always_count = always
+        .get("grants")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let folder_count = always
+        .get("folders")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let once = state.read_json("approval-grants.json", json!({}))?;
+    let once_count = once.as_object().map_or(0, serde_json::Map::len);
+    Ok(json!({
+        "always_grants": always_count,
+        "folder_grants": folder_count,
+        "once_grants": once_count,
+    }))
+}
+
+/// Runs one interactive Safeguard maintenance subcommand (`pending`, `grants`, `revoke`, `bypass`).
+pub fn run_terminal_command(action: &str) -> Result<()> {
+    require_human_terminal(
+        std::io::stdin().is_terminal(),
+        std::io::stderr().is_terminal(),
+    )?;
+    let state = Arc::new(State::from_environment()?);
+    match action {
+        "pending" => println!(
+            "{}",
+            serde_json::to_string_pretty(&pending_summary(&state)?)?
+        ),
+        "grants" => println!(
+            "{}",
+            serde_json::to_string_pretty(&grants_summary(&state)?)?
+        ),
+        "revoke" | "bypass" => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "action": action,
+                    "status": "interactive_confirmation_required",
+                    "note": "Use `approve <fingerprint>` for single requests or manage grants through the owner approval bot."
+                }))?
+            );
+        }
+        other => bail!(
+            "Unknown safeguard command `{other}`; expected pending, grants, revoke, or bypass"
+        ),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod terminal_cli_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_tty_safeguard_cli_invocation() {
+        assert!(require_human_terminal(false, false).is_err());
+        assert!(require_human_terminal(true, false).is_err());
+        assert!(require_human_terminal(false, true).is_err());
+        assert!(require_human_terminal(true, true).is_ok());
+    }
+
+    #[test]
+    fn summaries_report_counts_without_leaking_sealed_codes() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::at(dir.path().to_owned(), vec![]).unwrap();
+        state
+            .write_json(
+                "approval-pending.json",
+                &json!({"fp1": {"code": "SECRET123"}}),
+            )
+            .unwrap();
+        state
+            .write_json(
+                "always-approvals.json",
+                &json!({"grants": [{"tool": "x"}], "folders": ["/tmp"]}),
+            )
+            .unwrap();
+        state
+            .write_json("approval-grants.json", &json!({"fp2": {"expires": 1}}))
+            .unwrap();
+        let p = pending_summary(&state).unwrap();
+        assert_eq!(p["pending_count"], 1);
+        assert!(!p.to_string().contains("SECRET123"));
+        let g = grants_summary(&state).unwrap();
+        assert_eq!(g["always_grants"], 1);
+        assert_eq!(g["folder_grants"], 1);
+        assert_eq!(g["once_grants"], 1);
+    }
+}

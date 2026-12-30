@@ -404,7 +404,13 @@ pub fn health(account: Option<&str>) -> Result<Value> {
     if let Some(label) = account {
         validate_label(label)?;
     }
-    Ok(
-        json!({"ready":true,"backend":"grammers","state_accessible":true,"network_authorization":"not_probed","account":account,"version":env!("CARGO_PKG_VERSION")}),
-    )
+    Ok(json!({
+        "ready": true,
+        "backend": "grammers",
+        "state_accessible": true,
+        "network_authorization": "not_probed",
+        "account": account,
+        "version": env!("CARGO_PKG_VERSION"),
+        "metrics": crate::metrics::snapshot(),
+    }))
 }

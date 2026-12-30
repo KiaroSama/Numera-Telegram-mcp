@@ -24,6 +24,7 @@ pub use fingerprint::request_fingerprint;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+pub use terminal::run_terminal_command;
 
 pub use policy::{Category, Facts, PolicyDecision, categorize, decide};
 pub use terminal::approve_from_terminal;
@@ -532,6 +533,9 @@ impl Safeguard {
             | ChannelOutcome::Cancelled
             | ChannelOutcome::TimedOut
             | ChannelOutcome::AmbiguousDelivery => {
+                if outcome == ChannelOutcome::TimedOut {
+                    crate::metrics::inc_approval_timeouts();
+                }
                 terminal::remove_pending(&self.state, fingerprint)?
             }
             ChannelOutcome::Unsupported

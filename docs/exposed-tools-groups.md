@@ -27,17 +27,17 @@ or supergroup and refuses topic-only access.
 
 ## Secret-chat groups
 
-The [secret-chat catalogue](COMMANDS.md#secret-chat-tools) lists all 40 native
+The [secret-chat catalogue](COMMANDS.md#secret-chat-tools) lists all 46 native
 MTProto 2.0 tools from the [locked `numera-grammers-secret-chat` backend](../Cargo.lock):
 
 | Group | Tools |
 | --- | ---: |
-| [Lifecycle and status](COMMANDS.md#lifecycle-and-status-7) | 7 |
-| [Messaging and media](COMMANDS.md#messaging-and-media-5) | 5 |
+| [Lifecycle and status](COMMANDS.md#lifecycle-and-status-8) | 8 |
+| [Messaging and media](COMMANDS.md#messaging-and-media-10) | 10 |
 | [Timed ephemeral messaging](COMMANDS.md#timed-ephemeral-messaging-2) | 2 |
-| [Actions and search](COMMANDS.md#actions-and-search-6) | 6 |
+| [Actions and search](COMMANDS.md#actions-and-search-7) | 7 |
 | [Auto-save, deletion and export](COMMANDS.md#auto-save-deletion-and-export-6) | 6 |
-| [Custody, pause, delivery and backend control](COMMANDS.md#custody-pause-delivery-and-backend-control-9) | 9 |
+| [Custody, pause, delivery and backend control](COMMANDS.md#custody-pause-delivery-and-backend-control-13) | 13 |
 
 The same exposure filters apply to these tools. `read-only` hides the explicit
 `accept_secret_chat` mutation. Hiding it does not turn off automatic incoming

@@ -440,3 +440,41 @@ fn all_nullable_defaults_match_declared_argument_types() {
         }
     }
 }
+
+#[test]
+fn docs_commands_md_matches_tool_catalogue() {
+    let doc = std::fs::read_to_string("docs/COMMANDS.md").unwrap();
+    let tools = super::catalogue::catalogue_for_mode("all").unwrap();
+    for tool in &tools {
+        let req = tool
+            .input_schema
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|r| format!("`{r}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let req_col = if req.is_empty() { "None" } else { &req };
+        let ro_col = if tool
+            .annotations
+            .as_ref()
+            .and_then(|a| a.read_only_hint)
+            .unwrap_or(false)
+        {
+            "Yes"
+        } else {
+            "No"
+        };
+        let expected_row = format!("| `{}` | {req_col} | {ro_col} |", tool.name);
+        assert!(
+            doc.contains(&expected_row),
+            "docs/COMMANDS.md missing exact row: {expected_row}"
+        );
+    }
+    assert!(doc.contains("| `check_secret_custody` | None | No |"));
+}

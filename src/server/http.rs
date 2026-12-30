@@ -538,9 +538,13 @@ pub(super) async fn health(
     Query(query): Query<HashMap<String, String>>,
 ) -> axum::Json<Value> {
     let Some(label) = query.get("account") else {
-        return axum::Json(
-            json!({"ready":true,"backend":"grammers","pid":std::process::id(),"accounts":crate::backend::accounts_snapshot().ok()}),
-        );
+        return axum::Json(json!({
+            "ready": true,
+            "backend": "grammers",
+            "pid": std::process::id(),
+            "accounts": crate::backend::accounts_snapshot().ok(),
+            "metrics": crate::metrics::snapshot(),
+        }));
     };
     let probe = query.get("probe").map(String::as_str) == Some("1");
     let requested_key = query.get("config_key").map(String::as_str);

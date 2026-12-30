@@ -499,6 +499,62 @@ pub fn display_text(raw: Option<&str>, max_length: usize) -> String {
     display_text_status(raw, max_length).0
 }
 
+pub const CUSTOM_EMOJI_LINK_PREFIX: &str = "tg://numera-secret-emoji/";
+
+/// Rewrites `<tg-emoji emoji-id="...">...</tg-emoji>` tags outside `<code>`/`<pre>`
+/// blocks into temporary `<a href="tg://numera-secret-emoji/<id>">` anchors so
+/// `grammers_client::parsers::parse_html_message` preserves exact UTF-16 offsets.
+pub fn rewrite_tg_emoji_tags(input: &str) -> anyhow::Result<String> {
+    use anyhow::Context;
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static TG_EMOJI: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?is)<tg-emoji\b[^>]*\bemoji-id\s*=\s*(?:"([0-9]+)"|'([0-9]+)')[^>]*>(.*?)</tg-emoji>"#,
+        )
+        .expect("tg-emoji tag pattern")
+    });
+    static CODE_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?is)<(pre|code)\b[^>]*>.*?</(?:pre|code)>"#).expect("code block pattern")
+    });
+    if !input.contains('<') || !input.to_ascii_lowercase().contains("tg-emoji") {
+        return Ok(input.to_owned());
+    }
+    let protected: Vec<(usize, usize)> = CODE_BLOCK
+        .find_iter(input)
+        .map(|m| (m.start(), m.end()))
+        .collect();
+    let mut out = String::with_capacity(input.len());
+    let mut last = 0;
+    for caps in TG_EMOJI.captures_iter(input) {
+        let whole = caps.get(0).expect("full match");
+        if protected
+            .iter()
+            .any(|&(s, e)| whole.start() >= s && whole.end() <= e)
+        {
+            continue;
+        }
+        let id_str = caps
+            .get(1)
+            .or_else(|| caps.get(2))
+            .map(|m| m.as_str())
+            .unwrap_or("");
+        let id: i64 = id_str
+            .parse()
+            .ok()
+            .filter(|n| *n > 0)
+            .context("tg-emoji emoji-id must be a positive 64-bit integer")?;
+        let inner = caps.get(3).map(|m| m.as_str()).unwrap_or("");
+        out.push_str(&input[last..whole.start()]);
+        out.push_str(&format!(
+            r#"<a href="{CUSTOM_EMOJI_LINK_PREFIX}{id}">{inner}</a>"#
+        ));
+        last = whole.end();
+    }
+    out.push_str(&input[last..]);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

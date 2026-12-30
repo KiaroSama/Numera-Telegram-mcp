@@ -34,3 +34,11 @@ catch those gaps before and after the switch.
 `send_voice`, `send_sticker` and `send_gif` keep their public names and use the
 same kind resolution. Stickers and video notes still reject captions because
 neither has a caption field in the protocol.
+
+## Current Rust implementation addendum (2026-12-30)
+
+The native Rust implementation lives in `src/media_prep.rs`, `src/secret/runtime/media_prep.rs`,
+and `src/tools/messaging/media/uploads.rs`, backed by `numera-grammers-secret-chat` v1.0.3
+(`https://github.com/KiaroSama/Numera-Grammers-Secret-Chat`). Explicit voice-note (`as_voice`)
+and round video-note (`as_video_note`) transcoding via bounded `ffmpeg`/`ffprobe` now ships
+with metadata stripping (`-map_metadata -1`) and Android-safe JPEG thumbnails.

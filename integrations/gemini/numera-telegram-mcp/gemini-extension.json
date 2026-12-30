@@ -1,6 +1,6 @@
 {
   "name": "Numera-Telegram-mcp",
-  "version": "3.15.2",
+  "version": "3.20.0",
   "description": "Connect to the authenticated native Rust Numera Telegram mcp service. Configure its bearer token privately.",
   "mcpServers": {
     "Numera-Telegram-mcp": {

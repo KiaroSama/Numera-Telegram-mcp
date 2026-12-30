@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "Numera-Telegram-mcp": {
-      "command": "C:/path/to/Numera-Telegram-mcp/target/release/Numera-Telegram-mcp.exe",
+      "command": "C:/path/to/Numera-Telegram-mcp/bin/Numera-Telegram-mcp.exe",
       "args": [
         "--config",
         "C:/path/to/Numera-Telegram-mcp/.env",

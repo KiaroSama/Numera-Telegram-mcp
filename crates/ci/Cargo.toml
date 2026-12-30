@@ -1,6 +1,6 @@
 [package]
 name = "numera-telegram-ci"
-version = "3.15.2"
+version = "3.20.0"
 edition = "2024"
 rust-version = "1.101.0"
 description = "Lightweight CI evidence, coverage, privacy, and publication helper for Numera Telegram mcp"

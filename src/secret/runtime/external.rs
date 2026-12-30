@@ -289,6 +289,8 @@ impl SecretRuntime {
         let dest = path(args, "destination");
         let mut pairs = Vec::with_capacity(raw_ids.len());
         let mut meta = Vec::with_capacity(raw_ids.len());
+        let mut ext_items = Vec::new();
+        let mut ordered_slots: Vec<Result<(usize, bool)>> = Vec::with_capacity(raw_ids.len());
         let mut seen_ids = std::collections::HashSet::with_capacity(raw_ids.len());
         let mut reserved = std::collections::HashSet::with_capacity(raw_ids.len());
         for raw in raw_ids {
@@ -305,21 +307,6 @@ impl SecretRuntime {
                     .pending_stored_media(id, msg_id, honour)?
                     .ok_or(history_err)?,
             };
-            let StoredSecretMedia::Encrypted(reference) = stored else {
-                bail!(
-                    "message_ids concurrent save currently supports encrypted media; save external documents individually"
-                );
-            };
-            let media = {
-                use grammers_tl_types::Deserializable;
-                numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
-                    reference.media_bytes(),
-                )
-                .ok()
-            };
-            let fname =
-                super::super::history::format::media_filename(id, msg_id, media.as_ref(), None);
-            let mut target = export::output(&self.state, dest, &fname)?;
             let reserve_key = |p: &Path| {
                 let s = p.to_string_lossy();
                 if cfg!(windows) {
@@ -328,30 +315,99 @@ impl SecretRuntime {
                     s.into_owned()
                 }
             };
-            let mut attempt = 0u32;
-            while crate::secret::plain_file(&target)? || reserved.contains(&reserve_key(&target)) {
-                let suffix = if attempt == 0 {
-                    msg_id.to_string()
-                } else {
-                    format!("{msg_id}-{attempt}")
-                };
-                let unique = super::super::history::meta::disambiguate_filename(&fname, &suffix);
-                target = export::output(&self.state, dest, &unique)?;
-                attempt += 1;
+            match stored {
+                StoredSecretMedia::Encrypted(reference) => {
+                    let media = {
+                        use grammers_tl_types::Deserializable;
+                        numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
+                            reference.media_bytes(),
+                        )
+                        .ok()
+                    };
+                    let fname = super::super::history::format::media_filename(
+                        id,
+                        msg_id,
+                        media.as_ref(),
+                        None,
+                    );
+                    let mut target = export::output(&self.state, dest, &fname)?;
+                    let mut attempt = 0u32;
+                    while crate::secret::plain_file(&target)?
+                        || reserved.contains(&reserve_key(&target))
+                    {
+                        let suffix = if attempt == 0 {
+                            msg_id.to_string()
+                        } else {
+                            format!("{msg_id}-{attempt}")
+                        };
+                        let unique =
+                            super::super::history::meta::disambiguate_filename(&fname, &suffix);
+                        target = export::output(&self.state, dest, &unique)?;
+                        attempt += 1;
+                    }
+                    reserved.insert(reserve_key(&target));
+                    let slot_idx = pairs.len();
+                    pairs.push((reference, target));
+                    meta.push((msg_id, ttl));
+                    ordered_slots.push(Ok((slot_idx, false)));
+                }
+                StoredSecretMedia::ExternalDocument(document) => {
+                    let fname = external_document_filename(id, msg_id, &document);
+                    let mut target = export::output(&self.state, dest, &fname)?;
+                    let mut attempt = 0u32;
+                    while crate::secret::plain_file(&target)?
+                        || reserved.contains(&reserve_key(&target))
+                    {
+                        let suffix = if attempt == 0 {
+                            msg_id.to_string()
+                        } else {
+                            format!("{msg_id}-{attempt}")
+                        };
+                        let unique =
+                            super::super::history::meta::disambiguate_filename(&fname, &suffix);
+                        target = export::output(&self.state, dest, &unique)?;
+                        attempt += 1;
+                    }
+                    reserved.insert(reserve_key(&target));
+                    let slot_idx = ext_items.len();
+                    ext_items.push((document, target, msg_id, ttl));
+                    ordered_slots.push(Ok((slot_idx, true)));
+                }
             }
-            reserved.insert(reserve_key(&target));
-            pairs.push((reference, target));
-            meta.push((msg_id, ttl));
         }
-        let saved_paths = self
-            .manager
-            .save_files_concurrent(pairs)
-            .await
-            .map_err(|error| map_media_error(error, MAX_BYTES, true))?;
         let strip_watermark = args["strip_watermark"].as_bool().unwrap_or(false);
-        let results: Vec<Value> = meta
+        let saved_encrypted = if pairs.is_empty() {
+            Vec::new()
+        } else {
+            self.manager
+                .save_files_concurrent(pairs)
+                .await
+                .map_err(|error| map_media_error(error, MAX_BYTES, true))?
+        };
+        let mut ext_results = Vec::with_capacity(ext_items.len());
+        for (document, target, msg_id, ttl) in ext_items {
+            let saved_path = self
+                .manager
+                .save_external_document(id, &document, &target, MAX_BYTES)
+                .await
+                .map_err(|error| map_media_error(error, MAX_BYTES, true))?;
+            let mut item = json!({
+                "message_id": msg_id,
+                "message_id_str": msg_id.to_string(),
+                "saved": true,
+                "path": saved_path,
+                "external_document": true,
+            });
+            if ttl > 0 {
+                item["self_destructs_after_seconds"] = json!(ttl);
+                item["timed_media"] = json!(true);
+                item["can_be_saved"] = json!(false);
+            }
+            ext_results.push(item);
+        }
+        let enc_results: Vec<Value> = meta
             .into_iter()
-            .zip(saved_paths)
+            .zip(saved_encrypted)
             .map(|((msg_id, ttl), saved_path)| {
                 let mut item = json!({
                     "message_id": msg_id,
@@ -383,6 +439,15 @@ impl SecretRuntime {
                 item
             })
             .collect();
+        let mut results = Vec::with_capacity(ordered_slots.len());
+        for slot in ordered_slots {
+            let (idx, is_ext) = slot?;
+            if is_ext {
+                results.push(ext_results[idx].clone());
+            } else {
+                results.push(enc_results[idx].clone());
+            }
+        }
         Ok(json!({
             "chat_id": super::arguments::lifted(id),
             "secret_chat_id": id,

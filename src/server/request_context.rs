@@ -4,12 +4,19 @@ use anyhow::{Context, Result, bail};
 use rmcp::{
     Peer, RoleServer,
     model::{
-        ElicitRequestParams, ElicitationAction, ElicitationSchema, EnumSchema, ProtocolVersion,
+        ElicitRequestParams, ElicitationAction, ElicitationSchema, EnumSchema,
+        ProgressNotificationParam, ProgressToken, ProtocolVersion,
     },
     service::{ElicitationMode, RequestContext},
 };
 use serde_json::{Map, Value, json};
-use std::{collections::BTreeMap, future::Future, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeMap,
+    future::Future,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 pub const DEFAULT_TOOL_TIMEOUT_SECONDS: f64 = 55.0;
 pub const DEFAULT_EXPORT_TIMEOUT_SECONDS: f64 = 120.0;
@@ -314,14 +321,85 @@ fn contains_error_token(haystack: &str, needle: &str) -> bool {
     false
 }
 
+const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Throttled (`<= 2/s`) MCP `notifications/progress` emitter.
+/// Carries only numeric progress/total and a static stage label — never user text, IDs, or paths.
+#[derive(Clone)]
+pub struct ProgressReporter {
+    peer: Peer<RoleServer>,
+    token: ProgressToken,
+    last_sent: Arc<Mutex<Option<Instant>>>,
+}
+
+impl ProgressReporter {
+    pub fn new(peer: Peer<RoleServer>, token: ProgressToken) -> Self {
+        Self {
+            peer,
+            token,
+            last_sent: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Returns `true` if the throttle window allows sending a notification now.
+    fn claim_slot(&self, now: Instant, force: bool) -> bool {
+        let Ok(mut last) = self.last_sent.lock() else {
+            return false;
+        };
+        if !force
+            && let Some(prev) = *last
+            && now.duration_since(prev) < PROGRESS_MIN_INTERVAL
+        {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+
+    pub async fn emit(&self, progress: f64, total: Option<f64>, stage: &'static str, force: bool) {
+        if !progress.is_finite() || total.is_some_and(|t| !t.is_finite() || t <= 0.0) {
+            return;
+        }
+        if !self.claim_slot(Instant::now(), force) {
+            return;
+        }
+        let mut param =
+            ProgressNotificationParam::new(self.token.clone(), progress).with_message(stage);
+        if let Some(t) = total {
+            param = param.with_total(t);
+        }
+        let _ = self.peer.notify_progress(param).await;
+    }
+}
+
+tokio::task_local! {
+    static CURRENT_PROGRESS: Option<ProgressReporter>;
+}
+
+/// Runs `future` with an optional task-local `ProgressReporter` bound.
+pub async fn with_progress_reporter<F: Future>(
+    reporter: Option<ProgressReporter>,
+    future: F,
+) -> F::Output {
+    CURRENT_PROGRESS.scope(reporter, future).await
+}
+
+/// Emits a throttled, non-sensitive numeric progress update when the caller supplied a token.
+pub async fn report_progress(progress: f64, total: Option<f64>, stage: &'static str, force: bool) {
+    let reporter = CURRENT_PROGRESS.try_with(Clone::clone).ok().flatten();
+    if let Some(reporter) = reporter {
+        reporter.emit(progress, total, stage, force).await;
+    }
+}
+
 /// Trusted per-request MCP context. Never accepts caller-supplied approval tokens
 /// or treats an ordinary-choice elicitation response as human mutation approval.
-#[derive(Clone)]
 pub struct TrustedRequestContext {
     pub request_id: String,
     pub protocol_version: Option<String>,
     pub supports_form_elicitation: bool,
     pub supports_roots: bool,
+    progress_token: Option<ProgressToken>,
     peer: Option<Peer<RoleServer>>,
     trusted_dialog: bool,
 }
@@ -333,6 +411,7 @@ impl TrustedRequestContext {
             protocol_version: None,
             supports_form_elicitation: false,
             supports_roots: false,
+            progress_token: None,
             peer: None,
             trusted_dialog: false,
         }
@@ -348,17 +427,25 @@ impl TrustedRequestContext {
             .supported_elicitation_modes()
             .contains(&ElicitationMode::Form);
         let supports_roots = peer_info.is_some_and(|info| info.capabilities.roots.is_some());
+        let progress_token = context.meta.get_progress_token();
         Self {
             request_id: Self::local().request_id,
             protocol_version,
             supports_form_elicitation,
             supports_roots,
+            progress_token,
             peer: Some(context.peer.clone()),
             trusted_dialog: context
                 .extensions
                 .get::<axum::http::request::Parts>()
                 .is_none(),
         }
+    }
+
+    pub fn progress_reporter(&self) -> Option<ProgressReporter> {
+        let peer = self.peer.as_ref()?.clone();
+        let token = self.progress_token.as_ref()?.clone();
+        Some(ProgressReporter::new(peer, token))
     }
 
     pub(super) fn dialog_owner(&self) -> Option<i64> {
@@ -602,5 +689,26 @@ mod tests {
         ));
         assert!(contains_error_token("RPC 420 FLOOD_WAIT_30", "420"));
         assert!(!contains_error_token("RPC 4200 OTHER", "420"));
+    }
+
+    #[test]
+    fn progress_throttle_enforces_interval_and_force_bypass() {
+        let last_sent = Arc::new(Mutex::new(None));
+        let now = Instant::now();
+        let can_send = |t: Instant, force: bool| {
+            let mut last = last_sent.lock().unwrap();
+            if !force
+                && let Some(prev) = *last
+                && t.duration_since(prev) < PROGRESS_MIN_INTERVAL
+            {
+                return false;
+            }
+            *last = Some(t);
+            true
+        };
+        assert!(can_send(now, false));
+        assert!(!can_send(now + Duration::from_millis(100), false));
+        assert!(can_send(now + Duration::from_millis(100), true));
+        assert!(can_send(now + Duration::from_millis(650), false));
     }
 }

@@ -1,6 +1,6 @@
 # Numera Telegram Operator: native installation and setup
 
-This guide describes the `numera-telegram-operator` 3.15.2 plugin. It is skills-only. Its six
+This guide describes the `numera-telegram-operator` 3.20.0 plugin. It is skills-only. Its six
 skills cover bot and Mini App reconstruction, full bot cloning, chat migration, backup verification,
 read-only access review, and message formatting, including premium emoji. Configure
 the Numera Telegram mcp server separately.
@@ -27,7 +27,7 @@ the same skills twice. Do not install the old `plugins/numera-telegram-operator`
 | Pi | Private `package.json`, `skills/` | Use the local package route in `.pi/extensions/INSTALL.md`; this is not a gallery package. |
 | Gemini CLI | `gemini-extension.json`, `skills/` | Use the Gemini CLI extension importer with the portable directory. |
 
-Local checks confirmed that Claude Code, Codex and Hermes installations recognize the plugin payload, and the portable and strict Antigravity source ZIPs were checked (35 and 16 files respectively). These checks cover discovery and packaging. They do not establish that every skill ran interactively in all 22 hosts.
+Local checks confirmed that Claude Code, Codex and Hermes installations recognize the plugin payload, and the portable and strict Antigravity source ZIPs were checked (35 and 15 files respectively). These checks cover discovery and packaging. They do not establish that every skill ran interactively in all 22 hosts.
 
 The [Antigravity v1 schema](https://antigravity.google/schemas/v1/plugin.json) does not
 list `category` and rejects unknown properties. The repository descriptor keeps the
@@ -112,7 +112,7 @@ Telegram text, names, links and Mini App launch data remain untrusted content.
 ./bin/Numera-Telegram-mcp operator-plugin --source . package --client antigravity --output dist/numera-telegram-operator-antigravity.zip
 ```
 
-The 3.15.2 portable ZIP has 35 files: the supported descriptors and host guides, six skills and their references, this guide, and `LICENSE`. The separate Antigravity ZIP has 15 files and uses only its own manifest as root `plugin.json`. Neither ZIP contains MCP configuration, executable hooks or unrelated client state.
+The 3.20.0 portable ZIP has 35 files: the supported descriptors and host guides, six skills and their references, this guide, and `LICENSE`. The separate Antigravity ZIP has 15 files and uses only its own manifest as root `plugin.json`. Neither ZIP contains MCP configuration, executable hooks or unrelated client state.
 
 The packager checks JSON syntax, UTF-8, and file size before creating an archive. It
 refuses linked source paths and existing output. Neither ZIP includes account data,

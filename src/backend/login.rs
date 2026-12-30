@@ -4,7 +4,27 @@ pub fn parse_text(text: &str, mode: Option<&str>) -> Result<(String, Vec<Value>)
     let (text, entities) = match mode.unwrap_or("plain").to_ascii_lowercase().as_str() {
         "plain" | "none" | "" => (text.to_owned(), Vec::new()),
         "markdown" | "md" => grammers_client::parsers::parse_markdown_message(text),
-        "html" => grammers_client::parsers::parse_html_message(text),
+        "html" => {
+            let rewritten = crate::text_fidelity::rewrite_tg_emoji_tags(text)?;
+            let (plain, mut parsed) = grammers_client::parsers::parse_html_message(&rewritten);
+            for entity in &mut parsed {
+                if let grammers_tl_types::enums::MessageEntity::TextUrl(link) = entity
+                    && let Some(id_str) = link
+                        .url
+                        .strip_prefix(crate::text_fidelity::CUSTOM_EMOJI_LINK_PREFIX)
+                    && let Ok(document_id) = id_str.parse::<i64>()
+                    && document_id > 0
+                {
+                    *entity = grammers_tl_types::types::MessageEntityCustomEmoji {
+                        offset: link.offset,
+                        length: link.length,
+                        document_id,
+                    }
+                    .into();
+                }
+            }
+            (plain, parsed)
+        }
         _ => bail!("parse_mode must be plain, markdown or html"),
     };
     Ok((
@@ -192,4 +212,35 @@ fn prompt(message: &str) -> Result<String> {
         bail!("Login input closed; no session was saved");
     }
     Ok(value.trim().to_owned())
+}
+
+#[cfg(test)]
+mod parse_text_tests {
+    use super::parse_text;
+
+    #[test]
+    fn parse_text_converts_tg_emoji_in_html_and_skips_code_blocks() {
+        let html = "<b>Hi</b> <tg-emoji emoji-id=\"5368324170671202286\">\u{1F525}</tg-emoji> <code>&lt;tg-emoji emoji-id=\"123\"&gt;x&lt;/tg-emoji&gt;</code>";
+        let (text, entities) = parse_text(html, Some("html")).unwrap();
+        assert!(text.starts_with("Hi \u{1F525} "));
+        let has_bold = entities
+            .iter()
+            .any(|e| e["_"].as_str() == Some("messageEntityBold"));
+        let custom: Vec<_> = entities
+            .iter()
+            .filter(|e| e["_"].as_str() == Some("messageEntityCustomEmoji"))
+            .map(|e| {
+                (
+                    e["document_id"]
+                        .as_str()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .or_else(|| e["document_id"].as_i64()),
+                    e["offset"].as_i64(),
+                    e["length"].as_i64(),
+                )
+            })
+            .collect();
+        assert!(has_bold);
+        assert_eq!(custom, vec![(Some(5368324170671202286), Some(3), Some(2))]);
+    }
 }

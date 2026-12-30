@@ -129,6 +129,7 @@ async fn upload_part_with_retry(
             }
             Err(err) if attempt < MAX_PART_RETRIES => {
                 if let Some(secs) = flood_wait_seconds(&err) {
+                    crate::metrics::inc_flood_waits();
                     if secs > MAX_FLOOD_WAIT_SECS {
                         return Err(anyhow::Error::new(err)
                             .context("Upload hit a long FLOOD_WAIT; no message was sent"));
@@ -177,6 +178,7 @@ async fn download_part_with_retry(
             }
             Err(err) if attempt < MAX_PART_RETRIES => {
                 if let Some(secs) = flood_wait_seconds(&err) {
+                    crate::metrics::inc_flood_waits();
                     if secs > MAX_FLOOD_WAIT_SECS {
                         return Err(err);
                     }
@@ -299,6 +301,21 @@ fn strip_expected_size(location: &mut Value) -> Option<u64> {
         .filter(|size| *size > 0)
 }
 
+struct ActiveTransferGuard;
+
+impl ActiveTransferGuard {
+    fn start() -> Self {
+        crate::metrics::transfer_started();
+        Self
+    }
+}
+
+impl Drop for ActiveTransferGuard {
+    fn drop(&mut self) {
+        crate::metrics::transfer_finished();
+    }
+}
+
 impl Native {
     async fn download_chunks_ordered(
         &self,
@@ -319,6 +336,7 @@ impl Native {
             Ok(outcome) => outcome,
             Err(err) => {
                 if let Some(target_dc) = file_migrate_dc(&err) {
+                    crate::metrics::inc_file_migrations();
                     self.authorize_dc(target_dc).await?;
                     dc = target_dc;
                     download_part_with_retry(&self.0.client, dc, raw.as_ref(), 0)
@@ -474,6 +492,16 @@ impl Native {
                     return Err(err);
                 }
             }
+            if expected_size.is_some_and(|s| s > 1024 * 1024) || sink.total_bytes > 1024 * 1024 {
+                let total = expected_size.map(|s| s as f64);
+                crate::server::request_context::report_progress(
+                    sink.total_bytes as f64,
+                    total,
+                    "downloading",
+                    false,
+                )
+                .await;
+            }
             if sink.is_complete() {
                 set.abort_all();
                 break;
@@ -496,6 +524,7 @@ impl Native {
         if max_bytes == 0 || max_bytes > 512 * 1024 * 1024 {
             bail!("In-memory download byte budget must be within 1 byte and 512 MiB");
         }
+        let _active_transfer = ActiveTransferGuard::start();
         let expected_size = strip_expected_size(&mut location);
         let dc = location
             .as_object_mut()
@@ -555,6 +584,7 @@ impl Native {
             bail!("Upload source must be a nonempty regular file up to 4 GiB");
         }
         let size = meta.len();
+        let _active_transfer = ActiveTransferGuard::start();
         let big = size > BIG_FILE_THRESHOLD;
         let parts = size.div_ceil(CHUNK_SIZE as u64);
         let total_parts = i32::try_from(parts).context("Upload part count overflow")?;
@@ -576,6 +606,15 @@ impl Native {
             let mut buffer = vec![0u8; want];
             source.read_exact(&mut buffer).await?;
             total += buffer.len() as u64;
+            if size > 1024 * 1024 {
+                crate::server::request_context::report_progress(
+                    total as f64,
+                    Some(size as f64),
+                    "uploading",
+                    false,
+                )
+                .await;
+            }
             if let Some(ctx) = digest.as_mut() {
                 ctx.consume(&buffer);
             }
@@ -641,6 +680,7 @@ impl Native {
         if max_bytes == 0 || max_bytes > 4 * 1024 * 1024 * 1024 {
             bail!("Download byte budget must be within 1 byte and 4 GiB");
         }
+        let _active_transfer = ActiveTransferGuard::start();
         let path = self.0.state.resolve_download_file(destination)?;
         if path.exists() {
             bail!("Download destination already exists; it was not overwritten");

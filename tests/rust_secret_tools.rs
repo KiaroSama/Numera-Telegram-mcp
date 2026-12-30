@@ -177,7 +177,7 @@ fn cases() -> Vec<(&'static str, Category, Value)> {
         (
             "configure_secret_backend",
             Gated,
-            json!({"mode": "bounded", "records": 10, "bytes": 4096, "age_seconds": 1.5}),
+            json!({"mode": "ingress"}),
         ),
         ("get_secret_backend_status", Free, json!({})),
         ("pause_secret_chat", Gated, json!({"secret_chat_id": 42})),
@@ -421,12 +421,11 @@ async fn autosave_and_custody_forward_validated_options_and_normalized_ids() {
     let result = tools::call(
         &Echo,
         "configure_secret_backend",
-        &json!({"mode": "bounded", "records": 3, "bytes": 4096, "age_seconds": 1.5}),
+        &json!({"mode": "ingress"}),
     )
     .await
     .unwrap();
-    assert_eq!(result["params"]["mode"], "bounded");
-    assert_eq!(result["params"]["age_seconds"], 1.5);
+    assert_eq!(result["params"]["mode"], "ingress");
     let result = tools::call(&Echo, "export_secret_chat", &export_args())
         .await
         .unwrap();
@@ -487,7 +486,7 @@ async fn rejects_invalid_secret_arguments_before_invoking_backend() {
         (
             "configure_secret_backend",
             json!({"mode": "bounded", "records": 3, "bytes": 4096}),
-            "age_seconds",
+            "bounded custody",
         ),
         (
             "configure_secret_backend",

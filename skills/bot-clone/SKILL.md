@@ -36,7 +36,7 @@ For every message the bot produces, capture it as data, not as a screenshot-styl
 - `inspect_message` or `inspect_messages` for the raw text, entities with UTF-16 offsets and lengths, reply markup, media kind, edit history and sender.
 - `read_rich_message` when the message uses blocks beyond plain entities (tables, expandable quotes, code blocks).
 - `inspect_buttons` and `list_inline_buttons` for the keyboard (Phase 3 covers how to record it).
-- `inspect_custom_emoji` for each custom emoji ID, `preview_custom_emoji` to see what it looks like, and `download_rich_media` for photos, documents, stickers and animations. Keep IDs as strings.
+- `get_custom_emoji` (metadata/pack info) or `inspect_custom_emoji` for each custom emoji ID, `preview_custom_emoji` to inspect rendered artwork, and `download_rich_media` for photos, documents, stickers and animations. Keep IDs as strings.
 - Preserve exactly: line breaks, trailing spaces, RTL and bidi marks (RLM, RLI, PDI), zero-width non-joiners, non-BMP characters, caption-versus-text placement, link preview settings, spoilers and quotes. Offsets are UTF-16 code units; never recompute them from a string length in another encoding.
 - A custom emoji's fallback glyph says nothing about its artwork. Look at the preview image, and note the pack and ID. If the clone's owner lacks access to the original pack, record the closest visual match from their own packs and flag it as a substitution in the ledger.
 
@@ -47,7 +47,7 @@ Store the result in the Exact Copy table and keep the raw JSON for each message 
 Walk the bot as a graph. Start from `/start` and treat every distinct screen as a node and every action as an edge.
 
 1. Keep a queue of unvisited (screen, action) pairs. Visit each once; stop when the queue is empty or hits an unapproved action.
-2. Action tools: `press_inline_button` (always inspect first and use `button_index`, `expect_text` and a fresh `press_token`), `press_reply_button` for reply keyboards, `send_message` for typed input, `open_mini_app` for web app buttons. Use `wait_for_settled_message` after each action so edits and follow-up messages are captured, not only the first reply.
+2. Action tools: `click_button` (canonical; `press_inline_button` is a compatibility alias; always inspect first and use `button_index`, `expect_text` and a fresh `press_token`), `press_reply_button` for reply keyboards, `send_message` for typed input, `open_mini_app` for web app buttons. Use `wait_for_settled_message` after each action so edits and follow-up messages are captured, not only the first reply.
 3. For each edge record: did the bot edit the existing message or send a new one, did it show a callback alert or toast (and its text), did the keyboard change, did it ask for input, and what state it expects next.
 4. Cover on purpose: every pagination page including first and last, back and cancel loops, empty states, invalid input, too-long input, wrong media type, repeated presses, expired or stale buttons, and timeouts.
 5. Repeat the crawl for each role you are authorized to use. An admin or owner path stays unprobed unless the user supplies that account and consents to each effect.

@@ -19,11 +19,13 @@ enum Command {
     Bridge,
     /// Serve MCP over stdin/stdout or an authenticated HTTP/TLS endpoint.
     Serve {
+        /// Loopback or TLS-protected HTTP bind address (omit for stdio).
         #[arg(long)]
         http: Option<std::net::SocketAddr>,
     },
     /// Supervise the MCP server with private log rotation and interactive takeover.
     Supervise {
+        /// Loopback or TLS-protected HTTP bind address (omit for stdio).
         #[arg(long)]
         http: Option<std::net::SocketAddr>,
         /// Disable writing runtime diagnostics to a private launcher log file.
@@ -38,16 +40,22 @@ enum Command {
     },
     /// Authorize a Telegram account using an interactive terminal.
     Login {
+        /// Target account label to authorize or replace.
         #[arg(long, default_value = "default")]
         account: String,
+        /// Path to the private configuration file receiving the session.
         #[arg(long)]
         env_file: Option<std::path::PathBuf>,
+        /// Existing environment key being replaced during re-authorization.
         #[arg(long)]
         replace_key: Option<String>,
+        /// Expected Telegram numeric user ID when verifying an account swap.
         #[arg(long)]
         expected_user_id: Option<i64>,
+        /// Expected SHA-256 digest of the previous configuration value.
         #[arg(long)]
         expected_config_digest: Option<String>,
+        /// Suppress interactive terminal echo for sensitive prompts.
         #[arg(long)]
         no_echo: bool,
     },
@@ -58,34 +66,46 @@ enum Command {
         /// Probe Telegram even if the shared service has not opened this account.
         #[arg(long)]
         probe: bool,
+        /// Path to the configuration file defining the account key.
         #[arg(long)]
         env_file: Option<std::path::PathBuf>,
+        /// Configuration environment key to inspect.
         #[arg(long)]
         key: String,
+        /// Emit machine-readable JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// Rename private account records as one recoverable local transaction.
     RenameAccount {
+        /// Current account label.
         #[arg(long)]
         from: String,
+        /// New account label.
         #[arg(long)]
         to: String,
+        /// Configuration file holding the account key (requires --key).
         #[arg(long, requires = "key")]
         env_file: Option<std::path::PathBuf>,
+        /// Configuration environment key to rename (requires --env-file).
         #[arg(long, requires = "env_file")]
         key: Option<String>,
+        /// Explicit private state directory override.
         #[arg(long)]
         state_dir: Option<std::path::PathBuf>,
     },
     /// Archive private account records and remove their exact configuration key.
     RemoveAccount {
+        /// Account label to archive and remove.
         #[arg(long)]
         account: String,
+        /// Configuration file holding the account key.
         #[arg(long)]
         env_file: Option<std::path::PathBuf>,
+        /// Exact configuration environment key to remove.
         #[arg(long)]
         key: String,
+        /// Explicit private state directory override.
         #[arg(long)]
         state_dir: Option<std::path::PathBuf>,
     },
@@ -94,15 +114,32 @@ enum Command {
     Manage,
     /// Report configured accounts without revealing credentials.
     Accounts {
+        /// Emit machine-readable JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// Approve one pending operation in a genuine human terminal.
-    Approve { fingerprint: String },
-    /// Report local service readiness.
-    Health {
+    Approve {
+        /// 64-character hexadecimal fingerprint of the pending request.
+        fingerprint: String,
+    },
+    /// Inspect or manage Safeguard grants in a genuine human terminal.
+    Safeguard {
+        /// Action to run: pending, grants, revoke, or bypass.
+        action: String,
+    },
+    /// Run read-only diagnostics covering state, bridge, media tools, and metrics.
+    Doctor {
+        /// Emit machine-readable JSON instead of text.
         #[arg(long)]
         json: bool,
+    },
+    /// Report local service readiness.
+    Health {
+        /// Emit machine-readable JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        /// Optional account label to validate alongside readiness.
         #[arg(long)]
         account: Option<String>,
     },
@@ -410,6 +447,10 @@ async fn run(
             numera_telegram_mcp::state::State::global()?,
             &fingerprint,
         )?,
+        Command::Safeguard { action } => {
+            numera_telegram_mcp::safeguard::run_terminal_command(&action)?
+        }
+        Command::Doctor { json } => numera_telegram_mcp::doctor::run(json)?,
         Command::Health { account, .. } => {
             println!(
                 "{}",

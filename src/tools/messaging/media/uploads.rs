@@ -150,31 +150,112 @@ async fn uploaded_with_name(
             json!({"_":"documentAttributeFilename","file_name":effective_name.as_deref().unwrap_or(&filename)}),
         ]
     };
+    let mut audio_cover_art: Option<Vec<u8>> = None;
     if matches!(
         kind,
         "video" | "video_note" | "animation" | "audio" | "voice_note"
     ) {
-        let meta = probe(path_ref).await?;
-        let streams = meta["streams"].as_array().context("Media has no streams")?;
         if matches!(kind, "audio" | "voice_note") {
-            let stream = streams
-                .iter()
-                .find(|s| s["codec_type"].as_str() == Some("audio"))
-                .context("This file has no audio stream")?;
-            let duration = stream["duration"]
-                .as_str()
-                .or(meta["format"]["duration"].as_str())
-                .and_then(|s| s.parse::<f64>().ok())
-                .context("Audio duration is missing")?;
-            ensure!(
-                duration.is_finite() && duration >= 0.0 && duration <= i32::MAX as f64,
-                "Audio duration is invalid"
-            );
-            let duration_secs = if duration > 0.0 {
-                (duration.round().max(1.0)).min(i32::MAX as f64) as i64
+            let pure_audio = (kind == "audio")
+                .then(|| crate::media_prep::sniff_audio_file_metadata(path_ref))
+                .flatten();
+            let meta_opt = if kind == "audio" {
+                match probe(path_ref).await {
+                    Ok(m) => Some(m),
+                    Err(err) => {
+                        if pure_audio.is_some() {
+                            None
+                        } else {
+                            return Err(err);
+                        }
+                    }
+                }
             } else {
-                0
+                Some(probe(path_ref).await?)
             };
+            let (duration_secs, mut attr_title, mut attr_performer) = if let Some(meta) = &meta_opt
+            {
+                let streams = meta["streams"].as_array().context("Media has no streams")?;
+                let stream = streams
+                    .iter()
+                    .find(|s| s["codec_type"].as_str() == Some("audio"))
+                    .context("This file has no audio stream")?;
+                let duration = stream["duration"]
+                    .as_str()
+                    .or(meta["format"]["duration"].as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .or_else(|| {
+                        pure_audio
+                            .as_ref()
+                            .and_then(|p| p.duration.map(|d| d as f64))
+                    })
+                    .context("Audio duration is missing")?;
+                ensure!(
+                    duration.is_finite() && duration >= 0.0 && duration <= i32::MAX as f64,
+                    "Audio duration is invalid"
+                );
+                let secs = if duration > 0.0 {
+                    (duration.round().max(1.0)).min(i32::MAX as f64) as i64
+                } else {
+                    0
+                };
+                let mut t: Option<String> = None;
+                let mut p: Option<String> = None;
+                if kind == "audio" {
+                    // Ogg/Vorbis/Opus metadata belongs to the audio stream, while
+                    // containers such as MP3/M4A may report it at format level.
+                    // Match keys case-insensitively (e.g. TITLE/ARTIST/PERFORMER).
+                    for tags in [&stream["tags"], &meta["format"]["tags"]] {
+                        let Some(map) = tags.as_object() else {
+                            continue;
+                        };
+                        if t.is_none()
+                            && let Some(val) = map
+                                .iter()
+                                .find(|(k, _)| k.eq_ignore_ascii_case("title"))
+                                .and_then(|(_, v)| v.as_str())
+                                .filter(|s| !s.trim().is_empty())
+                        {
+                            t = Some(val.to_owned());
+                        }
+                        if p.is_none() {
+                            for key in ["artist", "performer", "album_artist"] {
+                                if let Some(val) = map
+                                    .iter()
+                                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                                    .and_then(|(_, v)| v.as_str())
+                                    .filter(|s| !s.trim().is_empty())
+                                {
+                                    p = Some(val.to_owned());
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                (secs, t, p)
+            } else {
+                let d = pure_audio
+                    .as_ref()
+                    .and_then(|p| p.duration)
+                    .context("Audio duration is missing")?;
+                (i64::from(d), None, None)
+            };
+            if let Some(pure) = pure_audio {
+                if attr_title.is_none() {
+                    attr_title = pure
+                        .title
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                }
+                if attr_performer.is_none() {
+                    attr_performer = pure
+                        .performer
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                }
+                audio_cover_art = pure.cover_art;
+            }
             let mut attr = json!({"_":"documentAttributeAudio","duration":duration_secs,"voice":kind=="voice_note"});
             if kind == "voice_note"
                 && let Some((_, waveform)) = crate::media_prep::sniff_voice_file_metadata(path_ref)
@@ -182,43 +263,16 @@ async fn uploaded_with_name(
             {
                 attr["waveform"] = json!(waveform);
             }
-            if kind == "audio" {
-                // Ogg/Vorbis/Opus metadata belongs to the audio stream, while
-                // containers such as MP3/M4A may report it at format level.
-                // Match keys case-insensitively (e.g. TITLE/ARTIST/PERFORMER).
-                for tags in [&stream["tags"], &meta["format"]["tags"]] {
-                    let Some(map) = tags.as_object() else {
-                        continue;
-                    };
-                    if !attr.as_object().is_some_and(|o| o.contains_key("title"))
-                        && let Some(val) = map
-                            .iter()
-                            .find(|(k, _)| k.eq_ignore_ascii_case("title"))
-                            .and_then(|(_, v)| v.as_str())
-                            .filter(|s| !s.trim().is_empty())
-                    {
-                        attr["title"] = json!(val);
-                    }
-                    if !attr
-                        .as_object()
-                        .is_some_and(|o| o.contains_key("performer"))
-                    {
-                        for key in ["artist", "performer", "album_artist"] {
-                            if let Some(val) = map
-                                .iter()
-                                .find(|(k, _)| k.eq_ignore_ascii_case(key))
-                                .and_then(|(_, v)| v.as_str())
-                                .filter(|s| !s.trim().is_empty())
-                            {
-                                attr["performer"] = json!(val);
-                                break;
-                            }
-                        }
-                    }
-                }
+            if let Some(title) = attr_title {
+                attr["title"] = json!(title);
+            }
+            if let Some(performer) = attr_performer {
+                attr["performer"] = json!(performer);
             }
             attributes.push(attr);
         } else {
+            let meta = probe(path_ref).await?;
+            let streams = meta["streams"].as_array().context("Media has no streams")?;
             let stream = streams
                 .iter()
                 .find(|s| s["codec_type"].as_str() == Some("video"))
@@ -267,6 +321,22 @@ async fn uploaded_with_name(
         Some((bytes, _, _)) => Some(bytes.clone()),
         None if matches!(kind, "video" | "video_note" | "animation") => {
             crate::media_prep::auto_video_thumbnail(path_ref).map(|(b, _, _)| b)
+        }
+        None if kind == "audio" => {
+            let art = audio_cover_art
+                .filter(|b| {
+                    !b.is_empty() && (b.len() as u64) <= crate::media_prep::MAX_RASTER_INPUT_BYTES
+                })
+                .and_then(|b| image::load_from_memory(&b).ok())
+                .or_else(|| crate::media_prep::extract_audio_cover_art(path_ref));
+            art.and_then(|img| {
+                crate::media_prep::encode_jpeg_under_limit(
+                    &img,
+                    crate::media_prep::MEDIA_THUMB_MAX_DIM,
+                    crate::media_prep::MEDIA_THUMB_MAX_BYTES,
+                )
+                .map(|(b, _, _)| b)
+            })
         }
         None => None,
     };

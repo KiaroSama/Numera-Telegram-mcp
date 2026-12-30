@@ -50,3 +50,13 @@ The legacy client uploaded from the current file position. After inspecting the
 header, the sender had to rewind; otherwise the call could report success after
 sending only the rest of the file. `tests/test_routed_send_tools.py` checked the
 entire payload. Both repositories need the same inference rule and test cases.
+
+## Current Rust implementation addendum (2026-12-30)
+
+In Rust (`src/media_prep.rs`, `src/tools/messaging/media/uploads.rs`, and
+`src/secret/runtime/media_prep.rs`), Ogg Opus headers and music tags are checked on bounded
+prefixes without shifting the upload cursor. When sending explicit voice notes, stray
+`OpusTags` music metadata is stripped losslessly via `-c:a copy -map_metadata -1`, and both
+normal and secret chats attach non-zero `duration` plus the 63-byte 5-bit `waveform`.
+Audio music uploads (`kind="audio"`) extract ID3v2/FLAC metadata and cover art in pure Rust
+with `ffprobe`/`ffmpeg` fallback.

@@ -92,3 +92,11 @@ refused whatever it would do to it; and every tool result is scrubbed of approva
 and of every approval code this server issued (`numera_telegram_mcp/safeguard/sealed.py`). The
 agent can neither see a code nor touch the message that carries it, so an answer can only
 come from a person on another device.
+
+## Current Rust implementation addendum (2026-12-30)
+
+The Safeguard kernel now lives in `src/safeguard.rs` and `src/safeguard/` (replacing the
+historical Python `sealed.py`), protected by `.github/CODEOWNERS`. Owner approvals continue
+to run through the Telegram approval bot, Saved Messages fallback, trusted client dialog, or
+a genuine human TTY via `Numera-Telegram-mcp approve` and `Numera-Telegram-mcp safeguard
+pending|grants|folders|bypass`. The do-not-edit notice is now recorded in `docs/INSTALL.md`.

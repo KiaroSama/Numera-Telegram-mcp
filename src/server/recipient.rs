@@ -75,6 +75,51 @@ pub(super) fn secret_chat_fields(name: &str) -> &'static [&'static str] {
     }
 }
 
+/// Normalizes `chat_id` <-> `secret_chat_id` aliases on secret-chat tools before
+/// schema validation, policy scoping, and Safeguard evaluation.
+pub(super) fn normalize_secret_chat_id_alias(name: &str, args: &mut Value) -> Result<()> {
+    let fields = secret_chat_fields(name);
+    let primary = if fields.contains(&"chat_id") {
+        "chat_id"
+    } else if fields.contains(&"secret_chat_id") {
+        "secret_chat_id"
+    } else {
+        return Ok(());
+    };
+    let alias = if primary == "chat_id" {
+        "secret_chat_id"
+    } else {
+        "chat_id"
+    };
+    let Some(object) = args.as_object_mut() else {
+        return Ok(());
+    };
+    let has_primary = object.get(primary).is_some_and(|v| !v.is_null());
+    let has_alias = object.get(alias).is_some_and(|v| !v.is_null());
+    if has_primary && has_alias {
+        let left = &object[primary];
+        let right = &object[alias];
+        let parse_id = |v: &Value| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                .and_then(crate::secret::wire_chat_id)
+        };
+        let same = left == right
+            || parse_id(left)
+                .zip(parse_id(right))
+                .is_some_and(|(a, b)| a == b);
+        anyhow::ensure!(
+            same,
+            "Conflicting {primary} and {alias} values supplied for {name}"
+        );
+        object.remove(alias);
+    } else if !has_primary && has_alias {
+        let value = object.remove(alias).expect("alias present");
+        object.insert(primary.to_owned(), value);
+    }
+    Ok(())
+}
+
 pub(super) fn wire_secret_chat_id(value: &Value) -> Option<i32> {
     crate::secret::wire_chat_id(value.as_i64()?)
 }
@@ -365,5 +410,31 @@ impl Telegram for BoundApi {
     }
     fn alias_matches(&self, query: &str) -> Result<Value> {
         self.inner.alias_matches(query)
+    }
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn normalizes_secret_chat_id_alias_and_rejects_conflicts() {
+        let mut args = json!({"secret_chat_id": 42});
+        normalize_secret_chat_id_alias("read_secret_messages", &mut args).unwrap();
+        assert_eq!(args.get("chat_id"), Some(&json!(42)));
+        assert!(args.get("secret_chat_id").is_none());
+
+        let mut matching = json!({"chat_id": "42", "secret_chat_id": 42});
+        normalize_secret_chat_id_alias("read_secret_messages", &mut matching).unwrap();
+        assert_eq!(matching.get("chat_id"), Some(&json!("42")));
+        assert!(matching.get("secret_chat_id").is_none());
+
+        let mut conflicting = json!({"chat_id": 42, "secret_chat_id": 99});
+        assert!(normalize_secret_chat_id_alias("read_secret_messages", &mut conflicting).is_err());
+
+        let mut cloud = json!({"secret_chat_id": 42});
+        normalize_secret_chat_id_alias("send_message", &mut cloud).unwrap();
+        assert_eq!(cloud.get("secret_chat_id"), Some(&json!(42)));
     }
 }
