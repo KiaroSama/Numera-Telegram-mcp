@@ -386,6 +386,8 @@ pub(crate) fn extract_audio_cover_art(path: &Path) -> Option<image::DynamicImage
         "0:v:0".into(),
         "-frames:v".into(),
         "1".into(),
+        "-vf".into(),
+        "scale=min(320\\,iw):min(320\\,ih):force_original_aspect_ratio=decrease".into(),
         "-f".into(),
         "image2pipe".into(),
         "-vcodec".into(),
@@ -400,6 +402,56 @@ pub(crate) fn extract_audio_cover_art(path: &Path) -> Option<image::DynamicImage
     image::load_from_memory(&bytes).ok()
 }
 
+fn probe_video_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let mut cmd = Command::new(FFPROBE_BIN);
+    cmd.args([
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0:s=x",
+    ])
+    .arg(path)
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&out.stdout).ok()?.trim();
+    let (w, h) = text.split_once('x')?;
+    let w = w.trim().parse::<u32>().ok()?;
+    let h = h.trim().parse::<u32>().ok()?;
+    (w > 0 && h > 0 && w <= 4096 && h <= 4096).then_some((w, h))
+}
+
+fn write_circular_mask_png(w: u32, h: u32) -> Option<tempfile::TempPath> {
+    let mut img = image::GrayImage::new(w, h);
+    let cx = (w as f64) / 2.0;
+    let cy = (h as f64) / 2.0;
+    let r = (w.min(h) as f64) / 2.0 - 1.0;
+    let r2 = r * r;
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let dx = (x as f64) - cx;
+        let dy = (y as f64) - cy;
+        px[0] = if dx * dx + dy * dy <= r2 { 255 } else { 0 };
+    }
+    let temp = tempfile::Builder::new()
+        .prefix(".vnote-mask-")
+        .suffix(".png")
+        .tempfile()
+        .ok()?;
+    img.write_to(
+        &mut std::io::BufWriter::new(temp.as_file()),
+        image::ImageFormat::Png,
+    )
+    .ok()?;
+    Some(temp.into_temp_path())
+}
+
 /// Clear baked outer-corner watermark pixels on a square video note by applying
 /// a circular black mask (`yuv420p` `lum=16, cb=128, cr=128` outside
 /// `hypot(X-W/2, Y-H/2) <= min(W,H)/2 - 1`) without cropping the circular center.
@@ -408,17 +460,47 @@ pub(crate) fn strip_video_note_corner_watermark(path: &Path) -> Result<()> {
     let canon = std::fs::canonicalize(path).context("Video-note file is unavailable")?;
     let temp = super::allocate_temp_path(canon.parent(), ".clean-vnote-", ".mp4")
         .context("Cannot allocate temporary watermark-cleaned video note")?;
-    let args = vec![
+    let filter = if let Some((w, h)) = probe_video_dimensions(&canon)
+        && let Some(mask_path) = write_circular_mask_png(w, h)
+    {
+        (
+            Some(mask_path),
+            vec![
+                "-i".into(),
+                "PLACEHOLDER".into(),
+                "-filter_complex".into(),
+                "[0:v]format=yuv420p,split=2[bg_src][fg_src];[bg_src]drawbox=x=0:y=0:w=iw:h=ih:color=black@1.0:t=fill[bg];[1:v]format=gray,loop=-1:size=1:start=0[mask];[fg_src][mask]alphamerge[fg];[bg][fg]overlay=0:0:format=yuv420:shortest=1[v]".into(),
+                "-map".into(),
+                "[v]".into(),
+                "-map".into(),
+                "0:a?".into(),
+            ],
+        )
+    } else {
+        (
+            None,
+            vec![
+                "-vf".into(),
+                "format=yuv420p,geq=lum='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),16)':cb='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),128)':cr='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),128)'".into(),
+            ],
+        )
+    };
+    let (mask_guard, mut vf_args) = filter;
+    if let Some(ref mask) = mask_guard {
+        vf_args[1] = mask.to_path_buf().display().to_string();
+    }
+    let mut args = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
         "error".into(),
         "-y".into(),
         "-i".into(),
         canon.display().to_string(),
+    ];
+    args.extend(vf_args);
+    args.extend([
         "-map_metadata".into(),
         "-1".into(),
-        "-vf".into(),
-        "format=yuv420p,geq=lum='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),16)':cb='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),128)':cr='if(lte(hypot(X-W/2,Y-H/2),min(W,H)/2-1),p(X,Y),128)'".into(),
         "-c:v".into(),
         "libx264".into(),
         "-pix_fmt".into(),
@@ -434,7 +516,7 @@ pub(crate) fn strip_video_note_corner_watermark(path: &Path) -> Result<()> {
         "-f".into(),
         "mp4".into(),
         temp.display().to_string(),
-    ];
+    ]);
     let _ = run_bounded_ffmpeg(&args, Duration::from_secs(60), 64 * 1024)?;
     let out_len = std::fs::metadata(&temp)
         .context("Cleaned video-note output is missing")?

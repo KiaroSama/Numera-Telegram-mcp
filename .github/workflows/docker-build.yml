@@ -30,7 +30,14 @@ jobs:
           ref: ${{ env.VALIDATED_SHA }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - run: docker build --tag numera-telegram-mcp:ci .
+      - name: Build native Docker image with BuildKit cache
+        run: >-
+          docker buildx build
+          --load
+          --cache-from type=gha
+          --cache-to type=gha,mode=max
+          --tag numera-telegram-mcp:ci
+          .
       - name: The image runs its compiled binary without credentials
         run: docker run --rm numera-telegram-mcp:ci --version
       - name: Store the exact tested image for persistence checks

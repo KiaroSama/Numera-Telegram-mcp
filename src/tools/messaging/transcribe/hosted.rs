@@ -4,6 +4,38 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 const MAX_AUDIO: u64 = 25 * 1024 * 1024;
+
+fn cached_http_client(no_proxy: bool, timeout: std::time::Duration) -> Result<reqwest::Client> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static POOL: OnceLock<Mutex<HashMap<(bool, u64), reqwest::Client>>> = OnceLock::new();
+    let cache = POOL.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (no_proxy, timeout.as_millis() as u64);
+    if let Ok(guard) = cache.lock()
+        && let Some(client) = guard.get(&key)
+    {
+        return Ok(client.clone());
+    }
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none());
+    if no_proxy {
+        // The plaintext exception is local-only even when the owner process
+        // inherits a remote HTTP_PROXY/ALL_PROXY. HTTPS keeps normal proxies.
+        builder = builder.no_proxy();
+    }
+    let client = builder
+        .build()
+        .context("Cannot initialize the transcription HTTP client")?;
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 8 {
+            guard.clear();
+        }
+        guard.insert(key, client.clone());
+    }
+    Ok(client)
+}
 pub(super) async fn transcribe(
     api: &dyn Telegram,
     settings: &Settings,
@@ -36,23 +68,13 @@ pub(super) async fn transcribe(
     if let Some(language) = &settings.language {
         form = form.text("language", language.clone());
     }
-    let mut builder = reqwest::Client::builder()
-        .timeout(settings.timeout)
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .redirect(reqwest::redirect::Policy::none());
     let loopback = match endpoint.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         _ => false,
     };
-    if endpoint.scheme() == "http" && settings.key.is_none() && loopback {
-        // The plaintext exception is local-only even when the owner process
-        // inherits a remote HTTP_PROXY/ALL_PROXY. HTTPS keeps normal proxies.
-        builder = builder.no_proxy();
-    }
-    let client = builder
-        .build()
-        .context("Cannot initialize the transcription HTTP client")?;
+    let no_proxy = endpoint.scheme() == "http" && settings.key.is_none() && loopback;
+    let client = cached_http_client(no_proxy, settings.timeout)?;
     let mut request = client.post(endpoint.clone()).multipart(form);
     if let Some(key) = &settings.key {
         request = request.bearer_auth(key);

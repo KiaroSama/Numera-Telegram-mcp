@@ -264,6 +264,9 @@ impl State {
         });
         if outcome.is_ok() {
             std::mem::forget(temp_path);
+            if let Ok(mut cache) = self.json_cache.write() {
+                cache.remove(path);
+            }
         }
         outcome
     }
@@ -442,8 +445,70 @@ impl State {
     }
 
     pub fn read_json(&self, name: &str, default: Value) -> Result<Value> {
-        let _lock = self.state_lock()?;
-        self.read_json_unlocked(name, default)
+        let path = self.local_path(name)?;
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Ok(mut cache) = self.json_cache.write() {
+                    cache.remove(&path);
+                }
+                return Ok(default);
+            }
+            Err(_) => bail!("Cannot read private state record; existing data was preserved"),
+        };
+        if !meta.is_file() || is_reparse_or_symlink(&meta) || meta.len() > MAX_STATE_BYTES {
+            bail!("Invalid or oversized private state record");
+        }
+        let mtime = meta.modified().ok();
+        let len = meta.len();
+        if let Ok(cache) = self.json_cache.read()
+            && let Some(hit) = cache.get(&path)
+            && hit.mtime == mtime
+            && hit.len == len
+            && mtime.is_some()
+        {
+            return Ok((*hit.value).clone());
+        }
+        // Writers publish atomically via temp file + rename, so reads skip state_lock()
+        // and restrict() while verifying regular-file metadata and size bounds.
+        let mut file = match options(true, false).open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Ok(mut cache) = self.json_cache.write() {
+                    cache.remove(&path);
+                }
+                return Ok(default);
+            }
+            Err(_) => bail!("Cannot read private state record; existing data was preserved"),
+        };
+        let open_meta = file.metadata()?;
+        if !open_meta.is_file() || open_meta.len() > MAX_STATE_BYTES {
+            bail!("Invalid or oversized private state record");
+        }
+        let mut bytes = Vec::with_capacity(open_meta.len() as usize);
+        Read::by_ref(&mut file)
+            .take(MAX_STATE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_STATE_BYTES {
+            bail!("Private state record exceeded its byte limit");
+        }
+        let text = std::str::from_utf8(&bytes).context("Private state record is not UTF-8")?;
+        let parsed: Value = serde_json::from_str(text)
+            .context("Private state record is invalid JSON; existing data was preserved")?;
+        if let Ok(mut cache) = self.json_cache.write() {
+            if cache.len() >= 128 {
+                cache.clear();
+            }
+            cache.insert(
+                path,
+                super::CachedJson {
+                    mtime: open_meta.modified().ok(),
+                    len: open_meta.len(),
+                    value: std::sync::Arc::new(parsed.clone()),
+                },
+            );
+        }
+        Ok(parsed)
     }
 
     pub fn write_json(&self, name: &str, value: &Value) -> Result<()> {
@@ -541,6 +606,8 @@ impl State {
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
+        } else if let Ok(mut cache) = self.json_cache.write() {
+            cache.remove(&destination);
         }
         result
     }

@@ -194,12 +194,13 @@ impl Mcp {
         cancellation: &tokio_util::sync::CancellationToken,
         request_ctx: &TrustedRequestContext,
     ) -> Result<Value> {
-        let tool = self
+        let tool_idx = self
             .runtime
             .tools
-            .iter()
-            .find(|t| t.name.as_ref() == name)
+            .binary_search_by(|t| t.name.as_ref().cmp(name))
+            .ok()
             .context("Tool is not exposed by this server")?;
+        let tool = &self.runtime.tools[tool_idx];
         if name == "export_secret_chat"
             && let Some(cancelled) = request_ctx.elicit_missing_export_choices(&mut args).await?
         {

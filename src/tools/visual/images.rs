@@ -60,10 +60,10 @@ pub fn encode_image(
         bounded_dimension(max_dimension)
     };
     let resized = original_width.max(original_height) > edge;
-    let image = if resized {
-        image.resize(edge, edge, image::imageops::FilterType::Lanczos3)
+    let image: std::borrow::Cow<'_, DynamicImage> = if resized {
+        std::borrow::Cow::Owned(image.resize(edge, edge, image::imageops::FilterType::Lanczos3))
     } else {
-        image.clone()
+        std::borrow::Cow::Borrowed(image)
     };
     let mut output = Cursor::new(Vec::new());
     if format == ImageFormat::Jpeg {

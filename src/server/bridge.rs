@@ -152,12 +152,16 @@ impl Bridge {
 
     fn current(&self) -> Result<Option<Arc<BridgeSession>>> {
         let session = self.cached()?;
+        if session.stale.load(Ordering::Acquire) || session.remote.is_closed() {
+            return Ok(None);
+        }
+        // State::read_json is now lock-free via its (mtime, len) cache, so we verify
+        // owner replacement and lease release immediately without a blind TTL window.
         let record = self.state.read_json(DISCOVERY, Value::Null)?;
-        Ok((!session.stale.load(Ordering::Acquire)
-            && !session.remote.is_closed()
-            && session.identity.0 == record
-            && !startup::owner_lease_released(&self.state)?)
-        .then_some(session))
+        Ok(
+            (session.identity.0 == record && !startup::owner_lease_released(&self.state)?)
+                .then_some(session),
+        )
     }
 
     async fn connection(&self) -> std::result::Result<Arc<BridgeSession>, rmcp::ErrorData> {

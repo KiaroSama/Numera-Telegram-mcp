@@ -283,11 +283,12 @@ impl SecretHistory {
         let key = chat_id.to_string();
         let count = match ids {
             Some(ids) => {
+                let wanted: std::collections::HashSet<i64> = ids.iter().copied().collect();
                 if let Some(records) = media.get_mut(&key) {
                     let records = records
                         .as_object_mut()
                         .context("Invalid secret-chat media registry")?;
-                    for id in ids {
+                    for id in &wanted {
                         records.remove(&id.to_string());
                     }
                 }
@@ -296,7 +297,7 @@ impl SecretHistory {
                         .as_array_mut()
                         .context("Invalid secret-chat history rows")?;
                     let before = rows.len();
-                    rows.retain(|row| message_id(row).is_none_or(|id| !ids.contains(&id)));
+                    rows.retain(|row| message_id(row).is_none_or(|id| !wanted.contains(&id)));
                     before - rows.len()
                 } else {
                     0

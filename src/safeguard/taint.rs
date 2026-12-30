@@ -13,9 +13,24 @@ const MAX_FRAGMENTS: usize = 5_000;
 #[derive(Default)]
 struct Account {
     fragments: VecDeque<(String, String, Value)>,
-    windows: HashMap<String, (Value, usize)>,
-    batches: VecDeque<Vec<String>>,
+    chats: Vec<Value>,
+    chat_ids: HashMap<String, u32>,
+    windows: HashMap<u128, (u32, usize)>,
+    batches: VecDeque<Vec<u128>>,
     total: usize,
+}
+
+impl Account {
+    fn intern_chat(&mut self, chat: &Value) -> u32 {
+        let key = chat.to_string();
+        if let Some(&id) = self.chat_ids.get(&key) {
+            return id;
+        }
+        let id = self.chats.len() as u32;
+        self.chats.push(chat.clone());
+        self.chat_ids.insert(key, id);
+        id
+    }
 }
 
 #[derive(Default)]
@@ -56,23 +71,38 @@ fn normalized_chars(text: &str) -> Vec<char> {
     out
 }
 
-fn windows(text: &str) -> impl Iterator<Item = String> + use<> {
+/// Deterministic 128-bit hash of a normalized `PASSAGE`-char window (two independent
+/// 64-bit FNV-1a lanes with distinct offsets/primes) with zero heap allocation per window.
+fn hash_window(slice: &[char]) -> u128 {
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0x8422_2325_cbf2_9ce4;
+    for &ch in slice {
+        let code = ch as u32;
+        for byte in code.to_le_bytes() {
+            h1 ^= u64::from(byte);
+            h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+            h2 ^= u64::from(byte).wrapping_add(0x9e);
+            h2 = h2.wrapping_mul(0x0000_0100_0000_01f1).rotate_left(13);
+        }
+    }
+    (u128::from(h1) << 64) | u128::from(h2)
+}
+
+fn window_hashes(text: &str) -> impl Iterator<Item = u128> + use<> {
     let chars = normalized_chars(text);
     (0..chars.len().saturating_sub(PASSAGE - 1))
-        .map(move |start| chars[start..start + PASSAGE].iter().collect())
+        .map(move |start| hash_window(&chars[start..start + PASSAGE]))
 }
 
 impl Account {
-    fn note_batch(&mut self, chat: &Value, batch: HashSet<String>) {
+    fn note_batch(&mut self, chat: &Value, batch: HashSet<u128>) {
         if batch.is_empty() {
             return;
         }
-        for window in &batch {
-            let record = self
-                .windows
-                .entry(window.clone())
-                .or_insert_with(|| (chat.clone(), 0));
-            record.0 = chat.clone();
+        let chat_idx = self.intern_chat(chat);
+        for &window in &batch {
+            let record = self.windows.entry(window).or_insert((chat_idx, 0));
+            record.0 = chat_idx;
             record.1 += 1;
         }
         self.total += batch.len();
@@ -192,7 +222,7 @@ impl Memory {
         // Visit the entire rendered text while retaining only bounded batches.
         // Outgoing lookup streams these same windows without accumulating them.
         let mut batch = HashSet::new();
-        for (index, window) in windows(text).enumerate() {
+        for (index, window) in window_hashes(text).enumerate() {
             batch.insert(window);
             if index % 4_000 == 3_999 {
                 memory.note_batch(chat, std::mem::take(&mut batch));
@@ -287,11 +317,12 @@ impl Memory {
                     }
                 }
             }
-            for window in windows(text) {
-                if let Some((chat, _)) = memory.windows.get(&window)
-                    && seen.insert(format!("passage:{chat}"))
-                {
-                    matches.push(json!({"kind":"passage","source_chat":chat}));
+            for window in window_hashes(text) {
+                if let Some(&(chat_idx, _)) = memory.windows.get(&window) {
+                    let chat = &memory.chats[chat_idx as usize];
+                    if seen.insert(format!("passage:{chat}")) {
+                        matches.push(json!({"kind":"passage","source_chat":chat}));
+                    }
                 }
             }
         }

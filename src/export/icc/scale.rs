@@ -65,10 +65,10 @@ pub fn smooth_scale(
     }
     let (work, out_l) = match layout {
         PixelLayout::Gray8 => (
-            px.iter().flat_map(|&g| [g as i64; 3]).collect::<Vec<_>>(),
+            px.iter().flat_map(|&g| [g as i32; 3]).collect::<Vec<_>>(),
             PixelLayout::Rgb8,
         ),
-        _ => (px.iter().map(|&b| b as i64).collect(), layout),
+        _ => (px.iter().map(|&b| b as i32).collect(), layout),
     };
     let (ch, sw, sh, dw, dh) = (
         out_l.channels(),
@@ -77,7 +77,7 @@ pub fn smooth_scale(
         dst_w as usize,
         dst_h as usize,
     );
-    let shr = |mut v: Vec<i64>, b: u32| {
+    let shr = |mut v: Vec<i32>, b: u32| {
         v.iter_mut().for_each(|x| *x >>= b);
         v
     };
@@ -121,21 +121,22 @@ pub fn smooth_scale(
 }
 
 fn tap_axis(
-    src: &[i64],
+    src: &[i32],
     sw: usize,
     sh: usize,
     ch: usize,
     taps: &ScaleTaps,
     x_axis: bool,
-) -> Vec<i64> {
+) -> Vec<i32> {
     if x_axis {
-        let (dw, mut dst) = (taps.len(), vec![0_i64; sh * taps.len() * ch]);
+        let (dw, mut dst) = (taps.len(), vec![0_i32; sh * taps.len() * ch]);
         for y in 0..sh {
             let rin = &src[y * sw * ch..(y + 1) * sw * ch];
             let rout = &mut dst[y * dw * ch..(y + 1) * dw * ch];
             for (x, (st, ws)) in taps.iter().enumerate() {
                 for (k, &w) in ws.iter().enumerate() {
                     let s = (st + k).min(sw - 1) * ch;
+                    let w = w as i32;
                     for c in 0..ch {
                         rout[x * ch + c] += rin[s + c] * w;
                     }
@@ -144,11 +145,12 @@ fn tap_axis(
         }
         dst
     } else {
-        let (stride, mut dst) = (sw * ch, vec![0_i64; taps.len() * sw * ch]);
+        let (stride, mut dst) = (sw * ch, vec![0_i32; taps.len() * sw * ch]);
         for (y, (st, ws)) in taps.iter().enumerate() {
             let rout = &mut dst[y * stride..(y + 1) * stride];
             for (k, &w) in ws.iter().enumerate() {
                 let s = (st + k).min(sh - 1) * stride;
+                let w = w as i32;
                 for (o, &i) in rout.iter_mut().zip(&src[s..s + stride]) {
                     *o += i * w;
                 }

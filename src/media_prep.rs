@@ -317,11 +317,59 @@ pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<TempPath> {
 
 /// Transcode an ordinary video into a Telegram-compliant square 1:1 H.264 MP4
 /// video note (max 480x480, max 60 seconds, faststart) in a temporary file.
-pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
-    let canon_input = std::fs::canonicalize(input).context("Input video file is unavailable")?;
-    let temp = allocate_temp_path(canon_input.parent(), ".vnote-", ".mp4")
-        .context("Cannot allocate temporary video-note file")?;
-    let args = vec![
+fn preferred_h264_encoder() -> &'static str {
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    };
+    static FORCE_CPU: AtomicBool = AtomicBool::new(false);
+    static PROBED: OnceLock<&'static str> = OnceLock::new();
+    if FORCE_CPU.load(Ordering::Relaxed)
+        || cfg!(test)
+        || std::env::var("TELEGRAM_MEDIA_FORCE_CPU")
+            .ok()
+            .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+    {
+        return "libx264";
+    }
+    PROBED.get_or_init(|| {
+        let Ok(out) = Command::new(FFMPEG_BIN)
+            .args(["-hide_banner", "-encoders"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return "libx264";
+        };
+        if !out.status.success() {
+            return "libx264";
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let candidates: &[&str] = if cfg!(windows) {
+            &["h264_nvenc", "h264_qsv", "h264_amf"]
+        } else if cfg!(target_os = "macos") {
+            &["h264_videotoolbox"]
+        } else {
+            &["h264_nvenc", "h264_vaapi", "h264_qsv"]
+        };
+        candidates
+            .iter()
+            .copied()
+            .find(|enc| text.contains(enc))
+            .unwrap_or("libx264")
+    })
+}
+
+fn mark_gpu_encoder_failed() {
+    // Only invoked when a hardware encoder fails at runtime; next call uses libx264 directly.
+    GPU_ENCODER_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+static GPU_ENCODER_FALLBACK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn video_note_ffmpeg_args(canon_input: &Path, temp: &Path, encoder: &str) -> Vec<String> {
+    let mut args = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
         "error".into(),
@@ -333,13 +381,21 @@ pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
         "-vf".into(),
         "crop=min(iw\\,ih):min(iw\\,ih),scale='min(480,iw)':'min(480,ih)'".into(),
         "-c:v".into(),
-        "libx264".into(),
+        encoder.into(),
         "-pix_fmt".into(),
         "yuv420p".into(),
-        "-preset".into(),
-        "veryfast".into(),
-        "-crf".into(),
-        "26".into(),
+    ];
+    if encoder == "libx264" {
+        args.extend([
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            "26".into(),
+        ]);
+    } else {
+        args.extend(["-b:v".into(), "800k".into()]);
+    }
+    args.extend([
         "-c:a".into(),
         "aac".into(),
         "-b:a".into(),
@@ -351,8 +407,29 @@ pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
         "-f".into(),
         "mp4".into(),
         temp.display().to_string(),
-    ];
-    let _ = run_bounded_ffmpeg(&args, Duration::from_secs(60), 64 * 1024)?;
+    ]);
+    args
+}
+
+pub(crate) fn transcode_to_video_note(input: &Path) -> Result<TempPath> {
+    let canon_input = std::fs::canonicalize(input).context("Input video file is unavailable")?;
+    let temp = allocate_temp_path(canon_input.parent(), ".vnote-", ".mp4")
+        .context("Cannot allocate temporary video-note file")?;
+    let encoder = if GPU_ENCODER_FALLBACK.load(std::sync::atomic::Ordering::Relaxed) {
+        "libx264"
+    } else {
+        preferred_h264_encoder()
+    };
+    let args = video_note_ffmpeg_args(&canon_input, &temp, encoder);
+    if let Err(err) = run_bounded_ffmpeg(&args, Duration::from_secs(60), 64 * 1024) {
+        if encoder != "libx264" {
+            mark_gpu_encoder_failed();
+            let fallback = video_note_ffmpeg_args(&canon_input, &temp, "libx264");
+            let _ = run_bounded_ffmpeg(&fallback, Duration::from_secs(60), 64 * 1024)?;
+        } else {
+            return Err(err);
+        }
+    }
     Ok(temp)
 }
 

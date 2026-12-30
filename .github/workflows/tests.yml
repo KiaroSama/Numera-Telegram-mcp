@@ -1,6 +1,7 @@
 name: Rust tests and builds
 
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -8,7 +9,7 @@ permissions:
 
 concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -284,7 +285,6 @@ jobs:
       # Build precedes every behavioral gate, so a parity failure never suppresses it.
       - name: Build the native release binary
         id: release
-        if: always()
         run: cargo build --locked --release --all-features --target ${{ matrix.target }} --bin Numera-Telegram-mcp
       - name: Smoke-test the native release and its helper commands
         id: release_smoke

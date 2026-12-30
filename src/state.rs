@@ -23,6 +23,12 @@ pub use paths::{
 pub(crate) use paths::{ScopedPathGrant, canonical_existing, with_temporary_grants};
 pub use stream::{EventLog, EventQuery};
 
+pub(crate) struct CachedJson {
+    pub(crate) mtime: Option<std::time::SystemTime>,
+    pub(crate) len: u64,
+    pub(crate) value: Arc<Value>,
+}
+
 pub struct State {
     #[cfg(test)]
     fail_directory_sync: AtomicBool,
@@ -34,6 +40,7 @@ pub struct State {
     live_alias_file: Option<PathBuf>,
     feed_file: Option<PathBuf>,
     feed_autostart: AtomicBool,
+    pub(crate) json_cache: std::sync::RwLock<std::collections::HashMap<PathBuf, CachedJson>>,
     pub(crate) events: Mutex<EventJournal>,
     pub(crate) changed: tokio::sync::Notify,
     pub(crate) message_events: Mutex<EventLog>,
@@ -128,6 +135,7 @@ impl State {
             live_alias_file: None,
             feed_file: None,
             feed_autostart: AtomicBool::new(false),
+            json_cache: std::sync::RwLock::new(std::collections::HashMap::new()),
             events: Mutex::new(EventJournal::default()),
             changed: tokio::sync::Notify::new(),
             message_events: Mutex::new(EventLog::default()),
