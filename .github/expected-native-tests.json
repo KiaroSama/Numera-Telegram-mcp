@@ -1,5 +1,6 @@
 {
   "linux": [
+    "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",
@@ -2365,6 +2366,7 @@
     "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open"
   ],
   "windows": [
+    "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",

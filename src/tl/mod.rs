@@ -12,6 +12,61 @@ pub const LAYER: i32 = 237;
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_VECTOR: usize = 100_000;
 pub const MAX_DEPTH: usize = 64;
+
+/// Stack-backed TL flag-word map avoiding a heap `HashMap` on almost every constructor.
+#[derive(Default)]
+pub(super) struct SmallFlags<'a> {
+    inline: [(&'a str, u32); 4],
+    len: usize,
+    overflow: Option<HashMap<&'a str, u32>>,
+}
+
+impl<'a> SmallFlags<'a> {
+    pub(super) fn get(&self, key: &str) -> Option<u32> {
+        for &(k, v) in &self.inline[..self.len] {
+            if k == key {
+                return Some(v);
+            }
+        }
+        self.overflow.as_ref().and_then(|map| map.get(key).copied())
+    }
+
+    pub(super) fn insert(&mut self, key: &'a str, value: u32) {
+        for (k, v) in &mut self.inline[..self.len] {
+            if *k == key {
+                *v = value;
+                return;
+            }
+        }
+        if self.len < self.inline.len() {
+            self.inline[self.len] = (key, value);
+            self.len += 1;
+        } else {
+            self.overflow
+                .get_or_insert_with(HashMap::new)
+                .insert(key, value);
+        }
+    }
+
+    pub(super) fn or_bit(&mut self, key: &'a str, bit_mask: u32) {
+        for (k, v) in &mut self.inline[..self.len] {
+            if *k == key {
+                *v |= bit_mask;
+                return;
+            }
+        }
+        if self.len < self.inline.len() {
+            self.inline[self.len] = (key, bit_mask);
+            self.len += 1;
+        } else {
+            *self
+                .overflow
+                .get_or_insert_with(HashMap::new)
+                .entry(key)
+                .or_default() |= bit_mask;
+        }
+    }
+}
 #[derive(Deserialize)]
 struct Document {
     layer: i32,

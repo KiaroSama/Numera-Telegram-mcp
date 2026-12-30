@@ -31,28 +31,22 @@ impl Schema {
             }
         }
         out.extend(def.id.to_le_bytes());
-        let mut flags: HashMap<&str, u32> = HashMap::new();
+        let mut flags = SmallFlags::default();
         for field in &def.fields {
             if let Some((name, bit, inner)) = optional(&field.kind)
                 && let Some(value) = params.get(&field.name).filter(|v| !v.is_null())
                 && (inner != "true" || value.as_bool().context("Flag value must be a boolean")?)
             {
-                *flags.entry(name).or_default() |= 1 << bit;
+                flags.or_bit(name, 1 << bit);
             }
         }
         for field in &def.fields {
             if field.kind == "#" {
-                out.extend(
-                    flags
-                        .get(field.name.as_str())
-                        .copied()
-                        .unwrap_or(0)
-                        .to_le_bytes(),
-                );
+                out.extend(flags.get(field.name.as_str()).unwrap_or(0).to_le_bytes());
                 continue;
             }
             let kind = if let Some((name, bit, inner)) = optional(&field.kind) {
-                if flags.get(name).copied().unwrap_or(0) & (1 << bit) == 0 {
+                if flags.get(name).unwrap_or(0) & (1 << bit) == 0 {
                     continue;
                 }
                 if inner == "true" {
@@ -157,7 +151,7 @@ impl Schema {
             .get("_")
             .and_then(Value::as_str)
             .context("Missing constructor")?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(64);
         self.encode_definition(self.definition(name)?, value, &mut out, 0)?;
         if out.len() > MAX_BYTES {
             bail!("Telegram encoding budget exceeded");

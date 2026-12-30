@@ -52,6 +52,22 @@ fn is_invisible_format_char(ch: char) -> bool {
 fn normalized_chars(text: &str) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
     let mut pending_space = false;
+    if text.is_ascii() {
+        for &b in text.as_bytes() {
+            if b.is_ascii_whitespace() {
+                if !out.is_empty() {
+                    pending_space = true;
+                }
+                continue;
+            }
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
+            }
+            out.push(b.to_ascii_lowercase() as char);
+        }
+        return out;
+    }
     for ch in text.chars() {
         if is_invisible_format_char(ch) {
             continue;
@@ -72,18 +88,16 @@ fn normalized_chars(text: &str) -> Vec<char> {
 }
 
 /// Deterministic 128-bit hash of a normalized `PASSAGE`-char window (two independent
-/// 64-bit FNV-1a lanes with distinct offsets/primes) with zero heap allocation per window.
+/// 64-bit FNV-1a lanes folding one `char` scalar per step) with zero heap allocation per window.
 fn hash_window(slice: &[char]) -> u128 {
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
     let mut h2: u64 = 0x8422_2325_cbf2_9ce4;
     for &ch in slice {
-        let code = ch as u32;
-        for byte in code.to_le_bytes() {
-            h1 ^= u64::from(byte);
-            h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
-            h2 ^= u64::from(byte).wrapping_add(0x9e);
-            h2 = h2.wrapping_mul(0x0000_0100_0000_01f1).rotate_left(13);
-        }
+        let code = u64::from(ch as u32);
+        h1 ^= code;
+        h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 ^= code.wrapping_add(0x9e);
+        h2 = h2.wrapping_mul(0x0000_0100_0000_01f1).rotate_left(13);
     }
     (u128::from(h1) << 64) | u128::from(h2)
 }

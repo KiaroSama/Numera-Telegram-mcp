@@ -26,7 +26,7 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
     }
-    fn bytes(&mut self) -> Result<Vec<u8>> {
+    fn bytes_slice(&mut self) -> Result<&'a [u8]> {
         let head = self.take(1)?[0];
         let (length, header) = match head {
             0..=253 => (head as usize, 1),
@@ -39,12 +39,15 @@ impl<'a> Reader<'a> {
             }
             _ => bail!("Invalid Telegram byte-string marker"),
         };
-        let value = self.take(length)?.to_vec();
+        let value = self.take(length)?;
         let padding = (4 - (header + length) % 4) % 4;
         if self.take(padding)?.iter().any(|v| *v != 0) {
             bail!("Invalid Telegram byte-string padding");
         }
         Ok(value)
+    }
+    fn bytes(&mut self) -> Result<Vec<u8>> {
+        Ok(self.bytes_slice()?.to_vec())
     }
 }
 impl Schema {
@@ -88,7 +91,8 @@ impl Schema {
             },
             "true" => json!(true),
             "string" => json!(
-                String::from_utf8(cursor.bytes()?).context("Telegram text is not valid UTF-8")?
+                std::str::from_utf8(cursor.bytes_slice()?)
+                    .context("Telegram text is not valid UTF-8")?
             ),
             "bytes" => json!(cursor.bytes()?),
             "int128" => json!(cursor.take(16)?),
@@ -105,9 +109,9 @@ impl Schema {
                 if kind != "X" && kind != "Object" && def.result != kind {
                     bail!("Unexpected Telegram constructor for {kind}");
                 }
-                let mut object = Map::new();
+                let mut object = Map::with_capacity(def.fields.len() + 1);
                 object.insert("_".into(), json!(def.name));
-                let mut flags: HashMap<&str, u32> = HashMap::new();
+                let mut flags = SmallFlags::default();
                 for field in &def.fields {
                     if field.kind == "#" {
                         flags.insert(&field.name, cursor.u32()?);
@@ -116,7 +120,6 @@ impl Schema {
                     let inner = if let Some((flag, bit, inner)) = optional(&field.kind) {
                         let present = flags
                             .get(flag)
-                            .copied()
                             .context("Schema flag referenced before definition")?
                             & (1 << bit)
                             != 0;

@@ -105,13 +105,13 @@ fn project_with_redactor(
 ) -> TextFidelityResult {
     let raw = text.unwrap_or("");
     let mut pre_redacted = false;
-    let working = if let Some(r) = redactor
+    let working: std::borrow::Cow<'_, str> = if let Some(r) = redactor
         && let Some(redacted) = r.redact_text(raw)
     {
         pre_redacted = true;
-        redacted
+        std::borrow::Cow::Owned(redacted)
     } else {
-        raw.to_string()
+        std::borrow::Cow::Borrowed(raw)
     };
 
     let active_entities: &[RawTextEntity] = if pre_redacted { &[] } else { entities };
