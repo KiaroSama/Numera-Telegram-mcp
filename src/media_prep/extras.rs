@@ -235,7 +235,7 @@ pub(crate) fn sniff_audio_file_metadata(
     numera_grammers_secret_chat::media::sniff_audio_metadata_reader(&mut file, size)
 }
 
-fn json_positive_duration(value: &serde_json::Value) -> Option<i32> {
+pub(super) fn json_positive_duration(value: &serde_json::Value) -> Option<i32> {
     let secs = value
         .as_str()
         .and_then(|s| s.trim().parse::<f64>().ok())
@@ -247,7 +247,7 @@ fn json_positive_duration(value: &serde_json::Value) -> Option<i32> {
     }
 }
 
-fn json_tag_value(
+pub(super) fn json_tag_value(
     tags: Option<&serde_json::Map<String, serde_json::Value>>,
     keys: &[&str],
 ) -> Option<String> {

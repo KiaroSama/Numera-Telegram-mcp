@@ -569,3 +569,7 @@ impl AccessPolicy {
         Ok(scoped)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/access_secret_contract.rs"]
+mod secret_contract_tests;

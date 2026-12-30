@@ -6,12 +6,31 @@ fn reviewed_scope() -> CoverageScope {
         legacy_commit: "b".repeat(40),
         legacy_pyproject_sha256: "c".repeat(64),
         floor_percent: 85,
+        all_production_floor: None,
         include: BTreeMap::from([(
             "src/main.rs".into(),
             "Legacy measured main entry point".into(),
         )]),
         exclude: BTreeMap::new(),
     }
+}
+
+#[test]
+fn coverage_scope_parses_optional_all_production_floor() {
+    let mut raw = serde_json::json!({
+        "schema_version": 1,
+        "legacy_commit": "b".repeat(40),
+        "legacy_pyproject_sha256": "c".repeat(64),
+        "floor_percent": 85,
+        "all_production_floor": 80.5,
+        "include": {"src/main.rs": "entry"},
+        "exclude": {}
+    });
+    let parsed: CoverageScope = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(parsed.all_production_floor, Some(80.5));
+    raw.as_object_mut().unwrap().remove("all_production_floor");
+    let without: CoverageScope = serde_json::from_value(raw).unwrap();
+    assert_eq!(without.all_production_floor, None);
 }
 
 #[test]

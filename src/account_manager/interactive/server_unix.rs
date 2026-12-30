@@ -22,9 +22,9 @@ struct LinuxProcess {
     start: u64,
 }
 
-#[cfg(target_os = "linux")]
-fn read_proc_stat(pid: u32) -> Option<(u32, u64)> {
-    let raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+/// Parses `(parent_pid, start_ticks)` from a Linux `/proc/<pid>/stat` line,
+/// returning `None` for zombies (`Z`), dead processes (`X`), or malformed lines.
+pub(crate) fn parse_proc_stat_line(raw: &str) -> Option<(u32, u64)> {
     let rparen = raw.rfind(')')?;
     let fields: Vec<&str> = raw.get(rparen + 2..)?.split_whitespace().collect();
     if matches!(fields.first().copied(), Some("Z" | "X")) {
@@ -35,18 +35,34 @@ fn read_proc_stat(pid: u32) -> Option<(u32, u64)> {
     Some((parent, start))
 }
 
-#[cfg(target_os = "linux")]
-fn read_proc_cmdline(pid: u32) -> Option<Vec<OsString>> {
-    let bytes = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+/// Splits a NUL-delimited Linux `/proc/<pid>/cmdline` buffer into non-empty argument slices.
+pub(crate) fn parse_proc_cmdline_slices(bytes: &[u8]) -> Option<Vec<&[u8]>> {
     if bytes.is_empty() {
         return None;
     }
-    let parts: Vec<OsString> = bytes
+    let parts: Vec<&[u8]> = bytes
         .split(|b| *b == 0)
         .filter(|slice| !slice.is_empty())
-        .map(|slice| OsString::from_vec(slice.to_vec()))
         .collect();
     (!parts.is_empty()).then_some(parts)
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_stat(pid: u32) -> Option<(u32, u64)> {
+    let raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_proc_stat_line(&raw)
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_cmdline(pid: u32) -> Option<Vec<OsString>> {
+    let bytes = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let parts = parse_proc_cmdline_slices(&bytes)?;
+    Some(
+        parts
+            .into_iter()
+            .map(|slice| OsString::from_vec(slice.to_vec()))
+            .collect(),
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -217,4 +233,43 @@ pub(crate) fn start(root: &Path, env_file: &Path, loaded_env: &[String]) -> Resu
             let _ = child.wait();
         });
     Ok(pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_proc_cmdline_slices, parse_proc_stat_line};
+
+    #[test]
+    fn parse_proc_stat_handles_parens_spaces_and_zombies() {
+        let mut fields = vec!["0"; 24];
+        fields[0] = "S";
+        fields[1] = "42";
+        fields[19] = "987654";
+        let alive = format!("1234 (Numera (mcp)) {}", fields.join(" "));
+        assert_eq!(parse_proc_stat_line(&alive), Some((42, 987654)));
+
+        fields[0] = "Z";
+        let zombie = format!("1234 (Numera (mcp)) {}", fields.join(" "));
+        assert_eq!(parse_proc_stat_line(&zombie), None);
+
+        fields[0] = "X";
+        let dead = format!("1234 (proc) {}", fields.join(" "));
+        assert_eq!(parse_proc_stat_line(&dead), None);
+
+        assert_eq!(parse_proc_stat_line("truncated"), None);
+    }
+
+    #[test]
+    fn parse_proc_cmdline_splits_nul_delimited_arguments() {
+        assert_eq!(parse_proc_cmdline_slices(b""), None);
+        assert_eq!(parse_proc_cmdline_slices(b"\0\0"), None);
+        assert_eq!(
+            parse_proc_cmdline_slices(b"/bin/numera\0serve\0--http\0"),
+            Some(vec![
+                b"/bin/numera".as_slice(),
+                b"serve".as_slice(),
+                b"--http".as_slice(),
+            ])
+        );
+    }
 }

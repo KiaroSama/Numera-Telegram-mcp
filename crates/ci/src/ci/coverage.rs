@@ -73,6 +73,12 @@ pub fn run(directory: &Path) -> Result<()> {
         passes_coverage_floor(hits, measured.len()),
         "Combined reviewed application-core source-line coverage must exceed 85% (<= 85% fails)"
     );
+    if let Some(floor) = scope.all_production_floor {
+        ensure!(
+            all_percent >= floor,
+            "All-production source-line coverage ({all_percent:.2}%) fell below ratchet floor ({floor:.2}%)"
+        );
+    }
     if let Ok(output) = env::var("COVERAGE_BADGE_OUT")
         && !output.trim().is_empty()
     {
@@ -106,6 +112,8 @@ struct CoverageScope {
     legacy_commit: String,
     legacy_pyproject_sha256: String,
     floor_percent: u32,
+    #[serde(default)]
+    all_production_floor: Option<f64>,
     include: BTreeMap<String, String>,
     exclude: BTreeMap<String, String>,
 }

@@ -234,7 +234,7 @@
     "src/emoji/sheet.rs": "Standalone Emoji Studio helper; legacy skill scripts were outside the explicit coverage source list. Native helper behavioral tests still run.",
     "src/emoji/studio.rs": "Standalone Emoji Studio helper; legacy skill scripts were outside the explicit coverage source list. Native helper behavioral tests still run.",
     "src/emoji/vision.rs": "Standalone Emoji Studio helper; legacy skill scripts were outside the explicit coverage source list. Native helper behavioral tests still run.",
-    "src/secret/runtime.rs": "Live MTProto secret-chat transport and StrongSecretChatManager callback lifecycle adapter requiring an active Telegram session; offline custody, migration, history, export, and 34-tool dispatch suites remain required.",
+    "src/secret/runtime.rs": "Live MTProto secret-chat transport and StrongSecretChatManager callback lifecycle adapter requiring an active Telegram session; offline custody, migration, history, export, and 46-tool dispatch suites remain required.",
     "src/secret/runtime/batch.rs": "Live MTProto secret-chat transport adapter for location, venue, contact, and sequential batch sends split from calls.rs; coordinate bounds and tool dispatch suites remain required.",
     "src/secret/runtime/calls.rs": "Live MTProto secret-chat transport RPC dispatch adapter marshaling requests to StrongSecretChatManager; offline custody, migration and all 46 secret-chat tool dispatch suites remain required.",
     "src/secret/runtime/calls/inspect.rs": "Live MTProto secret-chat decrypt/inspect/transcribe adapter split from excluded src/secret/runtime/calls.rs; in-memory render_inspected_bytes and tool-dispatch suites remain required.",
@@ -279,5 +279,6 @@
     "src/tools/secret/custody.rs": "Telegram API domain adapter corresponding to legacy numera_telegram_mcp.tools modules outside the explicit coverage source list; real request-shape and behavioral suites remain required.",
     "src/tools/secret/messaging.rs": "Telegram API domain adapter corresponding to legacy numera_telegram_mcp.tools modules outside the explicit coverage source list; real request-shape and behavioral suites remain required.",
     "src/tools/secret/timed.rs": "Telegram API domain adapter corresponding to legacy numera_telegram_mcp.tools modules outside the explicit coverage source list; real request-shape and behavioral suites remain required."
-  }
+  },
+  "all_production_floor": 80.0
 }

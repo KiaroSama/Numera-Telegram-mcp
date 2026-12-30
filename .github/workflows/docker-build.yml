@@ -88,6 +88,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          docker run --rm --entrypoint ffmpeg numera-telegram-mcp:ci -version | head -n 1
+          docker run --rm --entrypoint ffprobe numera-telegram-mcp:ci -version | head -n 1
           container=$(docker run -d --volume numera-telegram-mcp-ci-state:/data numera-telegram-mcp:ci serve --http 127.0.0.1:0)
           trap 'docker rm -f "$container" >/dev/null' EXIT
           record=/data/state/numera-telegram-mcp/http-service.json
@@ -102,6 +104,47 @@ jobs:
           test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
           docker run --rm --volume numera-telegram-mcp-ci-state:/data --entrypoint sh numera-telegram-mcp:ci \
             -c 'test "$(cat "$1")" = null' sh "$record"
+      - name: Live authenticated HTTPS TLS and MCP smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          tls_dir=$(mktemp -d)
+          container=""
+          trap 'test -n "$container" && docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$tls_dir"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj "/CN=127.0.0.1" \
+            -addext "subjectAltName=IP:127.0.0.1" \
+            -keyout "$tls_dir/server-key.pem" \
+            -out "$tls_dir/server.pem" >/dev/null 2>&1
+          chmod 644 "$tls_dir/server.pem" "$tls_dir/server-key.pem"
+          token=$(openssl rand -hex 24)
+          echo "add-mask::$token" | sed 's/^/::/'
+          container=$(docker run -d \
+            --volume numera-telegram-mcp-ci-state:/data \
+            --volume "$tls_dir:/run/telegram-tls:ro" \
+            -e "TELEGRAM_HTTP_TOKEN=$token" \
+            -e "TELEGRAM_HTTP_TLS_CERT=/run/telegram-tls/server.pem" \
+            -e "TELEGRAM_HTTP_TLS_KEY=/run/telegram-tls/server-key.pem" \
+            -p 127.0.0.1::8765 \
+            numera-telegram-mcp:ci serve --http 0.0.0.0:8765)
+          host_port=$(docker port "$container" 8765/tcp | head -n 1 | awk -F: '{print $NF}')
+          test -n "$host_port"
+          for _attempt in {1..45}; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$tls_dir/server.pem" \
+              -X POST "https://127.0.0.1:${host_port}/mcp" -H 'Content-Type: application/json' -d '{}' || true)
+            if [ "$code" = "401" ]; then break; fi
+            sleep 1
+          done
+          test "$code" = "401"
+          init_resp=$(curl -sf --cacert "$tls_dir/server.pem" \
+            -X POST "https://127.0.0.1:${host_port}/mcp" \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1.0"}}}')
+          printf '%s' "$init_resp" | grep -q 'numera-telegram-mcp'
+          docker stop --timeout 30 "$container" >/dev/null
+          container=""
       - name: Remove the isolated fixture volume
         if: always()
         run: docker volume rm --force numera-telegram-mcp-ci-state

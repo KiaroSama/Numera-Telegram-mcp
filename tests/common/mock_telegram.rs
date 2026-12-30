@@ -28,6 +28,7 @@ pub struct MockTelegram {
     saved_messages_approval: bool,
 }
 
+#[allow(dead_code)]
 impl MockTelegram {
     pub fn new() -> Self {
         Self::default()
@@ -133,7 +134,12 @@ impl Telegram for MockTelegram {
         Ok(json!({"_": "inputFile", "id": "1", "parts": 1, "name": name, "md5_checksum": ""}))
     }
 
-    async fn download(&self, _location: Value, destination: &Path, max_bytes: u64) -> Result<Value> {
+    async fn download(
+        &self,
+        _location: Value,
+        destination: &Path,
+        max_bytes: u64,
+    ) -> Result<Value> {
         let bytes = self.state.lock().expect("mock lock").downloads.clone();
         if bytes.len() as u64 > max_bytes {
             bail!("Download exceeds max_bytes");

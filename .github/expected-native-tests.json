@@ -1,9 +1,15 @@
 {
   "linux": [
+    "account_manager::interactive::server_unix::tests::parse_proc_cmdline_splits_nul_delimited_arguments",
+    "account_manager::interactive::server_unix::tests::parse_proc_stat_handles_parens_spaces_and_zombies",
     "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
     "fs_private::tests::ensure_plain_entry_accepts_regular_file_and_dir_and_handles_missing",
     "logging::tests::build_log_filter_restricts_levels_to_owned_targets",
     "logging::tests::json_log_formatter_emits_span_fields",
+    "media_prep::extra_tests::json_positive_duration_and_tag_value_handle_boundaries",
+    "media_prep::extra_tests::ogg_opus_and_mp4_sniffers_handle_malformed_containers_safely",
+    "media_prep::extra_tests::run_bounded_command_enforces_stdout_cap_and_missing_binary_error",
+    "media_prep::extra_tests::scrub_subprocess_env_strips_secrets_and_preserves_os_essentials",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",
@@ -2367,8 +2373,16 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
     "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open",
+    "server::access::secret_contract_tests::all_46_secret_tools_map_every_peer_and_chat_selector_field",
+    "server::access::secret_contract_tests::wire_secret_chat_id_handles_plain_and_marked_ids",
+    "supervisor::lock::extra_tests::acquire_takeover_lock_serializes_access_and_releases_on_drop",
+    "supervisor::lock::extra_tests::create_private_new_refuses_existing_file",
+    "supervisor::lock::extra_tests::prune_stale_logs_handles_missing_directory",
+    "supervisor::lock::extra_tests::prune_stale_logs_retains_latest_and_ten_newest_files",
     "tl_peers::tests::json_i64_and_canonical_json_behave_deterministically",
-    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds"
+    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds",
+    "tools::visual::lottie::tests::parse_tgs_rejects_corrupt_or_oversized_payloads",
+    "tools::visual::lottie::tests::render_rejects_zero_or_invalid_dimensions"
   ],
   "windows": [
     "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
@@ -2376,6 +2390,10 @@
     "fs_private::tests::rejects_windows_ntfs_junction",
     "logging::tests::build_log_filter_restricts_levels_to_owned_targets",
     "logging::tests::json_log_formatter_emits_span_fields",
+    "media_prep::extra_tests::json_positive_duration_and_tag_value_handle_boundaries",
+    "media_prep::extra_tests::ogg_opus_and_mp4_sniffers_handle_malformed_containers_safely",
+    "media_prep::extra_tests::run_bounded_command_enforces_stdout_cap_and_missing_binary_error",
+    "media_prep::extra_tests::scrub_subprocess_env_strips_secrets_and_preserves_os_essentials",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",
@@ -4727,7 +4745,15 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
     "numera-telegram-mcp::tools::visual::win32::tests::capture_rect_tracks_window_moves_and_resizes",
+    "server::access::secret_contract_tests::all_46_secret_tools_map_every_peer_and_chat_selector_field",
+    "server::access::secret_contract_tests::wire_secret_chat_id_handles_plain_and_marked_ids",
+    "supervisor::lock::extra_tests::acquire_takeover_lock_serializes_access_and_releases_on_drop",
+    "supervisor::lock::extra_tests::create_private_new_refuses_existing_file",
+    "supervisor::lock::extra_tests::prune_stale_logs_handles_missing_directory",
+    "supervisor::lock::extra_tests::prune_stale_logs_retains_latest_and_ten_newest_files",
     "tl_peers::tests::json_i64_and_canonical_json_behave_deterministically",
-    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds"
+    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds",
+    "tools::visual::lottie::tests::parse_tgs_rejects_corrupt_or_oversized_payloads",
+    "tools::visual::lottie::tests::render_rejects_zero_or_invalid_dimensions"
   ]
 }

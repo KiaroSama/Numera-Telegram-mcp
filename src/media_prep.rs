@@ -573,3 +573,7 @@ mod tests {
         assert!(!path.exists());
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/media_prep.rs"]
+mod extra_tests;

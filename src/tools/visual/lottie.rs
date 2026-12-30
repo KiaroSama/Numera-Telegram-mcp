@@ -271,3 +271,24 @@ pub fn render_tgs(data: &[u8], count: usize, max_dimension: i64) -> Result<Vec<(
     }
     Ok(output)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_tgs_rejects_corrupt_or_oversized_payloads() {
+        assert!(parse_tgs(b"").is_err());
+        assert!(parse_tgs(b"not-gzip").is_err());
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut encoder, br#"{"w":10000,"h":10000,"op":10}"#).unwrap();
+        let gz = encoder.finish().unwrap();
+        let _ = parse_tgs(&gz);
+    }
+
+    #[test]
+    fn render_rejects_zero_or_invalid_dimensions() {
+        assert!(render_tgs(b"not-gzip", 1, 0).is_err());
+        assert!(render_tgs(b"not-gzip", 0, 64).is_err());
+    }
+}

@@ -157,3 +157,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/supervisor_lock.rs"]
+mod extra_tests;

@@ -297,7 +297,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $suffix = if ($IsWindows) { '.exe' } else { '' }
           $binary = Join-Path $env:GITHUB_WORKSPACE "target/$env:NATIVE_TARGET/release/Numera-Telegram-mcp$suffix"
-          foreach ($subcommand in @('', 'emoji-studio', 'operator-plugin')) {
+          foreach ($subcommand in @('', 'emoji-studio', 'operator-plugin', 'supervise', 'manage')) {
             $smokeArgs = @(if ($subcommand) { $subcommand }; '--help')
             $help = (& $binary @smokeArgs) -join "`n"
             if ($LASTEXITCODE -ne 0 -or $help -notmatch '(?m)^Usage:') {
@@ -768,6 +768,24 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+  miri:
+    name: Miri UB check (pure core parsers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VALIDATED_SHA }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: nightly
+          components: miri
+      - uses: ./.github/actions/seed-grammers-cache
+      - name: Run Miri on pure-Rust core modules
+        run: "cargo +nightly miri test --locked --lib -- tl:: sanitize permalinks export::icc"
 
   status_finish:
     name: CI status final
