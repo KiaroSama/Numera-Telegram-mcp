@@ -261,6 +261,10 @@ impl Drop for Reservation {
 }
 
 pub fn parse_date(value: &str) -> Result<i64> {
+    parse_date_in_tz(value, &TimeZone::system())
+}
+
+fn parse_date_in_tz(value: &str, tz: &TimeZone) -> Result<i64> {
     if value.is_empty() {
         return Ok(0);
     }
@@ -271,9 +275,8 @@ pub fn parse_date(value: &str) -> Result<i64> {
     };
     let date = crate::time::parse_civil_datetime(&value, "%Y-%m-%d %H:%M")
         .context("Export dates must use YYYY-MM-DD or YYYY-MM-DD HH:MM")?;
-    TimeZone::system()
-        .to_ambiguous_timestamp(date)
-        .unambiguous()
+    tz.to_ambiguous_timestamp(date)
+        .compatible()
         .map(crate::time::timestamp_floor_seconds)
-        .context("Export date is ambiguous or nonexistent in the current local timezone")
+        .context("Export date is out of supported timestamp range")
 }

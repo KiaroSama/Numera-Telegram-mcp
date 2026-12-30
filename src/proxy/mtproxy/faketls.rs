@@ -32,13 +32,21 @@ pub struct Codec {
     pub session_id: [u8; 32],
     pub random: [u8; 32],
 }
-fn hex(value: &str) -> Vec<u8> {
+/// Maximum SNI domain byte length that fits inside the 517-byte FakeTLS `ClientHello`.
+/// Derived from fixed overhead: 517 - (11 head + 32 random + 69 middle + 2 ext_len + 179 ext_fixed + 4 padding_hdr) = 220.
+pub(super) const MAX_DOMAIN_LEN: usize = 517 - (11 + 32 + 69 + 2 + 179 + 4);
+
+fn hex(value: &str) -> Result<Vec<u8>> {
+    ensure!(value.len().is_multiple_of(2), "Invalid hex length");
     value
         .as_bytes()
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
+        .map(|p| {
+            let s = std::str::from_utf8(p).context("Invalid UTF-8 in hex literal")?;
+            u8::from_str_radix(s, 16).context("Invalid hex digit")
+        })
         .collect()
 }
 fn digest(key: &[u8], parts: &[&[u8]]) -> Result<[u8; 32]> {
@@ -64,27 +72,27 @@ impl Codec {
     pub fn client_hello(&mut self, now: u32) -> Result<Vec<u8>> {
         self.session_id = rand::random();
         let name = self.domain.as_bytes();
-        let mut extensions = hex("4a4a0000");
+        let mut extensions = hex("4a4a0000")?;
         extensions.extend([0, 0]);
         extensions.extend(((name.len() + 5) as u16).to_be_bytes());
         extensions.extend(((name.len() + 3) as u16).to_be_bytes());
         extensions.push(0);
         extensions.extend((name.len() as u16).to_be_bytes());
         extensions.extend(name);
-        extensions.extend(hex("00170000ff01000100000a000a0008baba001d00170018000b00020100002300000010000e000c02683208687474702f312e31000500050100000000000d0012001004030804040105030805050108060601001200000033002b0029baba000100001d0020"));
+        extensions.extend(hex("00170000ff01000100000a000a0008baba001d00170018000b00020100002300000010000e000c02683208687474702f312e31000500050100000000000d0012001004030804040105030805050108060601001200000033002b0029baba000100001d0020")?);
         extensions.extend(x25519_dalek::x25519(
             rand::random(),
             x25519_dalek::X25519_BASEPOINT_BYTES,
         ));
         extensions.extend(hex(
             "002d00020101002b000b0a9a9a0304030303020301001b00030200021a1a000100",
-        ));
-        let head = hex("1603010200010001fc0303");
+        )?);
+        let head = hex("1603010200010001fc0303")?;
         let mut middle = vec![32];
         middle.extend(self.session_id);
         middle.extend(hex(
             "0020fafa130113021303c02bc02fc02cc030cca9cca8c013c014009c009d002f00350100",
-        ));
+        )?);
         let fixed = head.len() + 32 + middle.len() + 2 + extensions.len() + 4;
         ensure!(fixed <= 517, "FakeTLS domain does not fit one ClientHello");
         let padding = 517 - fixed;

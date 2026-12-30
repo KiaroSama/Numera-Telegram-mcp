@@ -82,7 +82,9 @@ pub(super) fn configured_profiles(path: &Path) -> Result<Vec<ConfiguredProfile>>
             .iter_mut()
             .find(|previous| previous.label == profile.label)
         {
-            if env_name != "TELEGRAM_SESSION_STRING" && env_name != "TELEGRAM_SESSION_NAME" {
+            let is_string = env_name.starts_with("TELEGRAM_SESSION_STRING");
+            let prev_is_string = previous.env_name.starts_with("TELEGRAM_SESSION_STRING");
+            if is_string && !prev_is_string {
                 *previous = profile;
             }
         } else {

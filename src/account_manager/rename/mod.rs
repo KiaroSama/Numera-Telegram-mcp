@@ -430,9 +430,11 @@ fn rename_with_config(
         "aliases.json",
         "proxies-v1.json",
         "proxy-pool.json",
+        "proxy-routes-v1.json",
         "sent-recipients.json",
         "always-approvals.json",
         "approval-messages.json",
+        "folder-grants.json",
     ] {
         if !state.root().join(name).exists() {
             continue;
@@ -488,7 +490,10 @@ fn rename_with_config(
                                 );
                             }
                         }
-                        map.insert(format!("{new_prefix}{}", &key[old_prefix.len()..]), value);
+                        let (_, suffix) = key
+                            .split_once('\n')
+                            .context("Legacy alias key missing newline separator")?;
+                        map.insert(format!("{new_prefix}{suffix}"), value);
                     }
                 }
             }
@@ -528,6 +533,18 @@ fn rename_with_config(
                         }
                     }
                 }
+            }
+            "folder-grants.json" => {
+                if let Some(rows) = after["folders"].as_array_mut() {
+                    for row in rows {
+                        if row.get("account").and_then(Value::as_str) == Some(&from) {
+                            row["account"] = json!(to);
+                        }
+                    }
+                }
+            }
+            "proxy-routes-v1.json" if after.as_object().is_some_and(|m| m.contains_key(&from)) => {
+                move_key(&mut after, &from, &to)?;
             }
             _ => {
                 move_key(&mut after["accounts"], &from, &to)?;

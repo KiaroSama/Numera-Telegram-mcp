@@ -27,6 +27,9 @@ fn read_proc_stat(pid: u32) -> Option<(u32, u64)> {
     let raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rparen = raw.rfind(')')?;
     let fields: Vec<&str> = raw.get(rparen + 2..)?.split_whitespace().collect();
+    if matches!(fields.first().copied(), Some("Z" | "X")) {
+        return None;
+    }
     let parent = fields.get(1)?.parse::<u32>().ok()?;
     let start = fields.get(19)?.parse::<u64>().ok()?;
     Some((parent, start))
@@ -204,8 +207,14 @@ pub(crate) fn start(root: &Path, env_file: &Path, loaded_env: &[String]) -> Resu
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
-    let child = command
+    let mut child = command
         .spawn()
         .context("Could not start the native supervisor")?;
-    Ok(child.id())
+    let pid = child.id();
+    let _ = std::thread::Builder::new()
+        .name("supervisor-reaper".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Ok(pid)
 }

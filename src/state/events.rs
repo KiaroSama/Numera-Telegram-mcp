@@ -95,6 +95,7 @@ impl EventJournal {
             "last_message_id":burst.event.message_id,"burst_seconds":burst.last.duration_since(burst.first).as_secs_f64()})
     }
 
+    #[cfg(test)]
     fn flush_settled(
         &mut self,
         settle: Duration,
@@ -140,8 +141,20 @@ impl State {
     pub fn record_incoming(self: &Arc<Self>, event: IncomingEvent) -> Result<()> {
         let autostart_generation = self.journal_incoming(event)?;
         self.changed.notify_waiters();
-        if let Some(generation) = autostart_generation {
-            self.enable_incoming_feed_at_generation(6000, Some(generation))?;
+        if let Some(generation) = autostart_generation
+            && self
+                .enable_incoming_feed_at_generation(6000, Some(generation))
+                .is_err()
+        {
+            if let Ok(mut journal) = self.events.lock()
+                && journal.error.is_none()
+            {
+                journal.error = Some(
+                    "Incoming event feed autostart failed; events remain buffered in memory"
+                        .to_owned(),
+                );
+            }
+            tracing::warn!("Incoming event feed autostart failed; keeping update stream active");
         }
         Ok(())
     }
@@ -428,23 +441,88 @@ impl State {
             let notified = self.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            let outcome = (|| -> Result<Option<usize>> {
-                let mut journal = self
-                    .events
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("Event journal lock is unavailable"))?;
-                if !journal.feed_enabled || journal.generation != generation {
-                    return Ok(None);
+            let outcome: Result<Option<usize>> = async {
+                let (do_maintain, pending) = {
+                    let mut journal = self
+                        .events
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Event journal lock is unavailable"))?;
+                    if !journal.feed_enabled || journal.generation != generation {
+                        return Ok(None);
+                    }
+                    journal.expire();
+                    let do_maintain = maintenance.elapsed() >= Duration::from_secs(300);
+                    let batch: Vec<((String, String), Value)> = journal
+                        .bursts
+                        .iter()
+                        .filter(|(_, burst)| !burst.event.bot && burst.last.elapsed() >= settle)
+                        .take(16)
+                        .map(|(key, burst)| (key.clone(), EventJournal::summary(burst)))
+                        .collect();
+                    (do_maintain, batch)
+                };
+                if !do_maintain && pending.is_empty() {
+                    return Ok(Some(0));
                 }
-                journal.expire();
-                if maintenance.elapsed() >= Duration::from_secs(300) {
-                    self.maintain_event_feed()?;
+                let state = Arc::clone(&self);
+                let (maintain_ok, committed, write_err) =
+                    tokio::task::spawn_blocking(move || {
+                        let maintain_ok = if do_maintain {
+                            match state.maintain_event_feed() {
+                                Ok(()) => true,
+                                Err(err) => return (false, Vec::new(), Some(err)),
+                            }
+                        } else {
+                            false
+                        };
+                        let mut committed = Vec::with_capacity(pending.len());
+                        let mut write_err = None;
+                        for (key, summary) in pending {
+                            match state.append_event_line(&summary) {
+                                Ok(()) => committed.push(key),
+                                Err(err) => {
+                                    write_err = Some(err);
+                                    break;
+                                }
+                            }
+                        }
+                        (maintain_ok, committed, write_err)
+                    })
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Event feed writer task failed"))?;
+                if maintain_ok {
                     maintenance = Instant::now();
                 }
-                journal
-                    .flush_settled(settle, |summary| self.append_event_line(summary))
-                    .map(Some)
-            })();
+                let committed_len = committed.len();
+                {
+                    let mut journal = self
+                        .events
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Event journal lock is unavailable"))?;
+                    for key in committed {
+                        journal.bursts.remove(&key);
+                        journal.error = None;
+                    }
+                    if let Some(err) = write_err {
+                        if err.is::<super::storage::AppendUncertain>() {
+                            journal.feed_enabled = false;
+                            journal.generation = journal.generation.wrapping_add(1);
+                            journal.error = Some(
+                                "Event feed stopped after an uncertain append; inspect its records before enabling it again. Pending events were retained"
+                                    .into(),
+                            );
+                        } else {
+                            journal.error = Some(
+                                "Event feed cannot write private state; pending events were retained"
+                                    .into(),
+                            );
+                        }
+                        return Err(err);
+                    }
+                }
+                Ok(Some(committed_len))
+            }
+            .await;
             match outcome {
                 Ok(None) => break,
                 Ok(Some(count)) if count > 0 => {

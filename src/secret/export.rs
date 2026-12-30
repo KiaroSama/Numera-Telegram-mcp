@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{FileAccess, State};
 use crate::time::PersistedDate;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use image::{ColorType, ImageEncoder, codecs::png::PngEncoder};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -67,9 +67,29 @@ impl ExportFilter {
             .map(|mb| (mb * 1024.0 * 1024.0) as usize);
         let flag = |field: &str, default: bool| args[field].as_bool().unwrap_or(default);
         let default_media = args["include_media"].as_bool().unwrap_or(true);
+        let date_from = parse_opt("date_from")?;
+        let date_to = match args["date_to"].as_str().filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let ts = crate::export::settings::parse_date(raw)?;
+                let inclusive_end =
+                    if raw.len() == 10 && raw.bytes().filter(|b| *b == b'-').count() == 2 {
+                        ts.saturating_add(86_399)
+                    } else {
+                        ts
+                    };
+                Some(
+                    PersistedDate::from_second(inclusive_end)
+                        .context("Secret-chat export date is out of range")?,
+                )
+            }
+            None => None,
+        };
+        if let (Some(from), Some(to)) = (date_from, date_to) {
+            ensure!(from <= to, "date_from must not be after date_to");
+        }
         Ok(Self {
-            date_from: parse_opt("date_from")?,
-            date_to: parse_opt("date_to")?,
+            date_from,
+            date_to,
             photos: flag("photos", default_media),
             videos: flag("videos", default_media),
             voice_messages: flag("voice_messages", default_media),
@@ -224,7 +244,21 @@ pub(super) fn write_history(
     destination: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
     if format == ExportFormat::HtmlAndJson {
-        let html_path = write_single(state, label, chat, rows, ExportFormat::Html, destination)?;
+        let html_dest = destination.map(|p| {
+            if p.is_dir() {
+                p.to_path_buf()
+            } else {
+                p.with_extension("html")
+            }
+        });
+        let html_path = write_single(
+            state,
+            label,
+            chat,
+            rows,
+            ExportFormat::Html,
+            html_dest.as_deref(),
+        )?;
         let json_dest = destination.map(|p| {
             if p.is_dir() {
                 p.to_path_buf()

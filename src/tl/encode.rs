@@ -135,8 +135,17 @@ impl Schema {
                     .and_then(Value::as_str)
                     .context("Telegram objects require their _ constructor")?;
                 let def = self.definition(name)?;
-                if !kind.starts_with('!') && kind != "Object" && kind != "X" && def.result != kind {
-                    bail!("Constructor {name} does not construct {kind}");
+                if kind.starts_with('!') {
+                    if def.category != "functions" {
+                        bail!("Constructor {name} is not an RPC function for {kind}");
+                    }
+                } else if kind != "X" {
+                    if def.category != "types" {
+                        bail!("Function {name} cannot be encoded as type {kind}");
+                    }
+                    if kind != "Object" && def.result != kind {
+                        bail!("Constructor {name} does not construct {kind}");
+                    }
                 }
                 self.encode_definition(def, value, out, depth + 1)?;
             }

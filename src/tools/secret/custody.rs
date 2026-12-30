@@ -1,4 +1,4 @@
-use crate::{args::text, backend::Telegram};
+use crate::backend::Telegram;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
@@ -143,30 +143,19 @@ fn validate_config(args: &Value) -> Result<()> {
         ("age_seconds", 2_592_000.0, true),
         ("operation_seconds", 60.0, false),
     ];
-    match text(args, "mode")? {
-        "normal" => ensure!(
+    let mode = args["mode"].as_str().unwrap_or("ingress");
+    match mode {
+        "ingress" | "strong" | "normal" => ensure!(
             ints.iter().all(|(key, _, _)| args[*key].is_null())
                 && numbers.iter().all(|(key, _, _)| args[*key].is_null()),
-            "normal mode does not take custody budgets"
+            "ingress/strong/normal mode does not take custody budgets"
         ),
         "bounded" => {
-            for (key, max, required) in ints {
-                if required || !args[key].is_null() {
-                    bounded_int(args, key, 1, max, None)?;
-                }
-            }
-            for (key, max, required) in numbers {
-                if required || !args[key].is_null() {
-                    ensure!(
-                        args[key]
-                            .as_f64()
-                            .is_some_and(|value| value > 0.0 && value <= max),
-                        "{key} must be a positive number no greater than {max}"
-                    );
-                }
-            }
+            bail!(
+                "The native backend cannot switch to bounded custody; strong ingress remains active"
+            );
         }
-        _ => bail!("mode must be normal or bounded"),
+        _ => bail!("mode must be ingress, strong, or normal"),
     }
     Ok(())
 }

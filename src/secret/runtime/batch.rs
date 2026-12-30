@@ -23,7 +23,7 @@ impl SecretRuntime {
     pub(super) async fn send_location(&self, id: i32, args: &Value) -> Result<Value> {
         let lat = require_coord(args, "lat", -90.0, 90.0)?;
         let long = require_coord(args, "long", -180.0, 180.0)?;
-        let reply_to = integer(args, "reply_to_message_id");
+        let reply_to = integer(args, "reply_to_message_id")?;
         self.status(id)?;
         let sent_id = self.manager.send_geo_point(id, lat, long, reply_to).await?;
         Ok(self.record_structured_sent(
@@ -43,7 +43,7 @@ impl SecretRuntime {
         let address = string(args, "address")?;
         let provider = args["provider"].as_str().unwrap_or_default();
         let venue_id = args["venue_id"].as_str().unwrap_or_default();
-        let reply_to = integer(args, "reply_to_message_id");
+        let reply_to = integer(args, "reply_to_message_id")?;
         self.status(id)?;
         let sent_id = self
             .manager
@@ -70,9 +70,9 @@ impl SecretRuntime {
         let phone = string(args, "phone_number")?;
         let first_name = string(args, "first_name")?;
         let last_name = args["last_name"].as_str().unwrap_or_default();
-        let user_id = i32::try_from(integer(args, "user_id").unwrap_or(0))
+        let user_id = i32::try_from(integer(args, "user_id")?.unwrap_or(0))
             .context("user_id must fit in a 32-bit integer")?;
-        let reply_to = integer(args, "reply_to_message_id");
+        let reply_to = integer(args, "reply_to_message_id")?;
         self.status(id)?;
         let sent_id = self
             .manager
@@ -150,13 +150,13 @@ impl SecretRuntime {
             !items.is_empty() && items.len() <= 50,
             "items must contain between 1 and 50 entries"
         );
-        let start_index = usize::try_from(integer(args, "start_index").unwrap_or(0))
+        let start_index = usize::try_from(integer(args, "start_index")?.unwrap_or(0))
             .context("start_index must be a non-negative integer")?;
         ensure!(
             start_index < items.len(),
             "start_index must be smaller than items length"
         );
-        let max_items = match integer(args, "max_items") {
+        let max_items = match integer(args, "max_items")? {
             Some(n) => {
                 let parsed = usize::try_from(n)?;
                 ensure!((1..=50).contains(&parsed), "max_items must be 1..=50");
@@ -167,10 +167,10 @@ impl SecretRuntime {
         let end_index = start_index.saturating_add(max_items).min(items.len());
         let stop_on_error = args["stop_on_error"].as_bool().unwrap_or(true);
         let group_media = args["group_media"].as_bool().unwrap_or(false);
-        let shared_group = integer(args, "grouped_id").or_else(|| {
+        let shared_group = integer(args, "grouped_id")?.or_else(|| {
             group_media.then(|| {
                 let bytes: [u8; 8] = rand::random();
-                i64::from_le_bytes(bytes).abs().max(1)
+                ((u64::from_le_bytes(bytes) & (i64::MAX as u64)) as i64).max(1)
             })
         });
         let mut results = Vec::with_capacity(end_index - start_index);
@@ -207,7 +207,7 @@ impl SecretRuntime {
             }
             if kind == "media"
                 && let Some(group) = shared_group
-                && !obj.contains_key("grouped_id")
+                && obj.get("grouped_id").is_none_or(Value::is_null)
             {
                 obj.insert("grouped_id".into(), json!(group));
             }
@@ -280,7 +280,6 @@ impl SecretRuntime {
                     failed += 1;
                     results.push(json!({"index": index, "ok": false, "error": error.to_string()}));
                     if stop_on_error {
-                        index += 1;
                         break;
                     }
                 }
@@ -306,8 +305,12 @@ impl SecretRuntime {
     }
 
     fn is_concurrent_batch_media(&self, item: &Value) -> bool {
-        integer(item, "self_destruct_seconds").unwrap_or(0) == 0
-            && integer(item, "seconds").unwrap_or(0) == 0
+        integer(item, "self_destruct_seconds")
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+            == 0
+            && integer(item, "seconds").ok().flatten().unwrap_or(0) == 0
             && item["file_path"].as_str().is_some_and(|s| !s.is_empty())
     }
 
@@ -335,7 +338,7 @@ impl SecretRuntime {
                     }
                 }
                 if let Some(group) = shared_group
-                    && !obj.contains_key("grouped_id")
+                    && obj.get("grouped_id").is_none_or(Value::is_null)
                 {
                     obj.insert("grouped_id".into(), json!(group));
                 }
@@ -358,7 +361,7 @@ impl SecretRuntime {
                 parsed_entities.as_deref(),
                 negotiated_layer,
             );
-            let reply_to = integer(&item_args, "reply_to_message_id");
+            let reply_to = integer(&item_args, "reply_to_message_id")?;
             let mut options = self.file_options(&item_args, &caption, reply_to)?;
             let (upload_path, temp) =
                 super::media_prep::prepare_outgoing_media(&file_path, &mut options)?;
@@ -381,7 +384,15 @@ impl SecretRuntime {
             _temps.push(temp);
             meta.push((caption, kind_label, reply_to, group, dropped));
         }
-        let ids = self.manager.send_files_batch(id, batch_items).await?;
+        let ids = self
+            .manager
+            .send_files_batch(id, batch_items)
+            .await
+            .map_err(|err| {
+                anyhow::anyhow!(
+                    "Concurrent secret-chat batch upload failed ({err}); outcome: unconfirmed — earlier items in this run may have been delivered on the wire. Inspect history before retrying."
+                )
+            })?;
         let mut out = Vec::with_capacity(ids.len());
         for (msg_id, (caption, kind_label, reply_to, group, dropped)) in ids.into_iter().zip(meta) {
             let mut val = self.sent_result(

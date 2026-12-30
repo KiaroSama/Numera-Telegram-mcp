@@ -184,6 +184,20 @@ fn main() -> Result<()> {
                 | Command::Supervise { .. }
                 | Command::StatePath
                 | Command::Approve { .. }
+                | Command::Bridge
+                | Command::Accounts { .. }
+                | Command::Health { .. }
+                | Command::Login { .. }
+                | Command::SessionHealth { .. }
+                | Command::RenameAccount {
+                    state_dir: None,
+                    ..
+                }
+                | Command::RemoveAccount {
+                    state_dir: None,
+                    ..
+                }
+                | Command::BindAddress
         ) | None
     ) && !snapshot.values.contains_key("TELEGRAM_STATE_DIR")
         && std::env::var_os("TELEGRAM_STATE_DIR").is_none()
@@ -305,14 +319,15 @@ async fn run(
             replace_key,
             expected_user_id,
             expected_config_digest,
-            ..
+            no_echo,
         } => {
-            let result = numera_telegram_mcp::backend::login_transaction(
+            let result = numera_telegram_mcp::backend::login_transaction_with_options(
                 &account,
                 &env_file.context("The selected configuration file is missing")?,
                 replace_key.as_deref(),
                 expected_config_digest.as_deref(),
                 expected_user_id,
+                no_echo,
             )
             .await?;
             println!("{result}");

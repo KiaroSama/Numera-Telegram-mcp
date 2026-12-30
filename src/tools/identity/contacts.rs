@@ -125,27 +125,29 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             if peers.is_empty() {
                 return Ok(json!({"results":[]}));
             }
-            let dialogs = api
-                .invoke("messages.getPeerDialogs", json!({"peers":peers}))
-                .await?;
             let mut rows = Vec::new();
-            for dialog in dialogs
-                .get("dialogs")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                if kind(&dialog["peer"]) != "peerUser" {
-                    continue;
-                }
-                let Some(contact) = contacts
-                    .get("users")
+            for chunk in peers.chunks(100) {
+                let dialogs = api
+                    .invoke("messages.getPeerDialogs", json!({"peers":chunk}))
+                    .await?;
+                for dialog in dialogs
+                    .get("dialogs")
                     .and_then(Value::as_array)
-                    .and_then(|xs| xs.iter().find(|u| u["id"] == dialog["peer"]["user_id"]))
-                else {
-                    continue;
-                };
-                rows.push(json!({"chat_id":contact["id"],"contact":display_name(contact),"username":contact.get("username"),"unread":int(dialog,"unread_count",0)?}));
+                    .into_iter()
+                    .flatten()
+                {
+                    if kind(&dialog["peer"]) != "peerUser" {
+                        continue;
+                    }
+                    let Some(contact) = contacts
+                        .get("users")
+                        .and_then(Value::as_array)
+                        .and_then(|xs| xs.iter().find(|u| u["id"] == dialog["peer"]["user_id"]))
+                    else {
+                        continue;
+                    };
+                    rows.push(json!({"chat_id":contact["id"],"contact":display_name(contact),"username":contact.get("username"),"unread":int(dialog,"unread_count",0)?}));
+                }
             }
             Ok(json!({"results":rows,"untrusted_content":true}))
         }
@@ -279,12 +281,14 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         "send_location" => {
             let lat = a
                 .get("lat")
-                .or_else(|| a.get("latitude"))
+                .filter(|v| !v.is_null())
+                .or_else(|| a.get("latitude").filter(|v| !v.is_null()))
                 .and_then(Value::as_f64)
                 .context("lat must be a finite number")?;
             let long = a
                 .get("long")
-                .or_else(|| a.get("longitude"))
+                .filter(|v| !v.is_null())
+                .or_else(|| a.get("longitude").filter(|v| !v.is_null()))
                 .and_then(Value::as_f64)
                 .context("long must be a finite number")?;
             ensure!(

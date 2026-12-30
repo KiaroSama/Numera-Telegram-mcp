@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
 use tl::Deserializable;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    sync::Semaphore,
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter},
+    sync::{Semaphore, mpsc},
     task::JoinSet,
 };
 
@@ -94,23 +94,29 @@ async fn upload_part_with_retry(
     big: bool,
     bytes: Vec<u8>,
 ) -> Result<()> {
+    let big_req = big.then(|| tl::functions::upload::SaveBigFilePart {
+        file_id,
+        file_part: part,
+        file_total_parts: total_parts,
+        bytes: Vec::new(),
+    });
+    let small_req = (!big).then(|| tl::functions::upload::SaveFilePart {
+        file_id,
+        file_part: part,
+        bytes: Vec::new(),
+    });
+    let (mut big_req, mut small_req) = (big_req, small_req);
+    if let Some(req) = &mut big_req {
+        req.bytes = bytes;
+    } else if let Some(req) = &mut small_req {
+        req.bytes = bytes;
+    }
     for attempt in 0..=MAX_PART_RETRIES {
-        let result = if big {
-            client
-                .invoke(&tl::functions::upload::SaveBigFilePart {
-                    file_id,
-                    file_part: part,
-                    file_total_parts: total_parts,
-                    bytes: bytes.clone(),
-                })
-                .await
+        let result = if let Some(req) = &big_req {
+            client.invoke(req).await
         } else {
             client
-                .invoke(&tl::functions::upload::SaveFilePart {
-                    file_id,
-                    file_part: part,
-                    bytes: bytes.clone(),
-                })
+                .invoke(small_req.as_ref().expect("small request"))
                 .await
         };
         match result {
@@ -246,30 +252,60 @@ impl OrderedSink {
 
 enum ChunkTarget<'a> {
     Memory(&'a mut Vec<u8>),
-    File(&'a mut tokio::fs::File),
+    Channel(&'a mpsc::Sender<Vec<u8>>),
 }
 
 impl ChunkTarget<'_> {
-    async fn write_chunk(&mut self, chunk: &[u8]) -> Result<()> {
+    async fn write_chunk(&mut self, chunk: Vec<u8>) -> Result<()> {
         match self {
             Self::Memory(buf) => {
-                buf.extend_from_slice(chunk);
+                buf.extend_from_slice(&chunk);
                 Ok(())
             }
-            Self::File(file) => {
-                file.write_all(chunk).await?;
-                Ok(())
-            }
+            Self::Channel(tx) => tx
+                .send(chunk)
+                .await
+                .map_err(|_| anyhow::anyhow!("Download file writer stopped unexpectedly")),
         }
     }
+}
+
+fn spawn_file_writer(
+    file: tokio::fs::File,
+) -> (
+    mpsc::Sender<Vec<u8>>,
+    tokio::task::JoinHandle<Result<tokio::fs::File>>,
+) {
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(4);
+    let handle = tokio::spawn(async move {
+        let mut writer = BufWriter::with_capacity(2 * 1024 * 1024, file);
+        while let Some(chunk) = rx.recv().await {
+            writer.write_all(&chunk).await?;
+        }
+        writer.flush().await?;
+        Ok(writer.into_inner())
+    });
+    (tx, handle)
+}
+
+fn strip_expected_size(location: &mut Value) -> Option<u64> {
+    location
+        .as_object_mut()
+        .and_then(|o| o.remove("_expected_size"))
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
+        .filter(|size| *size > 0)
 }
 
 impl Native {
     async fn download_chunks_ordered(
         &self,
-        raw: tl::enums::InputFileLocation,
+        raw: Arc<tl::enums::InputFileLocation>,
         initial_dc: Option<i32>,
         max_bytes: u64,
+        expected_size: Option<u64>,
         target: &mut ChunkTarget<'_>,
     ) -> Result<Option<u64>> {
         let mut dc = match initial_dc {
@@ -279,13 +315,13 @@ impl Native {
         self.authorize_dc(dc).await?;
 
         // Fetch part 0 first to resolve FILE_MIGRATE_X and fast-path small files in 1 RTT.
-        let first = match download_part_with_retry(&self.0.client, dc, &raw, 0).await {
+        let first = match download_part_with_retry(&self.0.client, dc, raw.as_ref(), 0).await {
             Ok(outcome) => outcome,
             Err(err) => {
                 if let Some(target_dc) = file_migrate_dc(&err) {
                     self.authorize_dc(target_dc).await?;
                     dc = target_dc;
-                    download_part_with_retry(&self.0.client, dc, &raw, 0)
+                    download_part_with_retry(&self.0.client, dc, raw.as_ref(), 0)
                         .await
                         .context("Media download failed after DC migration")?
                 } else {
@@ -300,8 +336,11 @@ impl Native {
             DownloadChunkOutcome::Bytes(bytes) => bytes,
         };
         let mut sink = OrderedSink::new(max_bytes);
+        if let Some(expected) = expected_size.filter(|s| *s <= max_bytes) {
+            sink.eof_part = (expected - 1) / CHUNK_SIZE as u64;
+        }
         for ready in sink.insert(0, chunk0)? {
-            target.write_chunk(&ready).await?;
+            target.write_chunk(ready).await?;
         }
         if sink.is_complete() {
             return Ok(Some(sink.total_bytes));
@@ -309,31 +348,44 @@ impl Native {
 
         let workers =
             parse_worker_count(std::env::var("TELEGRAM_DOWNLOAD_WORKERS").ok().as_deref());
+        let window = (workers as u64 * 2).max(16);
         let next_dispatch = Arc::new(AtomicU64::new(1));
-        let eof_part = Arc::new(AtomicU64::new(NO_EOF));
-        let mut set: JoinSet<Result<(u64, DownloadChunkOutcome)>> = JoinSet::new();
-        let spawn_next = |set: &mut JoinSet<Result<(u64, DownloadChunkOutcome)>>,
+        let eof_part = Arc::new(AtomicU64::new(sink.eof_part));
+        let mut deferred_errors: BTreeMap<u64, anyhow::Error> = BTreeMap::new();
+        let mut set: JoinSet<(u64, Result<DownloadChunkOutcome>)> = JoinSet::new();
+        let spawn_next = |set: &mut JoinSet<(u64, Result<DownloadChunkOutcome>)>,
                           client: Client,
-                          raw: tl::enums::InputFileLocation,
+                          raw: Arc<tl::enums::InputFileLocation>,
                           dc: i32,
                           next_dispatch: Arc<AtomicU64>,
-                          eof_part: Arc<AtomicU64>| {
+                          eof_part: Arc<AtomicU64>,
+                          sink_next: u64| {
+            let candidate = next_dispatch.load(Ordering::Acquire);
+            if candidate > eof_part.load(Ordering::Acquire)
+                || candidate >= sink_next.saturating_add(window)
+            {
+                return false;
+            }
             let part = next_dispatch.fetch_add(1, Ordering::AcqRel);
             if part > eof_part.load(Ordering::Acquire) {
                 return false;
             }
             let max_offset = part.saturating_mul(CHUNK_SIZE as u64);
-            if max_offset >= max_bytes.saturating_add(CHUNK_SIZE as u64) {
+            if max_offset >= max_bytes.saturating_add(CHUNK_SIZE as u64)
+                || expected_size.is_some_and(|s| s <= max_bytes && max_offset >= s)
+            {
                 return false;
             }
             set.spawn(async move {
-                let offset = i64::try_from(max_offset).context("Download offset overflow")?;
-                let outcome = download_part_with_retry(&client, dc, &raw, offset)
-                    .await
-                    .context(
-                        "Media download failed; refresh the source message if its file reference expired",
-                    )?;
-                Ok((part, outcome))
+                let outcome = match i64::try_from(max_offset) {
+                    Ok(offset) => download_part_with_retry(&client, dc, raw.as_ref(), offset)
+                        .await
+                        .context(
+                            "Media download failed; refresh the source message if its file reference expired",
+                        ),
+                    Err(_) => Err(anyhow::anyhow!("Download offset overflow")),
+                };
+                (part, outcome)
             });
             true
         };
@@ -342,25 +394,37 @@ impl Native {
             if !spawn_next(
                 &mut set,
                 self.0.client.clone(),
-                raw.clone(),
+                Arc::clone(&raw),
                 dc,
                 Arc::clone(&next_dispatch),
                 Arc::clone(&eof_part),
+                sink.next_part,
             ) {
                 break;
             }
         }
 
         while let Some(joined) = set.join_next().await {
-            let (part, outcome) = match joined {
-                Ok(Ok(pair)) => pair,
-                Ok(Err(err)) => {
-                    set.abort_all();
-                    return Err(err);
-                }
+            let (part, result) = match joined {
+                Ok(pair) => pair,
                 Err(err) => {
                     set.abort_all();
                     return Err(anyhow::Error::new(err).context("Download worker failed"));
+                }
+            };
+            let outcome = match result {
+                Ok(outcome) => outcome,
+                Err(err) => {
+                    let current_eof = eof_part.load(Ordering::Acquire);
+                    if part > current_eof {
+                        continue;
+                    }
+                    if part == sink.next_part {
+                        set.abort_all();
+                        return Err(err);
+                    }
+                    deferred_errors.insert(part, err);
+                    continue;
                 }
             };
             let bytes = match outcome {
@@ -380,8 +444,32 @@ impl Native {
                     return Err(err);
                 }
             };
+            let current_eof = eof_part.load(Ordering::Acquire);
+            if current_eof != NO_EOF {
+                deferred_errors.retain(|p, _| *p <= current_eof);
+            }
+            if let Some(err) = deferred_errors.remove(&sink.next_part)
+                && sink.next_part <= current_eof
+            {
+                set.abort_all();
+                return Err(err);
+            }
+            // Refill worker pool BEFORE sending/writing ready chunks so RPCs stay saturated.
+            while set.len() < workers && sink.eof_part >= next_dispatch.load(Ordering::Acquire) {
+                if !spawn_next(
+                    &mut set,
+                    self.0.client.clone(),
+                    Arc::clone(&raw),
+                    dc,
+                    Arc::clone(&next_dispatch),
+                    Arc::clone(&eof_part),
+                    sink.next_part,
+                ) {
+                    break;
+                }
+            }
             for chunk in ready {
-                if let Err(err) = target.write_chunk(&chunk).await {
+                if let Err(err) = target.write_chunk(chunk).await {
                     set.abort_all();
                     return Err(err);
                 }
@@ -390,16 +478,12 @@ impl Native {
                 set.abort_all();
                 break;
             }
-            if eof_part.load(Ordering::Acquire) == NO_EOF {
-                spawn_next(
-                    &mut set,
-                    self.0.client.clone(),
-                    raw.clone(),
-                    dc,
-                    Arc::clone(&next_dispatch),
-                    Arc::clone(&eof_part),
-                );
-            }
+        }
+        if let Some((_, err)) = deferred_errors
+            .into_iter()
+            .find(|(p, _)| *p <= eof_part.load(Ordering::Acquire))
+        {
+            return Err(err);
         }
         Ok(Some(sink.total_bytes))
     }
@@ -412,20 +496,24 @@ impl Native {
         if max_bytes == 0 || max_bytes > 512 * 1024 * 1024 {
             bail!("In-memory download byte budget must be within 1 byte and 512 MiB");
         }
+        let expected_size = strip_expected_size(&mut location);
         let dc = location
             .as_object_mut()
             .and_then(|object| object.remove("_dc_id"))
             .and_then(|value| value.as_i64())
             .map(i32::try_from)
             .transpose()?;
-        let raw =
-            tl::enums::InputFileLocation::from_bytes(&Schema::global().encode_object(&location)?)?;
-        let mut bytes = Vec::new();
+        let raw = Arc::new(tl::enums::InputFileLocation::from_bytes(
+            &Schema::global().encode_object(&location)?,
+        )?);
+        let capacity = expected_size.map_or(0, |s| s.min(max_bytes) as usize);
+        let mut bytes = Vec::with_capacity(capacity);
         if self
             .download_chunks_ordered(
-                raw.clone(),
+                Arc::clone(&raw),
                 dc,
                 max_bytes,
+                expected_size,
                 &mut ChunkTarget::Memory(&mut bytes),
             )
             .await?
@@ -435,7 +523,10 @@ impl Native {
         }
         // Fallback for CDN-redirected downloads.
         bytes.clear();
-        let mut download = self.0.client.iter_download(&Location { raw, dc });
+        let mut download = self.0.client.iter_download(&Location {
+            raw: (*raw).clone(),
+            dc,
+        });
         while let Some(chunk) = download
             .next()
             .await
@@ -554,6 +645,7 @@ impl Native {
         if path.exists() {
             bail!("Download destination already exists; it was not overwritten");
         }
+        let expected_size = strip_expected_size(&mut location);
         let dc = location
             .as_object_mut()
             .and_then(|o| o.remove("_dc_id"))
@@ -561,8 +653,9 @@ impl Native {
             .map(i32::try_from)
             .transpose()?;
         let bytes = Schema::global().encode_object(&location)?;
-        let raw =
-            tl::enums::InputFileLocation::from_bytes(&bytes).context("Invalid media location")?;
+        let raw = Arc::new(
+            tl::enums::InputFileLocation::from_bytes(&bytes).context("Invalid media location")?,
+        );
         let parent = path
             .parent()
             .context("Download destination has no parent")?;
@@ -570,20 +663,32 @@ impl Native {
         // Anchor the verified parent directory before staging so symlink swaps
         // during long downloads cannot escape the authorized root.
         let upload = crate::transfer::files::Upload::new(&self.0.state, &path)?;
-        let mut output = tokio::fs::File::from_std(upload.writer()?);
-        let total = self
+        let file = tokio::fs::File::from_std(upload.writer()?);
+        let (tx, writer_task) = spawn_file_writer(file);
+        let download_result = self
             .download_chunks_ordered(
-                raw.clone(),
+                Arc::clone(&raw),
                 dc,
                 max_bytes,
-                &mut ChunkTarget::File(&mut output),
+                expected_size,
+                &mut ChunkTarget::Channel(&tx),
             )
-            .await?;
+            .await;
+        drop(tx);
+        let mut output = writer_task
+            .await
+            .context("Download file writer task failed")??;
+        let total = download_result?;
         let total = if let Some(total) = total {
             total
         } else {
-            // Fallback for CDN-redirected downloads.
-            let location = Location { raw, dc };
+            // Rewind and truncate partial pre-redirect chunks before CDN fallback.
+            output.set_len(0).await?;
+            output.seek(std::io::SeekFrom::Start(0)).await?;
+            let location = Location {
+                raw: (*raw).clone(),
+                dc,
+            };
             let mut download = self.0.client.iter_download(&location);
             let mut total = 0u64;
             while let Some(chunk) = download.next().await.context(

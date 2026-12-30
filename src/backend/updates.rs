@@ -27,6 +27,8 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 #[path = "updates/deferral_log.rs"]
 mod deferral_log;
 mod errors;
+#[path = "updates/policy.rs"]
+mod policy;
 #[cfg(test)]
 use errors::error_kind;
 use errors::{log_non_auth_rpc_stop, retry_delay, should_retire_connection};
@@ -483,7 +485,7 @@ pub(super) async fn publish_recovered_cloud(
     if batches.is_empty() {
         return Ok(());
     }
-    let policy = AccessPolicy::from_environment()?;
+    let (policy, _) = policy::resolve_for_updates(client, AccessPolicy::from_environment()?).await;
     for batch in batches {
         let (updates, users, chats) = batch
             .updates()
@@ -547,10 +549,18 @@ pub(super) async fn run_with_secret(
         return;
     };
     let mut deferral_log = ReplayDeferralLogGate::default();
+    let mut cached_policy = policy::CachedUpdatePolicy::new();
     loop {
         let (batch, users, chats) = match read_batch(&mut stream, &session).await {
             Ok(batch) => batch,
-            Err(StreamStop::UpdatesOnly) => return,
+            Err(StreamStop::UpdatesOnly) => {
+                if let Some(runtime) =
+                    secret.isolate(crate::secret::CustodyUpgradeRefusal::CustodyUnavailable)
+                {
+                    let _ = runtime.stop().await;
+                }
+                return;
+            }
             Err(StreamStop::Retire) => {
                 if secret.is_ingress_failed() {
                     let refusal = crate::secret::CustodyUpgradeRefusal::CustodyUnavailable;
@@ -576,7 +586,7 @@ pub(super) async fn run_with_secret(
             session
                 .cache_peers(peers.values().map(PeerInfo::from).collect())
                 .await?;
-            let policy = AccessPolicy::from_environment()?;
+            let policy = cached_policy.current(&client).await?;
             process_batch(&session, batch, |raw| {
                 deliver_message(&client, &session, &state, &policy, &account, &peers, raw)
             })

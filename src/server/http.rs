@@ -327,6 +327,7 @@ pub(super) async fn serve(server: Mcp, address: std::net::SocketAddr) -> Result<
         config,
     );
     let bot = server.runtime.guard.bot.clone();
+    let shutdown_server = server.clone();
     let request_limit = Arc::new(tokio::sync::Semaphore::new(64));
     let router = Router::new()
         .nest_service("/mcp", service)
@@ -401,6 +402,7 @@ pub(super) async fn serve(server: Mcp, address: std::net::SocketAddr) -> Result<
     }
     .await;
     drop(sessions);
+    shutdown_server.shutdown().await;
     let _ = state.update_json("http-service.json", Value::Null, |record| {
         if record["token"] == token {
             *record = Value::Null;

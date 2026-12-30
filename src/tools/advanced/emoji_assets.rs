@@ -141,10 +141,13 @@ pub(super) async fn preview(api: &dyn Telegram, args: &Value) -> Result<Value> {
         .await
         .context("Emoji file worker unavailable")?;
         let data = std::sync::Arc::clone(&data);
+        let grants = crate::state::paths::active_temporary_grants();
         Some(
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                save(&state, &path, &data, wanted)
+                crate::state::paths::with_temporary_grants_sync(grants, || {
+                    save(&state, &path, &data, wanted)
+                })
             })
             .await
             .context("Emoji file worker stopped")??,

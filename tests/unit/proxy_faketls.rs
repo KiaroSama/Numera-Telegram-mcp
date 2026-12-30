@@ -87,3 +87,40 @@ async fn malformed_tls_records_are_rejected_before_their_bytes_reach_the_local_s
         assert!(local.read_u8().await.is_err());
     }
 }
+
+#[test]
+fn faketls_hex_rejects_invalid_and_max_domain_len_fits_client_hello() {
+    assert!(hex("zz").is_err());
+    assert!(hex("abc").is_err());
+    let make_domain = |len: usize| {
+        let mut out = String::new();
+        while out.len() + 61 < len {
+            if !out.is_empty() {
+                out.push('.');
+            }
+            out.push_str(&"a".repeat(60));
+        }
+        let rem = len - out.len() - 1;
+        out.push('.');
+        out.push_str(&"b".repeat(rem));
+        out
+    };
+    let domain = make_domain(MAX_DOMAIN_LEN);
+    assert_eq!(domain.len(), MAX_DOMAIN_LEN);
+    let mut secret_hex = "ee".to_owned();
+    secret_hex.push_str(&"11".repeat(16));
+    for b in domain.bytes() {
+        secret_hex.push_str(&format!("{b:02x}"));
+    }
+    let secret = Secret::parse(&secret_hex).unwrap();
+    let mut codec = Codec::new(&secret).unwrap();
+    assert_eq!(codec.client_hello(1_700_000_000).unwrap().len(), 517);
+
+    let too_long = make_domain(MAX_DOMAIN_LEN + 1);
+    let mut bad_hex = "ee".to_owned();
+    bad_hex.push_str(&"11".repeat(16));
+    for b in too_long.bytes() {
+        bad_hex.push_str(&format!("{b:02x}"));
+    }
+    assert!(Secret::parse(&bad_hex).is_err());
+}

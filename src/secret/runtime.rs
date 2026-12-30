@@ -349,9 +349,20 @@ impl SecretRuntime {
             if cancel.is_some_and(|rx| *rx.borrow()) {
                 return Err(crate::export::jobs::Cancelled.into());
             }
-            if row["type"]
-                .as_str()
-                .is_some_and(|kind| !matches!(kind, "text" | "service"))
+            if row["type"].as_str().is_some_and(|kind| {
+                matches!(
+                    kind,
+                    "photo"
+                        | "video"
+                        | "video_note"
+                        | "voice"
+                        | "voice_note"
+                        | "audio"
+                        | "sticker"
+                        | "animation"
+                        | "document"
+                )
+            }) && filter.allows_media(row, 0)
                 && let Some(id) = message_id(row)
             {
                 let Some((source, name)) = super::history::find_archived_media(

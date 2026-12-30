@@ -273,8 +273,9 @@ fn persist_configuration(path: &Path, bytes: &[u8], result: &str) -> Result<Publ
     );
     if path.exists() {
         let backup = path.with_file_name(format!(
-            "{backup_prefix}{}",
-            crate::time::format_utc_filename_nanos(jiff::Timestamp::now())
+            "{backup_prefix}{}-{:08x}",
+            crate::time::format_utc_filename_nanos(jiff::Timestamp::now()),
+            rand::random::<u32>()
         ));
         let _ = private_replace(&backup, bytes, false)?;
     }

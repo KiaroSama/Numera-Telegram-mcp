@@ -31,6 +31,19 @@ impl Route {
         parameters.proxy_url = self.proxy_url.clone();
         parameters.transport = Box::new(|| Box::new(grammers_mtproto::transport::Full::new()));
     }
+    pub(crate) async fn shutdown(&mut self) -> Result<()> {
+        let Some(mut task) = self.task.take() else {
+            return Ok(());
+        };
+        task.abort();
+        match tokio::time::timeout(std::time::Duration::from_secs(5), &mut task).await {
+            Ok(_) => Ok(()),
+            Err(_) => {
+                self.task = Some(task);
+                anyhow::bail!("Proxy gateway worker did not stop within budget")
+            }
+        }
+    }
 }
 impl Drop for Route {
     fn drop(&mut self) {
@@ -66,25 +79,36 @@ pub(crate) async fn probe_route(
         dc: i16::try_from(dc)?,
         _lease: lease,
     };
-    gateway::start(routing, label.to_owned()).await
+    gateway::start(routing, label.to_owned(), label.to_owned()).await
 }
 
 pub async fn route(state: Arc<State>, snapshot: &ConfigSnapshot, label: &str) -> Result<Route> {
-    crate::session::validate_label(label)?;
+    route_for_session(state, snapshot, label, label).await
+}
+
+pub async fn route_for_session(
+    state: Arc<State>,
+    snapshot: &ConfigSnapshot,
+    policy_label: &str,
+    session_label: &str,
+) -> Result<Route> {
+    crate::session::validate_label(policy_label)?;
+    crate::session::validate_label(session_label)?;
     let snapshot = ConfigSnapshot {
         values: snapshot.values.clone(),
         digest: snapshot.digest.clone(),
         path: snapshot.path.clone(),
         process_keys: snapshot.process_keys.clone(),
     };
-    let label = label.to_owned();
-    let (routing, label) = tokio::task::spawn_blocking(move || {
-        candidates(&state, &snapshot, &label)?;
-        Ok::<_, anyhow::Error>((Routing::Live(state, snapshot), label))
+    let policy_label = policy_label.to_owned();
+    let session_label = session_label.to_owned();
+    let (routing, policy_label) = tokio::task::spawn_blocking(move || {
+        candidates(&state, &snapshot, &policy_label)?;
+        Ok::<_, anyhow::Error>((Routing::Live(state, snapshot), policy_label))
     })
     .await
     .context("Proxy configuration worker failed")??;
-    gateway::start(routing, label).await
+    gateway::start(routing, policy_label, session_label).await
 }
 
 /// A protocol-level reachability check, never using an account's authorization.
@@ -114,6 +138,7 @@ enum Routing {
 pub(crate) struct ContextState {
     routing: Routing,
     pub label: String,
+    pub session_label: String,
     pub status: Arc<Mutex<Value>>,
     pub failed_until: Mutex<std::collections::HashMap<SocketAddr, Instant>>,
 }

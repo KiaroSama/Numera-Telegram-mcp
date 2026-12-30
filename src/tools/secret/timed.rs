@@ -71,6 +71,17 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 "caption": caption,
                 "parse_mode": mode,
             });
+            if let Some(video_note) = args.get("as_video_note").and_then(Value::as_bool) {
+                if video_note && kind.is_some_and(|k| !matches!(k, "video" | "video_note")) {
+                    bail!(
+                        "as_video_note conflicts with kind={}",
+                        kind.unwrap_or_default()
+                    );
+                }
+                if video_note {
+                    params["as_video_note"] = json!(true);
+                }
+            }
             if let Some(ents) = caption_entities {
                 params["caption_entities"] = ents;
             }

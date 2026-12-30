@@ -47,6 +47,7 @@ async fn transcribe_audio_checks_file_roots_without_entering_account_preflight()
     let server = Mcp {
         runtime: Arc::new(Runtime {
             accounts: Mutex::new(HashMap::new()),
+            opening: Mutex::new(HashMap::new()),
             guard: Safeguard::new(Arc::clone(&state)),
             state,
             tools: catalogue::catalogue_for_mode("all").unwrap(),

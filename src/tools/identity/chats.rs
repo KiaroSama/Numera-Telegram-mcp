@@ -114,9 +114,15 @@ fn filter_title(f: &Value) -> &str {
         .unwrap_or("")
 }
 fn find_filter<'a>(items: &'a [Value], name: &str) -> Result<&'a Value> {
+    let target = name.trim();
+    let lower = target.to_lowercase();
     let found = items
         .iter()
-        .filter(|f| filter_title(f).to_lowercase() == name.to_lowercase() || f["id"] == name)
+        .filter(|f| {
+            filter_title(f).to_lowercase() == lower
+                || f["id"].as_str() == Some(target)
+                || f["id"].as_i64().is_some_and(|n| n.to_string() == target)
+        })
         .collect::<Vec<_>>();
     ensure!(
         found.len() == 1,
@@ -384,7 +390,10 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         "get_common_chats" => super::common_chats::run(api, a).await,
         "get_message_link" => {
             let message = int(a, "message_id", 0)?;
-            ensure!(message > 0, "message_id must be positive");
+            ensure!(
+                (1..=i64::from(i32::MAX)).contains(&message),
+                "message_id must be a positive 32-bit integer"
+            );
             let p = peer(api, a, "chat_id").await?;
             api.invoke("channels.exportMessageLink",json!({"channel":channel(&p)?,"id":message,"thread":boolean(a,"thread",false)?,"grouped":false})).await
         }

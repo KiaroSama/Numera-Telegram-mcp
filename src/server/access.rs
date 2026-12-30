@@ -26,6 +26,7 @@ pub struct AccessPolicy {
     pub(super) read_status: Option<BTreeSet<i64>>,
     id_read_peer: Option<String>,
     id_read_general_verified: bool,
+    updates_blocklist_degraded: bool,
 }
 fn key(text: &str) -> String {
     text.trim().trim_start_matches('@').to_ascii_lowercase()
@@ -101,11 +102,35 @@ impl AccessPolicy {
         }
         !self.has_allowlist || self.chats.contains_key(&key(candidate))
     }
+    pub(crate) fn blocked_usernames(&self) -> Vec<String> {
+        self.blocked
+            .iter()
+            .filter(|entry| {
+                let s = entry.trim().trim_start_matches('@');
+                !s.is_empty() && s.parse::<i64>().is_err()
+            })
+            .cloned()
+            .collect()
+    }
+    pub(crate) fn allowed_folder_names(&self) -> &[String] {
+        &self.allowed_folders
+    }
+    pub(crate) fn extend_blocked_ids(&mut self, ids: BTreeSet<String>) {
+        self.blocked.extend(ids);
+    }
+    pub(crate) fn extend_allowed_ids(&mut self, ids: BTreeSet<String>) {
+        for id in ids {
+            self.chats.entry(key(&id)).or_insert(None);
+        }
+    }
+    pub(crate) fn mark_updates_blocklist_degraded(&mut self) {
+        self.updates_blocklist_degraded = true;
+    }
     pub fn allows_event(&self, chat: &str) -> bool {
         if !self.enabled {
             return true;
         }
-        if folders::matches_blocked(&self.blocked, chat) {
+        if self.updates_blocklist_degraded || folders::matches_blocked(&self.blocked, chat) {
             return false;
         }
         !self.has_allowlist || self.chats.get(&key(chat)).is_some_and(Option::is_none)
@@ -114,7 +139,8 @@ impl AccessPolicy {
         if !self.enabled {
             return true;
         }
-        if folders::matches_blocked(&self.blocked, chat)
+        if self.updates_blocklist_degraded
+            || folders::matches_blocked(&self.blocked, chat)
             || username.is_some_and(|u| folders::matches_blocked(&self.blocked, u))
         {
             return false;
@@ -133,7 +159,8 @@ impl AccessPolicy {
         if !self.enabled {
             return true;
         }
-        if folders::matches_blocked(&self.blocked, chat)
+        if self.updates_blocklist_degraded
+            || folders::matches_blocked(&self.blocked, chat)
             || username.is_some_and(|u| folders::matches_blocked(&self.blocked, u))
         {
             return false;
@@ -185,7 +212,7 @@ impl AccessPolicy {
         if name == "report_spam" {
             crate::args::required(args, "chat_id")?;
         }
-        if name == "get_drafts" && args["chat_id"].is_null() {
+        if self.has_allowlist && name == "get_drafts" && args["chat_id"].is_null() {
             bail!("Provide chat_id when reading drafts while a chat allowlist is active");
         }
         if crate::tools::secret::TOOL_NAMES.contains(&name) {
@@ -203,9 +230,11 @@ impl AccessPolicy {
                 if entry.parse::<i64>().is_ok() {
                     continue;
                 }
-                if let Ok(peer) = api.resolve_peer(&json!(format!("@{entry}"))).await
-                    && let Some(id) = marked_peer(&peer).or_else(|| api.pinned_identity(&peer))
-                {
+                let peer = api
+                    .resolve_peer(&json!(format!("@{entry}")))
+                    .await
+                    .context("Could not resolve a TELEGRAM_BLOCKED_CHAT_IDS username; refusing fail-open")?;
+                if let Some(id) = marked_peer(&peer).or_else(|| api.pinned_identity(&peer)) {
                     scoped.blocked.insert(id);
                 }
             }
@@ -224,7 +253,10 @@ impl AccessPolicy {
                 }
             }
         }
-        if name == "add_contact" && args.get("username").is_none_or(|value| value.is_null()) {
+        if self.has_allowlist
+            && name == "add_contact"
+            && args.get("username").is_none_or(|value| value.is_null())
+        {
             bail!(
                 "Phone-only contact import cannot prove a permitted identity while a chat allowlist is active"
             );
@@ -293,11 +325,7 @@ impl AccessPolicy {
             if !self.enabled {
                 continue;
             }
-            let lookup_policy = if whole_chat_lookup || !scoped.allowed_folders.is_empty() {
-                &scoped
-            } else {
-                self
-            };
+            let lookup_policy = &scoped;
             let entry = match lookup_policy
                 .resolved_scope(value, &literal, marked.as_deref(), api)
                 .await
@@ -473,7 +501,7 @@ impl AccessPolicy {
             let literal = value.as_str().map(key).unwrap_or_else(|| value.to_string());
             let resolved = api.resolve_peer(&value).await?;
             let marked = marked_peer(&resolved).or_else(|| api.pinned_identity(&resolved));
-            let entry = self
+            let entry = scoped
                 .resolved_scope(&value, &literal, marked.as_deref(), api)
                 .await
                 .filter(Option::is_none)
@@ -492,7 +520,7 @@ impl AccessPolicy {
                     let resolved = api.resolve_peer(value).await?;
                     let literal = value.as_str().map(key).unwrap_or_else(|| value.to_string());
                     let marked = marked_peer(&resolved).or_else(|| api.pinned_identity(&resolved));
-                    let entry = self
+                    let entry = scoped
                         .resolved_scope(value, &literal, marked.as_deref(), api)
                         .await
                         .filter(Option::is_none)
@@ -519,7 +547,7 @@ impl AccessPolicy {
             let literal = value.as_str().map(key).unwrap_or_else(|| value.to_string());
             let resolved = api.resolve_peer(value).await?;
             let marked = marked_peer(&resolved).or_else(|| api.pinned_identity(&resolved));
-            let entry = self
+            let entry = scoped
                 .resolved_scope(value, &literal, marked.as_deref(), api)
                 .await
                 .context("Peer lookup is outside the configured chat scope")?;
@@ -550,7 +578,7 @@ impl AccessPolicy {
         {
             bail!("This account-wide operation is unavailable while a chat allowlist is active");
         }
-        if name == "ban_community_member" && args["also_from_chats"] == true {
+        if self.has_allowlist && name == "ban_community_member" && args["also_from_chats"] == true {
             bail!("Linked-chat community mutations cannot enforce the configured chat allowlist");
         }
         // Listing has no primary target. Resolve configured username scopes

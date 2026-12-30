@@ -220,7 +220,7 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         }
         "list_invite_links"=>api.invoke("messages.getExportedChatInvites",json!({"peer":p,"admin_id":admin(api,a).await?,"limit":limit(a,"limit",20,100)?,"revoked":boolean(a,"revoked",false)?})).await,
         "list_join_requests"|"list_link_joins"=>{
-            let mut request=json!({"peer":p,"offset_date":0,"offset_user":{"_":"inputUserSelf"},"limit":limit(a,"limit",if name=="list_join_requests"{20}else{50},100)?});
+            let mut request=json!({"peer":p,"offset_date":0,"offset_user":{"_":"inputUserEmpty"},"limit":limit(a,"limit",if name=="list_join_requests"{20}else{50},100)?});
             copy_present(a,&mut request,&["link"]);
             if name=="list_join_requests"{request["requested"]=true.into();}else{req(a,"link")?;request["subscription_expired"]=json!(boolean(a,"expired_subscriptions",false)?);}
             api.invoke("messages.getChatInviteImporters",request).await

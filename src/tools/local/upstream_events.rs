@@ -153,7 +153,7 @@ async fn history_page(
     let offset = after.map(|id| id + 1).unwrap_or(0);
     let add_offset = if after.is_some() { -limit } else { 0 };
     let mut request = json!({"peer":peer,"offset_id":offset,"offset_date":0,"add_offset":add_offset,"limit":limit,"max_id":0,"min_id":after.unwrap_or(0),"hash":"0"});
-    let method = if let Some(topic) = topic {
+    let method = if let Some(topic) = topic.filter(|t| *t > 1) {
         request["msg_id"] = json!(topic);
         "messages.getReplies"
     } else {

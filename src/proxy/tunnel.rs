@@ -153,12 +153,17 @@ async fn socks4(socket: &mut (impl Io + ?Sized), proxy: &Proxy, target: SocketAd
     );
     Ok(())
 }
+fn has_credentials(proxy: &Proxy) -> bool {
+    proxy.username.as_deref().is_some_and(|v| !v.is_empty())
+        || proxy.password.as_deref().is_some_and(|v| !v.is_empty())
+}
+
 async fn http(socket: &mut (impl Io + ?Sized), proxy: &Proxy, target: SocketAddr) -> Result<()> {
     let authority = target.to_string();
     let mut request = format!(
         "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: Keep-Alive\r\n"
     );
-    if proxy.username.is_some() || proxy.password.is_some() {
+    if has_credentials(proxy) {
         let credentials = format!(
             "{}:{}",
             proxy.username.as_deref().unwrap_or(""),

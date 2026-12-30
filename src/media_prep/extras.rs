@@ -82,7 +82,9 @@ pub(crate) fn ogg_opus_has_music_tags(header: &[u8]) -> bool {
     }
 
     let Some(tags) = packets.get(1) else {
-        return false;
+        // An OpusTags packet spilling past the 64 KiB prefix typically holds
+        // embedded cover art or large comment metadata; strip it defensively.
+        return packets.len() == 1 && current.starts_with(b"OpusTags");
     };
     if tags.len() < 16 || &tags[..8] != b"OpusTags" {
         return false;
@@ -440,9 +442,11 @@ pub(crate) fn strip_video_note_corner_watermark(path: &Path) -> Result<()> {
     if out_len == 0 {
         bail!("Cleaned video-note output was empty");
     }
-    // Windows refuses `rename` over an existing file; write cleanly into a sibling
-    // only after `ffmpeg` succeeded and verified non-empty output.
-    std::fs::copy(&temp, &canon).context("Could not replace video note with cleaned copy")?;
+    // Replace atomically inside the same directory after ffmpeg verified non-empty output.
+    if let Err(err) = temp.persist(&canon) {
+        let _ = std::fs::copy(&err.path, &canon)
+            .context("Could not replace video note with cleaned copy")?;
+    }
     Ok(())
 }
 

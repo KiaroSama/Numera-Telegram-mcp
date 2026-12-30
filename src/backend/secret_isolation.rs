@@ -277,7 +277,8 @@ where
         );
     }
     let closed = Arc::new(AtomicBool::new(false));
-    let mut task = spawn_runner(runner, Arc::clone(&closed));
+    let mut guard =
+        super::startup::RunnerGuard::new(handle.clone(), spawn_runner(runner, Arc::clone(&closed)));
     match super::startup::start_secret(
         Some(prepared_secret),
         client.clone(),
@@ -285,7 +286,7 @@ where
         Arc::clone(session),
         label.to_owned(),
         &handle,
-        &mut task,
+        guard.task_mut(),
     )
     .await
     {
@@ -293,7 +294,7 @@ where
             handle,
             updates,
             client,
-            task,
+            task: guard.disarm(),
             secret: SecretSlot::active(runtime),
             closed,
         },
@@ -301,11 +302,12 @@ where
             handle,
             updates,
             client,
-            task,
+            task: guard.disarm(),
             secret: SecretSlot::disabled(),
             closed,
         },
         Err(error) => {
+            drop(guard);
             let refusal = extract_refusal(&error);
             mark_degraded(label, refusal);
             tracing::warn!(

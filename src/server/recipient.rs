@@ -151,10 +151,20 @@ pub(super) async fn bind(
     }
     if matches!(
         name,
-        "forward_message" | "forward_messages" | "copy_message"
+        "send_message"
+            | "reply_to_message"
+            | "send_file"
+            | "set_default_send_as"
+            | "forward_message"
+            | "forward_messages"
+            | "copy_message"
     ) {
         selectors.push(("/send_as".into(), false));
-        if args.get("topic_id").is_some_and(|value| !value.is_null()) {
+        if matches!(
+            name,
+            "forward_message" | "forward_messages" | "copy_message"
+        ) && args.get("topic_id").is_some_and(|value| !value.is_null())
+        {
             approval["topic_id"] = json!(crate::tools::messaging::helpers::id(args, "topic_id")?);
         }
     }
@@ -302,6 +312,15 @@ impl Telegram for BoundApi {
     }
     async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
         self.inner.invoke(method, params).await
+    }
+    async fn secret_call(&self, method: &str, params: Value) -> Result<Value> {
+        self.inner.secret_call(method, params).await
+    }
+    fn is_closed(&self) -> bool {
+        self.inner.is_closed()
+    }
+    async fn close_connection(&self) -> Result<()> {
+        self.inner.close_connection().await
     }
     async fn resolve_peer(&self, input: &Value) -> Result<Value> {
         if let Some((_, _, peer)) = self.peers.iter().find(|(original, id, peer)| {

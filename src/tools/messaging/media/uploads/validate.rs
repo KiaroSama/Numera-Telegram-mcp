@@ -36,7 +36,11 @@ pub fn ensure_extension_allowed(tool_name: &str, path: &Path) -> Result<()> {
 
 pub fn max_upload_bytes(tool_name: &str) -> Option<u64> {
     match tool_name {
-        "send_file" | "send_album" | "upload_file" => Some(200 * 1024 * 1024),
+        "send_file"
+        | "send_album"
+        | "upload_file"
+        | "edit_message_media"
+        | "send_disappearing_media" => Some(200 * 1024 * 1024),
         "send_voice" => Some(100 * 1024 * 1024),
         "send_sticker" => Some(10 * 1024 * 1024),
         "set_profile_photo" | "edit_chat_photo" => Some(50 * 1024 * 1024),

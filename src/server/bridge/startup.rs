@@ -294,6 +294,7 @@ pub(super) async fn ensure_service(state: &State) -> Result<Value> {
         ),
     }
     let mut launch = Launch::start(&executable, address, state)?;
+    let ready_deadline = tokio::time::Instant::now() + START_LIMIT;
     let result = async {
         loop {
             if launch.exited()? {
@@ -303,7 +304,7 @@ pub(super) async fn ensure_service(state: &State) -> Result<Value> {
                 return Ok(record);
             }
             ensure!(
-                tokio::time::Instant::now() < deadline,
+                tokio::time::Instant::now() < ready_deadline,
                 "Shared service readiness timed out; no replacement was attempted"
             );
             tokio::time::sleep(Duration::from_millis(50)).await;

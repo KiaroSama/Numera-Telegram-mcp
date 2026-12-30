@@ -242,7 +242,6 @@ impl Bridge {
                     ));
                 }
                 Err(_) => {
-                    session.stale.store(true, Ordering::Release);
                     return Err(request_error(REQUEST_TIMED_OUT));
                 }
             }

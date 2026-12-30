@@ -26,6 +26,7 @@
     "src/backend/updates.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/backend/updates/deferral_log.rs": "Rate-limiter for repeated non-fatal secret-chat ingress deferral warnings split from updates.rs; full file retained.",
     "src/backend/updates/errors.rs": "Extracted cohesive submodule from src/backend/updates.rs; retains parent coverage scope.",
+    "src/backend/updates/policy.rs": "Background update cached AccessPolicy resolver for allowed folders and username blocklists.",
     "src/documents.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/documents/worker.rs": "Native application core corresponding to the legacy explicit measured modules, including new deterministic supplement contracts; full file retained, including live-edge branches.",
     "src/documents/worker/memory.rs": "Document worker allocation and physical-memory boundary split from measured documents/worker.rs; full file retained including OS paths.",

@@ -43,7 +43,7 @@ impl Secret {
                     std::str::from_utf8(&raw[17..]).context("FakeTLS domain is not valid ASCII")?;
                 ensure!(
                     domain.is_ascii()
-                        && domain.len() <= 253
+                        && domain.len() <= faketls::MAX_DOMAIN_LEN
                         && !domain.starts_with('.')
                         && !domain.ends_with('.')
                         && domain.split('.').all(|label| !label.is_empty()

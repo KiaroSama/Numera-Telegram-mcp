@@ -171,7 +171,7 @@ impl SecretRuntime {
         args: &Value,
     ) -> Result<Value> {
         let message_id = required_int(args, "message_id")?;
-        let maximum = match integer(args, "max_bytes") {
+        let maximum = match integer(args, "max_bytes")? {
             Some(raw) => usize::try_from(raw)?,
             None => DEFAULT_INSPECT_BYTES,
         };
@@ -180,8 +180,8 @@ impl SecretRuntime {
             "Secret media byte budget must be between 1 byte and 64 MiB"
         );
         let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
-        let count = integer(args, "count").unwrap_or(4).clamp(1, 12);
-        let max_dimension = integer(args, "max_dimension")
+        let count = integer(args, "count")?.unwrap_or(4).clamp(1, 12);
+        let max_dimension = integer(args, "max_dimension")?
             .unwrap_or(1568)
             .clamp(64, 2048);
         let (bytes, storage, ttl, hint_name) = self
@@ -211,7 +211,7 @@ impl SecretRuntime {
         args: &Value,
     ) -> Result<Value> {
         let message_id = required_int(args, "message_id")?;
-        let maximum = match integer(args, "max_bytes") {
+        let maximum = match integer(args, "max_bytes")? {
             Some(raw) => usize::try_from(raw)?,
             None => DEFAULT_INSPECT_BYTES,
         };
@@ -225,7 +225,7 @@ impl SecretRuntime {
             .await?;
         let mut out = crate::tools::messaging::transcribe::transcribe_audio_bytes_with_state(
             &self.state,
-            bytes.to_vec(),
+            &bytes,
         )
         .await?;
         if let Some(obj) = out.as_object_mut() {

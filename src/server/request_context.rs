@@ -278,18 +278,40 @@ impl RefusalOverrides {
         if self.by_name.is_empty() && self.by_code.is_empty() {
             return error_text.to_owned();
         }
-        let detected_name = self
-            .by_name
-            .keys()
-            .find(|key| error_text.contains(key.as_str()))
+        let mut names: Vec<&String> = self.by_name.keys().collect();
+        names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        let detected_name = names
+            .into_iter()
+            .find(|key| contains_error_token(error_text, key.as_str()))
             .map(String::as_str);
         let detected_code = self
             .by_code
             .keys()
-            .find(|code| error_text.contains(&code.to_string()))
+            .find(|code| contains_error_token(error_text, &code.to_string()))
             .copied();
         self.render(detected_name, detected_code, error_text)
     }
+}
+
+fn contains_error_token(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let is_token_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let idx = start + pos;
+        let left_ok = idx == 0 || !is_token_char(h[idx - 1]);
+        let right = idx + n.len();
+        let right_ok = right == h.len() || !is_token_char(h[right]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
 }
 
 /// Trusted per-request MCP context. Never accepts caller-supplied approval tokens
@@ -416,7 +438,20 @@ impl TrustedRequestContext {
             .await
         {
             Ok(result) => result,
-            Err(_) => return Ok(None),
+            Err(rmcp::ServiceError::McpError(err))
+                if err.code == rmcp::model::ErrorCode::METHOD_NOT_FOUND
+                    || err.code == rmcp::model::ErrorCode::INVALID_PARAMS =>
+            {
+                return Ok(None);
+            }
+            Err(_) => {
+                return Ok(Some(json!({
+                    "status": "cancelled",
+                    "performed": false,
+                    "reason": "elicitation_timed_out_or_cancelled",
+                    "required": missing,
+                })));
+            }
         };
         match outcome.action {
             ElicitationAction::Accept => {
@@ -552,5 +587,19 @@ mod tests {
             Some(Duration::from_secs(120))
         );
         assert_eq!(tool_budget("get_me"), Some(Duration::from_secs(55)));
+    }
+
+    #[test]
+    fn error_token_matching_respects_boundaries() {
+        assert!(contains_error_token(
+            "RPC 400 PEER_ID_INVALID",
+            "PEER_ID_INVALID"
+        ));
+        assert!(!contains_error_token(
+            "RPC 400 PEER_ID_INVALID_FOO",
+            "PEER_ID_INVALID"
+        ));
+        assert!(contains_error_token("RPC 420 FLOOD_WAIT_30", "420"));
+        assert!(!contains_error_token("RPC 4200 OTHER", "420"));
     }
 }

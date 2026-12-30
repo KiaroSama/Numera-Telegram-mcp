@@ -252,16 +252,18 @@ impl SavedMessagesTransport for SavedMessages<'_> {
             return Err(ChannelOutcome::Unsupported);
         }
         let nonce = crate::args::random_id();
-        let reply = self
-            .api
-            .invoke(
+        let reply = tokio::time::timeout_at(
+            prompt.deadline,
+            self.api.invoke(
                 "messages.sendMessage",
                 json!({
                     "peer":{"_":"inputPeerSelf"}, "message":prompt.text, "random_id":nonce,
                 }),
-            )
-            .await
-            .map_err(|_| ChannelOutcome::AmbiguousDelivery)?;
+            ),
+        )
+        .await
+        .map_err(|_| ChannelOutcome::TimedOut)?
+        .map_err(|_| ChannelOutcome::AmbiguousDelivery)?;
         sent_message_id(&reply, &nonce).ok_or(ChannelOutcome::AmbiguousDelivery)
     }
 
@@ -278,17 +280,19 @@ impl SavedMessagesTransport for SavedMessages<'_> {
             if tokio::time::Instant::now() >= prompt.deadline {
                 return Err(ChannelOutcome::TimedOut);
             }
-            let result = self
-                .api
-                .invoke(
+            let result = tokio::time::timeout_at(
+                prompt.deadline,
+                self.api.invoke(
                     "messages.getHistory",
                     json!({
                         "peer":{"_":"inputPeerSelf"}, "offset_id":0, "offset_date":0,
                         "add_offset":0, "limit":50, "max_id":0, "min_id":message_id, "hash":"0",
                     }),
-                )
-                .await
-                .map_err(|_| ChannelOutcome::AmbiguousDelivery)?;
+                ),
+            )
+            .await
+            .map_err(|_| ChannelOutcome::TimedOut)?
+            .map_err(|_| ChannelOutcome::AmbiguousDelivery)?;
             let messages = result["messages"]
                 .as_array()
                 .ok_or(ChannelOutcome::AmbiguousDelivery)?;
@@ -301,7 +305,9 @@ impl SavedMessagesTransport for SavedMessages<'_> {
                 }
                 return Ok(reply);
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::timeout_at(prompt.deadline, tokio::time::sleep(Duration::from_secs(1)))
+                .await
+                .map_err(|_| ChannelOutcome::TimedOut)?;
         }
     }
 }
@@ -409,6 +415,7 @@ mod tests {
         let mcp = Mcp {
             runtime: Arc::new(Runtime {
                 accounts: tokio::sync::Mutex::new(HashMap::from([("default".into(), slot)])),
+                opening: tokio::sync::Mutex::new(HashMap::new()),
                 guard,
                 state,
                 tools: catalogue::catalogue_for_mode("all").unwrap(),

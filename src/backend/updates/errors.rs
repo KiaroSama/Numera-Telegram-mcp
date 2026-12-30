@@ -16,6 +16,13 @@ pub(super) fn retry_delay(error: &InvocationError, failures: u32) -> Option<Dura
                 .filter(|seconds| *seconds <= 86_400)
                 .map(|seconds| delay.max(Duration::from_secs(u64::from(seconds))))
         }
+        InvocationError::Rpc(rpc) if rpc.code == 420 => rpc
+            .name
+            .strip_prefix("FLOOD_PREMIUM_WAIT_")
+            .or_else(|| rpc.name.strip_prefix("FLOOD_WAIT_"))
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|seconds| *seconds <= 86_400)
+            .map(|seconds| delay.max(Duration::from_secs(u64::from(seconds)))),
         InvocationError::Transport(grammers_mtproto::transport::Error::BadStatus {
             status: 429,
         }) => Some(delay),

@@ -108,7 +108,7 @@ pub(crate) async fn transcribe_audio_with_state(
 
 pub(crate) async fn transcribe_audio_bytes_with_state(
     state: &crate::state::State,
-    bytes: Vec<u8>,
+    bytes: &[u8],
 ) -> Result<Value> {
     let snapshot = crate::account_manager::current_config()?;
     let settings = Settings::from_values(&snapshot.values, &json!({"engine":"whisper"}))?;
@@ -121,7 +121,7 @@ pub(crate) async fn transcribe_audio_bytes_with_state(
 async fn transcribe_audio_bytes_with(
     state: &crate::state::State,
     settings: &Settings,
-    bytes: Vec<u8>,
+    bytes: &[u8],
 ) -> Result<Value> {
     if settings.disabled {
         return Ok(json!({"transcribed":false,"reason":"transcription_disabled"}));
@@ -204,13 +204,20 @@ pub async fn transcribe_with(api: &dyn Telegram, settings: &Settings, a: &Value)
     );
     if let Some(topic) = a.get("topic_id").filter(|v| !v.is_null()) {
         let wanted = args::integer(&json!({"topic":topic}), "topic", 0)?;
-        let actual = if message["reply_to"]["forum_topic"]
+        let actual = if message["id"].as_i64() == Some(wanted) {
+            Some(wanted)
+        } else if message["reply_to"]["forum_topic"]
             .as_bool()
             .unwrap_or(false)
         {
             message["reply_to"]
                 .get("reply_to_top_id")
-                .or_else(|| message["reply_to"].get("reply_to_msg_id"))
+                .filter(|v| !v.is_null())
+                .or_else(|| {
+                    message["reply_to"]
+                        .get("reply_to_msg_id")
+                        .filter(|v| !v.is_null())
+                })
                 .and_then(Value::as_i64)
                 .or(Some(1))
         } else {
@@ -339,7 +346,7 @@ mod tests {
             &json!({"engine":"whisper"}),
         )
         .unwrap();
-        let out = transcribe_audio_bytes_with(&state, &disabled, b"OggSstub".to_vec())
+        let out = transcribe_audio_bytes_with(&state, &disabled, b"OggSstub")
             .await
             .unwrap();
         assert_eq!(out["transcribed"], false);
@@ -353,7 +360,7 @@ mod tests {
             &json!({"engine":"whisper"}),
         )
         .unwrap();
-        let err = transcribe_audio_bytes_with(&state, &enabled, b"OggSstub".to_vec())
+        let err = transcribe_audio_bytes_with(&state, &enabled, b"OggSstub")
             .await
             .unwrap_err()
             .to_string();

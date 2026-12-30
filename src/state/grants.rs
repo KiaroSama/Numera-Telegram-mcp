@@ -76,7 +76,20 @@ impl State {
     }
 
     pub fn revoke_folder(&self, folder: &str) -> Result<bool> {
-        let key = super::paths::canonical_existing(std::path::Path::new(folder))?;
+        let trimmed = folder.trim();
+        let raw_path = std::path::Path::new(trimmed);
+        let canonical = super::paths::canonical_existing(raw_path).ok();
+        let normalize = |value: &str| {
+            let text = value.trim().replace('\\', "/");
+            let stripped = text.strip_prefix("//?/").unwrap_or(&text).to_owned();
+            if cfg!(windows) {
+                stripped.to_ascii_lowercase()
+            } else {
+                stripped
+            }
+        };
+        let norm_target = normalize(trimmed);
+        let norm_canonical = canonical.as_ref().map(|p| normalize(&p.to_string_lossy()));
         self.update_json(
             "always-approvals.json",
             json!({"grants":[],"folders":[]}),
@@ -87,8 +100,16 @@ impl State {
                     .context("Always-allowed folder store is invalid")?;
                 let before = rows.len();
                 rows.retain(|row| {
-                    row.as_str()
-                        .is_none_or(|value| std::path::Path::new(value) != key)
+                    let candidate = row
+                        .as_str()
+                        .or_else(|| row.get("directory").and_then(Value::as_str));
+                    let Some(value) = candidate else {
+                        return true;
+                    };
+                    let norm_val = normalize(value);
+                    let matches_raw = norm_val == norm_target;
+                    let matches_canon = norm_canonical.as_deref().is_some_and(|c| norm_val == c);
+                    !(matches_raw || matches_canon)
                 });
                 Ok(before != rows.len())
             },

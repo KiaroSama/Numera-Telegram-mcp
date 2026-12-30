@@ -163,6 +163,8 @@ pub fn public_path_link(segments: &[&str], domain: Option<&str>) -> Result<Strin
         for &segment in segments {
             let clean = segment.trim();
             if clean.is_empty()
+                || clean == "."
+                || clean == ".."
                 || clean.chars().any(|c| {
                     matches!(c, '/' | '\\' | '?' | '#') || c.is_whitespace() || c.is_control()
                 })

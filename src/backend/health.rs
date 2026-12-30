@@ -305,7 +305,8 @@ pub(crate) async fn probe_session_health(
         handle.quit();
         task.abort();
         let stopped = timeout(Duration::from_secs(5), task).await;
-        drop(route);
+        let mut route = route;
+        let _ = route.shutdown().await;
         match stopped {
             Err(_) => ("busy", None),
             Ok(Err(error)) if error.is_panic() => ("unknown", None),

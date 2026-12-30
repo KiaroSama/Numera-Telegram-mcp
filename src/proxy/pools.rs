@@ -21,10 +21,6 @@ fn global_setting<'a>(snapshot: &'a ConfigSnapshot, field: &str) -> Option<&'a s
         .map(|v| v.trim())
 }
 
-fn setting<'a>(snapshot: &'a ConfigSnapshot, field: &str, label: &str) -> Option<&'a str> {
-    account_setting(snapshot, field, label).or_else(|| global_setting(snapshot, field))
-}
-
 fn parse_rdns(raw: Option<&str>) -> Result<bool> {
     let Some(value) = raw else {
         return Ok(true);
@@ -82,8 +78,15 @@ pub(super) fn validate(proxy: &Proxy) -> Result<()> {
     Ok(())
 }
 
-fn parse_typed(snapshot: &ConfigSnapshot, label: &str) -> Result<Proxy> {
-    let kind = setting(snapshot, "TYPE", label)
+fn field<'a>(snapshot: &'a ConfigSnapshot, key: &str, scope: Option<&str>) -> Option<&'a str> {
+    match scope {
+        Some(label) => account_setting(snapshot, key, label),
+        None => global_setting(snapshot, key),
+    }
+}
+
+fn parse_typed(snapshot: &ConfigSnapshot, scope: Option<&str>) -> Result<Proxy> {
+    let kind = field(snapshot, "TYPE", scope)
         .context("Proxy settings need TELEGRAM_PROXY_TYPE or TELEGRAM_PROXY_URL")?;
     let kind_lower = kind.to_ascii_lowercase();
     let kind = match kind_lower.as_str() {
@@ -94,25 +97,25 @@ fn parse_typed(snapshot: &ConfigSnapshot, label: &str) -> Result<Proxy> {
         "mtproto" | "mtproxy" => "mtproto",
         _ => bail!("Configured proxy protocol is unsupported"),
     };
-    let rdns = parse_rdns(setting(snapshot, "RDNS", label))?;
+    let rdns = parse_rdns(field(snapshot, "RDNS", scope))?;
     if !rdns && matches!(kind_lower.as_str(), "socks5h" | "socks4a") {
         bail!("TELEGRAM_PROXY_RDNS=false conflicts with remote-DNS proxy scheme");
     }
-    let port: u16 = setting(snapshot, "PORT", label)
+    let port: u16 = field(snapshot, "PORT", scope)
         .context("Configured proxy port is missing")?
         .parse()
         .context("Configured proxy port is invalid")?;
     ensure!(port >= 1, "Configured proxy port must be in 1..=65535");
     let proxy = Proxy {
         kind: kind.into(),
-        host: setting(snapshot, "HOST", label)
+        host: field(snapshot, "HOST", scope)
             .context("Configured proxy host is missing")?
             .trim_matches(['[', ']'])
             .into(),
         port,
-        secret: setting(snapshot, "SECRET", label).map(str::to_owned),
-        username: setting(snapshot, "USERNAME", label).map(str::to_owned),
-        password: setting(snapshot, "PASSWORD", label).map(str::to_owned),
+        secret: field(snapshot, "SECRET", scope).map(str::to_owned),
+        username: field(snapshot, "USERNAME", scope).map(str::to_owned),
+        password: field(snapshot, "PASSWORD", scope).map(str::to_owned),
     };
     validate(&proxy)?;
     Ok(proxy)
@@ -138,7 +141,7 @@ fn configured(snapshot: &ConfigSnapshot, label: &str) -> Result<Option<Proxy>> {
         return Ok(Some(proxy));
     }
     if account_typed {
-        return Ok(Some(parse_typed(snapshot, label)?));
+        return Ok(Some(parse_typed(snapshot, Some(label))?));
     }
     let global_url = global_setting(snapshot, "URL");
     let global_typed = TYPED_FIELDS
@@ -156,7 +159,7 @@ fn configured(snapshot: &ConfigSnapshot, label: &str) -> Result<Option<Proxy>> {
         return Ok(Some(proxy));
     }
     if global_typed {
-        return Ok(Some(parse_typed(snapshot, label)?));
+        return Ok(Some(parse_typed(snapshot, None)?));
     }
     Ok(None)
 }

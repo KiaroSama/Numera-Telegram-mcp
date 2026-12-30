@@ -15,6 +15,10 @@ pub(super) async fn index(
 ) -> Result<()> {
     let path = cache(cli)?;
     let mut stored = packs::load_cache(&path)?;
+    ensure!(
+        !(source.packs_dir.is_some() && remote.is_some()),
+        "Specify either --packs-dir or --packs, not both"
+    );
     if source.packs_dir.is_some() || remote.is_none() {
         let root = packs::find_root(source.packs_dir.as_deref())?;
         let (entries, problems) = packs::read_catalogue(&root)?;
@@ -59,7 +63,8 @@ pub(super) async fn nearest(
     size: u32,
     out: &Path,
 ) -> Result<()> {
-    ids(id)?;
+    let list = ids(id)?;
+    ensure!(list.len() == 1, "nearest accepts exactly one emoji id");
     ensure!((1..=511).contains(&k), "k must be between 1 and 511");
     let path = cache(cli)?;
     ensure!(path.exists(), "No fingerprint cache; run index first");
@@ -121,7 +126,8 @@ pub(super) async fn gif(
     count: usize,
     duration: u32,
 ) -> Result<()> {
-    ids(id)?;
+    let list = ids(id)?;
+    ensure!(list.len() == 1, "gif accepts exactly one emoji id");
     ensure!(
         (1..=10).contains(&count) && (1..=10000).contains(&duration),
         "frames must be 1-10 and duration 1-10000 ms"

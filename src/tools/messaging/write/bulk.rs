@@ -111,18 +111,34 @@ pub(super) async fn delete(api: &dyn Telegram, name: &str, a: &Value) -> Result<
             ),
         };
         if !bulk {
-            return api.invoke(method, request).await;
+            let mut response = api.invoke(method, request).await?;
+            if channel.is_some()
+                && response["pts_count"].as_i64() == Some(0)
+                && let Some(obj) = response.as_object_mut()
+            {
+                obj.insert("deleted".into(), json!(false));
+                obj.insert("nothing_deleted".into(), json!(true));
+                obj.insert("already_missing_or_unauthorized".into(), json!(true));
+            }
+            return Ok(response);
         }
         progress.submitted += batch.len();
         let response = api.invoke(method, request).await.map_err(|error| anyhow::anyhow!(
             "Bulk delete stopped: {error}. {} acknowledged, {} submitted, {} requested, pts_count {}. Check the chat before retrying the unconfirmed batch.",
             progress.acknowledged, progress.submitted, ids.len(), progress.pts_count
         ))?;
-        progress.acknowledged += batch.len();
-        progress.pts_count += response["pts_count"].as_i64().unwrap_or(0);
+        let delta = response["pts_count"].as_i64().unwrap_or(0);
+        progress.acknowledged += if channel.is_some() {
+            usize::try_from(delta.max(0)).unwrap_or(0).min(batch.len())
+        } else {
+            batch.len()
+        };
+        progress.pts_count += delta;
     }
+    let nothing_deleted = channel.is_some() && progress.pts_count == 0;
+    let partial_or_unmatched = channel.is_some() && progress.pts_count < progress.submitted as i64;
     Ok(
-        json!({"acknowledged_ids":progress.acknowledged,"submitted_ids":progress.submitted,"pts_count":progress.pts_count}),
+        json!({"acknowledged_ids":progress.acknowledged,"submitted_ids":progress.submitted,"pts_count":progress.pts_count,"nothing_deleted":nothing_deleted,"partial_or_unmatched":partial_or_unmatched}),
     )
 }
 

@@ -100,6 +100,7 @@ async fn failed_route_backoff_is_immediate_and_does_not_attempt_a_socket() {
     let (_dir, state) = state();
     let context = Arc::new(ContextState {
         label: "work".into(),
+        session_label: "work".into(),
         routing: Routing::Live(
             state,
             ConfigSnapshot {
@@ -186,6 +187,7 @@ async fn exhausting_every_route_sets_backoff_without_publishing_a_successful_rou
     drop(listener);
     let context = Arc::new(ContextState {
         label: "work".into(),
+        session_label: "work".into(),
         routing: Routing::Live(
             state,
             ConfigSnapshot {

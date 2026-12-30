@@ -101,7 +101,7 @@ pub(super) fn convert_qt_matrix_trc(
         (mat, [crv_t(&ks[0])?, crv_t(&ks[1])?, crv_t(&ks[2])?])
     };
 
-    if mat_det(matrix).abs() <= 1e-5 {
+    if matrix_singular(matrix) {
         return Err(IccOutcome::MalformedFallback);
     }
     let curves = normalize_curves(curves);
@@ -113,7 +113,7 @@ pub(super) fn convert_qt_matrix_trc(
         return Ok((IccOutcome::AlreadySrgb, Vec::new()));
     }
     let xf = mat_mul(mat_inv(target), matrix);
-    if mat_det(xf).abs() <= 1e-5 {
+    if matrix_singular(xf) {
         return Err(IccOutcome::MalformedFallback);
     }
     let t0 = build_src_lut(&curves[0]).ok_or(IccOutcome::MalformedFallback)?;
@@ -223,11 +223,19 @@ fn mat_inv(m: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
     ]
 }
 
+fn matrix_singular(m: [[f32; 3]; 3]) -> bool {
+    let det = mat_det(m);
+    !det.is_finite() || det.abs() <= 1e-5 || m.iter().flatten().any(|v| !v.is_finite())
+}
+
 fn primary_matrix(pts: [(f32, f32); 4]) -> [[f32; 3]; 3] {
     let pt = |(x, y): (f32, f32)| [x / y, 1.0, (1.0 - x - y) / y];
     let diag = |v: [f32; 3]| [[v[0], 0.0, 0.0], [0.0, v[1], 0.0], [0.0, 0.0, v[2]]];
     let (white, d50) = (pt(pts[3]), pt((0.34567, 0.35850)));
     let base = [pt(pts[0]), pt(pts[1]), pt(pts[2])];
+    if matrix_singular(base) {
+        return [[f32::NAN; 3]; 3];
+    }
     let mut matrix = mat_mul(base, diag(map_vec(mat_inv(base), white)));
     if !tol3(white, d50, 1.0 / 2048.0) {
         let brad = [
@@ -241,6 +249,9 @@ fn primary_matrix(pts: [(f32, f32); 4]) -> [[f32; 3]; 3] {
             [0.159_962_7, 0.049_291_2, 0.968_486_7],
         ];
         let (num, den) = (map_vec(brad, d50), map_vec(brad, white));
+        if den.iter().any(|&v| !v.is_finite() || v.abs() <= 1e-6) {
+            return [[f32::NAN; 3]; 3];
+        }
         let scale = diag([num[0] / den[0], num[1] / den[1], num[2] / den[2]]);
         matrix = mat_mul(mat_mul(inv, mat_mul(scale, brad)), matrix);
     }

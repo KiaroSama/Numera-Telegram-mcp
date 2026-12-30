@@ -8,7 +8,7 @@ impl AccessPolicy {
         api: &dyn Telegram,
     ) -> Result<Self> {
         let fields = secret_chat_fields(name);
-        if fields.is_empty() && name != "create_secret_chat" {
+        if self.has_allowlist && fields.is_empty() && name != "create_secret_chat" {
             bail!(
                 "This account-wide secret-chat operation is unavailable while a chat allowlist is active"
             );
@@ -25,9 +25,11 @@ impl AccessPolicy {
                 if entry.parse::<i64>().is_ok() {
                     continue;
                 }
-                if let Ok(peer) = api.resolve_peer(&json!(format!("@{entry}"))).await
-                    && let Some(id) = marked_peer(&peer).or_else(|| api.pinned_identity(&peer))
-                {
+                let peer = api
+                    .resolve_peer(&json!(format!("@{entry}")))
+                    .await
+                    .context("Could not resolve a TELEGRAM_BLOCKED_CHAT_IDS username; refusing fail-open")?;
+                if let Some(id) = marked_peer(&peer).or_else(|| api.pinned_identity(&peer)) {
                     scoped.blocked.insert(id);
                 }
             }
@@ -60,9 +62,11 @@ impl AccessPolicy {
             let literal = value.as_str().map(key).unwrap_or_else(|| value.to_string());
             let marked = marked_peer(&resolved).or_else(|| api.pinned_identity(&resolved));
             ensure!(
-                self.resolved_scope(value, &literal, marked.as_deref(), api)
-                    .await
-                    .is_some_and(|scope| scope.is_none()),
+                !self.has_allowlist
+                    || scoped
+                        .resolved_scope(value, &literal, marked.as_deref(), api)
+                        .await
+                        .is_some_and(|scope| scope.is_none()),
                 "Cloud peer is outside the permitted whole-chat scope in TELEGRAM_ALLOWED_CHAT_IDS"
             );
         }

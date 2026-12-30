@@ -93,6 +93,8 @@ impl SecretHistory {
                 continue;
             }
             let prefix = format!("secret-{chat_id}-");
+            let mut deleted_ids = std::collections::HashSet::new();
+            let mut extra_media_names = Vec::new();
             for entry in fs::read_dir(&resolved)? {
                 let path = entry?.path();
                 let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -109,15 +111,64 @@ impl SecretHistory {
                 if wanted.as_ref().is_some_and(|set| !set.contains(&id)) {
                     continue;
                 }
+                if name.ends_with(".json")
+                    && crate::secret::plain_file(&path).unwrap_or(false)
+                    && let Ok(Some(bytes)) = read_private(&path, MAX_BYTES)
+                    && let Ok(row) = serde_json::from_slice::<Value>(&bytes)
+                {
+                    if let Some(saved_name) = row.get("saved_media_file").and_then(Value::as_str)
+                        && !saved_name.contains(['/', '\\'])
+                        && saved_name != "."
+                        && saved_name != ".."
+                    {
+                        extra_media_names.push(saved_name.to_owned());
+                    }
+                    deleted_ids.insert(id);
+                }
                 if crate::secret::plain_file(&path).unwrap_or(false)
                     && state.resolve_file(&path, FileAccess::Write).is_ok()
                 {
                     match fs::remove_file(&path) {
-                        Ok(()) => removed += 1,
+                        Ok(()) => {
+                            removed += 1;
+                            deleted_ids.insert(id);
+                        }
                         Err(_) => failed.push(path.display().to_string()),
                     }
                 } else {
                     failed.push(path.display().to_string());
+                }
+            }
+            for media_name in extra_media_names {
+                let target = resolved.join(&media_name);
+                if metadata(&target).ok().flatten().is_some()
+                    && crate::secret::plain_file(&target).unwrap_or(false)
+                    && state.resolve_file(&target, FileAccess::Write).is_ok()
+                {
+                    match fs::remove_file(&target) {
+                        Ok(()) => removed += 1,
+                        Err(_) => failed.push(target.display().to_string()),
+                    }
+                }
+            }
+            if !deleted_ids.is_empty() {
+                let manifest = resolved.join("order-manifest.json");
+                if metadata(&manifest).ok().flatten().is_some()
+                    && let Ok(resolved_manifest) = state.resolve_file(&manifest, FileAccess::Write)
+                    && let Ok(Some(bytes)) = read_private(&resolved_manifest, MAX_BYTES)
+                    && let Ok(mut entries) = serde_json::from_slice::<Vec<Value>>(&bytes)
+                {
+                    let before = entries.len();
+                    entries.retain(|item| {
+                        message_id(item).is_none_or(|mid| !deleted_ids.contains(&mid))
+                    });
+                    if entries.len() != before {
+                        let _ = write_atomic(
+                            &resolved_manifest,
+                            &serde_json::to_vec_pretty(&entries)?,
+                            true,
+                        );
+                    }
                 }
             }
         }

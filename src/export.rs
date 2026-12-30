@@ -195,7 +195,7 @@ async fn hydrate_message_assets(
     role: &str,
 ) -> Result<()> {
     if message["rich_message"]["part"] == true {
-        let msg_id = numeric_id(&message["id"]).unwrap_or(record_id);
+        let msg_id = numeric_id(&message["source_message_id"]).unwrap_or(record_id);
         let full = invoke(
             env.api,
             "messages.getRichMessage",

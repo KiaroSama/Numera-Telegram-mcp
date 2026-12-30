@@ -312,7 +312,9 @@ pub async fn app_limits(api: &dyn Telegram) -> Value {
             return value.clone();
         }
         let value = fetch_app_limits(api).await;
-        *cached = Some((Instant::now(), value.clone()));
+        if value.as_object().is_some_and(|m| !m.is_empty()) {
+            *cached = Some((Instant::now(), value.clone()));
+        }
         return value;
     }
     fetch_app_limits(api).await

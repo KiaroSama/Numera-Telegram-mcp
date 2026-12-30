@@ -104,7 +104,7 @@ impl SecretRuntime {
         } else {
             None
         };
-        let reply = integer(args, "reply_to_message_id");
+        let reply = integer(args, "reply_to_message_id")?;
         let caption_entities = if media {
             args.get("caption_entities")
                 .filter(|v| !v.is_null())
@@ -142,6 +142,23 @@ impl SecretRuntime {
         } else {
             previous
         };
+        // Run all local fallible preparation (transcode, thumbnail, filename check)
+        // BEFORE mutating the live secret-chat TTL.
+        let explicit_name = args["file_name"].as_str();
+        let prepared = if let Some((path, mut options)) = source.zip(options) {
+            let (upload_path, temp_file) = media_prep::prepare_outgoing_media(&path, &mut options)?;
+            let orig_name =
+                resolve_media_upload_name(&path, options.kind, explicit_name, temp_file.is_some())?;
+            let outgoing_kind =
+                external::resolve_outgoing_media_kind(&path, &options).unwrap_or("document");
+            Some((upload_path, temp_file, orig_name, options, outgoing_kind))
+        } else {
+            None
+        };
+        let (outgoing_kind, grouped_id) = match &prepared {
+            Some((_, _, _, opts, kind)) => (Some(*kind), opts.grouped_id),
+            None => (None, None),
+        };
         if timed
             && ttl != previous
             && let Err(error) = self.manager.set_ttl(id, ttl).await
@@ -167,23 +184,7 @@ impl SecretRuntime {
                 );
             }
         }
-        let (outgoing_kind, grouped_id) = match (source.as_deref(), options.as_ref()) {
-            (Some(path), Some(opts)) => (
-                Some(external::resolve_outgoing_media_kind(path, opts).unwrap_or("document")),
-                opts.grouped_id,
-            ),
-            _ => (None, None),
-        };
-        let explicit_name = args["file_name"].as_str();
-        let sent = if let Some((path, mut options)) = source.zip(options) {
-            let (upload_path, _temp_file) =
-                media_prep::prepare_outgoing_media(&path, &mut options)?;
-            let orig_name = resolve_media_upload_name(
-                &path,
-                options.kind,
-                explicit_name,
-                _temp_file.is_some(),
-            )?;
+        let sent = if let Some((upload_path, _temp_file, orig_name, options, _)) = prepared {
             self.manager
                 .send_file(
                     id,
@@ -272,7 +273,7 @@ impl SecretRuntime {
         reply_to: Option<i64>,
     ) -> Result<SendFileOptions> {
         ensure!(
-            integer(args, "self_destruct_seconds").unwrap_or(0) == 0,
+            integer(args, "self_destruct_seconds")?.unwrap_or(0) == 0,
             "Per-message media TTL is unsupported; use the timed media tool"
         );
         let kind = if args["as_voice"] == true {
@@ -283,7 +284,7 @@ impl SecretRuntime {
             args["kind"].as_str().map(MediaKind::parse).transpose()?
         };
         let number = |name| -> Result<Option<i32>> {
-            integer(args, name)
+            integer(args, name)?
                 .map(i32::try_from)
                 .transpose()
                 .map_err(Into::into)
@@ -306,9 +307,20 @@ impl SecretRuntime {
             ));
         }
         if let Some(path) = path(args, "thumbnail_path") {
-            let path = self.state.resolve_file(path, FileAccess::Read)?;
+            let thumb_path = self.state.resolve_file(path, FileAccess::Read)?;
+            let is_photo = match super::super::arguments::path(args, "file_path") {
+                Some(target) => {
+                    super::super::media_prep::effective_media_kind(
+                        target,
+                        kind,
+                        args["mime_type"].as_str(),
+                        text,
+                    ) == MediaKind::Photo
+                }
+                None => kind == Some(MediaKind::Photo),
+            };
             let (bytes, width, height) =
-                crate::media_prep::prepare_custom_thumbnail(&path, kind == Some(MediaKind::Photo))?;
+                crate::media_prep::prepare_custom_thumbnail(&thumb_path, is_photo)?;
             metadata.thumbnail_size = Some((width, height));
             metadata.thumbnail = Some(bytes);
         }
@@ -316,7 +328,7 @@ impl SecretRuntime {
             caption: text.into(),
             kind,
             reply_to,
-            grouped_id: integer(args, "grouped_id"),
+            grouped_id: integer(args, "grouped_id")?,
             metadata,
             ..Default::default()
         })

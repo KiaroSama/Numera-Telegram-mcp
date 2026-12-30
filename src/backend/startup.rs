@@ -12,6 +12,48 @@ use grammers_session::{
 use grammers_tl_types as tl;
 use std::{sync::Arc, time::Duration};
 
+pub(super) struct RunnerGuard {
+    handle: grammers_mtsender::SenderPoolFatHandle,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl RunnerGuard {
+    pub(super) fn new(
+        handle: grammers_mtsender::SenderPoolFatHandle,
+        task: tokio::task::JoinHandle<()>,
+    ) -> Self {
+        Self {
+            handle,
+            task: Some(task),
+        }
+    }
+
+    pub(super) fn task_mut(&mut self) -> &mut tokio::task::JoinHandle<()> {
+        self.task.as_mut().expect("runner task still owned")
+    }
+
+    pub(super) fn disarm(mut self) -> tokio::task::JoinHandle<()> {
+        self.task.take().expect("runner task still owned")
+    }
+
+    pub(super) async fn finish(mut self) {
+        self.handle.quit();
+        if let Some(task) = self.task.take() {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for RunnerGuard {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            self.handle.quit();
+            task.abort();
+        }
+    }
+}
+
 /// Acquire an exclusive session OS lease honoring `TELEGRAM_LOCK_GRACE_SECONDS`,
 /// selecting the first free deduplicated entry from `TELEGRAM_SESSION_STRINGS`
 /// when opening the default pooled slot.
@@ -214,6 +256,7 @@ pub(super) async fn ensure_self_peer(
     let task = tokio::spawn(async move {
         let _ = runner.run().await;
     });
+    let guard = RunnerGuard::new(handle.clone(), task);
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         client.invoke(&tl::functions::InvokeWithoutUpdates {
@@ -223,9 +266,7 @@ pub(super) async fn ensure_self_peer(
         }),
     )
     .await;
-    handle.quit();
-    task.abort();
-    let _ = task.await;
+    guard.finish().await;
     let users = result
         .context("Timed out verifying imported session user identity")?
         .context("Failed to verify imported session user identity")?;
@@ -297,14 +338,13 @@ pub(super) async fn ensure_updates_state(
     let task = tokio::spawn(async move {
         let _ = runner.run().await;
     });
+    let guard = RunnerGuard::new(handle.clone(), task);
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         client.invoke(&tl::functions::updates::GetState {}),
     )
     .await;
-    handle.quit();
-    task.abort();
-    let _ = task.await;
+    guard.finish().await;
     let tl::enums::updates::State::State(state_tl) = result
         .context("Timed out fetching initial Telegram updates state")?
         .context("Failed to fetch initial Telegram updates state")?;

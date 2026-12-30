@@ -35,7 +35,7 @@ pub async fn individual(
         crate::state::storage::restrict(temp.path(), true)?;
         let path = temp.path().join(format!("animation.{suffix}"));
         std::fs::write(&path, data)?;
-        match crate::tools::visual::frames::extract_frames(&path, count.clamp(1, 10), dimension)
+        match crate::tools::visual::frames::extract_frames(&path, count.clamp(1, 12), dimension)
             .await
         {
             Ok(frames) => frames,

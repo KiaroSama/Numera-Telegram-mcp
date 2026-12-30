@@ -185,16 +185,37 @@ async fn uploaded_with_name(
             if kind == "audio" {
                 // Ogg/Vorbis/Opus metadata belongs to the audio stream, while
                 // containers such as MP3/M4A may report it at format level.
-                copy_optional(
-                    &mut attr,
-                    &stream["tags"],
-                    &[("title", "title"), ("artist", "performer")],
-                );
-                copy_optional(
-                    &mut attr,
-                    &meta["format"]["tags"],
-                    &[("title", "title"), ("artist", "performer")],
-                );
+                // Match keys case-insensitively (e.g. TITLE/ARTIST/PERFORMER).
+                for tags in [&stream["tags"], &meta["format"]["tags"]] {
+                    let Some(map) = tags.as_object() else {
+                        continue;
+                    };
+                    if !attr.as_object().is_some_and(|o| o.contains_key("title"))
+                        && let Some(val) = map
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("title"))
+                            .and_then(|(_, v)| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                    {
+                        attr["title"] = json!(val);
+                    }
+                    if !attr
+                        .as_object()
+                        .is_some_and(|o| o.contains_key("performer"))
+                    {
+                        for key in ["artist", "performer", "album_artist"] {
+                            if let Some(val) = map
+                                .iter()
+                                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                                .and_then(|(_, v)| v.as_str())
+                                .filter(|s| !s.trim().is_empty())
+                            {
+                                attr["performer"] = json!(val);
+                                break;
+                            }
+                        }
+                    }
+                }
             }
             attributes.push(attr);
         } else {

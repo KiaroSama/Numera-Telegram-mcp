@@ -260,8 +260,19 @@ async fn dispatch(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value>
             let mut text = args["text"].as_str().unwrap_or("").to_owned();
             if let Some(source) = args.get("source").filter(|source| !source.is_null()) {
                 let peer = api.resolve_peer(&source_selector(source)?).await?;
-                let result=api.invoke("messages.getHistory",json!({"peer":peer,"offset_id":0,"offset_date":0,"add_offset":0,"limit":200,"max_id":0,"min_id":0,"hash":"0"})).await?;
-                collect_proxy_text(&result, &mut text);
+                let mut offset_id = 0i64;
+                for _ in 0..2 {
+                    let result = api.invoke("messages.getHistory",json!({"peer":peer,"offset_id":offset_id,"offset_date":0,"add_offset":0,"limit":100,"max_id":0,"min_id":0,"hash":"0"})).await?;
+                    collect_proxy_text(&result, &mut text);
+                    let msgs = result["messages"].as_array();
+                    let next = msgs
+                        .and_then(|list| list.last())
+                        .and_then(|m| m["id"].as_i64());
+                    if msgs.is_none_or(|list| list.len() < 100) || next.is_none() {
+                        break;
+                    }
+                    offset_id = next.expect("checked");
+                }
             }
             if text.trim().is_empty() {
                 bail!("Give text containing proxy links or a source channel");

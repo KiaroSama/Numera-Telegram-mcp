@@ -31,7 +31,7 @@ pub(super) async fn run(api: &dyn Telegram, args: &Value) -> Result<Value> {
     );
     let limit = limit(args, "limit", 100, 100)?;
     let max_id = match args.get("max_id") {
-        None => 0,
+        None | Some(Value::Null) => 0,
         Some(value) => value
             .as_i64()
             .or_else(|| {

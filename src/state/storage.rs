@@ -146,6 +146,21 @@ pub(crate) fn ensure_independent_regular_file(file: &File) -> Result<()> {
     }
 }
 
+fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x0400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 fn options(read: bool, write: bool) -> OpenOptions {
     let mut options = OpenOptions::new();
     options.read(read).write(write);
@@ -173,7 +188,7 @@ impl State {
             private_directory(parent)?;
         }
         if let Ok(meta) = path.symlink_metadata()
-            && (!meta.is_file() || meta.file_type().is_symlink())
+            && (!meta.is_file() || is_reparse_or_symlink(&meta))
         {
             bail!("Event feed path is not a regular file");
         }
@@ -225,7 +240,7 @@ impl State {
             private_directory(parent)?;
         }
         if let Ok(meta) = path.symlink_metadata()
-            && (!meta.is_file() || meta.file_type().is_symlink())
+            && (!meta.is_file() || is_reparse_or_symlink(&meta))
         {
             bail!("Private state target is not a regular file");
         }
@@ -276,7 +291,7 @@ impl State {
         let path = self.resolved_event_feed_path()?;
         let rotated = rotated_feed_path(&path);
         if let Ok(meta) = rotated.symlink_metadata() {
-            if !meta.is_file() || meta.file_type().is_symlink() {
+            if !meta.is_file() || is_reparse_or_symlink(&meta) {
                 bail!("Rotated event feed is not a regular file");
             }
             repair_feed_tail(&rotated)?;
@@ -285,17 +300,19 @@ impl State {
             }
         }
         if let Ok(meta) = path.symlink_metadata() {
-            if !meta.is_file() || meta.file_type().is_symlink() {
+            if !meta.is_file() || is_reparse_or_symlink(&meta) {
                 bail!("Event feed is not a regular file");
             }
             let committed_length = repair_feed_tail(&path)?;
-            if committed_length + bytes.len() as u64 + 1 > max_bytes
+            if committed_length
+                .saturating_add(bytes.len() as u64)
+                .saturating_add(1)
+                > max_bytes
                 || feed_expired(&path, max_age)?
             {
-                if rotated.exists() {
-                    std::fs::remove_file(&rotated)?;
-                }
-                std::fs::rename(&path, &rotated)?;
+                let _ = replace_and_sync(&path, &rotated, || {
+                    path.parent().map(sync_directory).transpose().map(|_| ())
+                });
             }
         }
         let mut file = options(true, true)

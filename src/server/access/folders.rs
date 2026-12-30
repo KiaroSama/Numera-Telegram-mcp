@@ -224,27 +224,19 @@ pub(super) fn matches_blocked(blocked: &BTreeSet<String>, candidate: &str) -> bo
     if blocked.contains(&norm) {
         return true;
     }
-    if let Ok(id) = norm.parse::<i64>() {
-        if id < 0 {
-            let bare_chat = -id;
-            if blocked.contains(&bare_chat.to_string()) {
-                return true;
-            }
-            if let Some(bare_chan) = (-1_000_000_000_000i64).checked_sub(id)
-                && bare_chan > 0
-                && blocked.contains(&bare_chan.to_string())
-            {
-                return true;
-            }
-        } else if id > 0 {
-            if blocked.contains(&(-id).to_string()) {
-                return true;
-            }
-            if let Some(chan_id) = (-1_000_000_000_000i64).checked_sub(id)
-                && blocked.contains(&chan_id.to_string())
-            {
-                return true;
-            }
+    if let Ok(id) = norm.parse::<i64>()
+        && id < 0
+    {
+        if let Some(bare_chat) = id.checked_neg()
+            && blocked.contains(&bare_chat.to_string())
+        {
+            return true;
+        }
+        if let Some(bare_chan) = (-1_000_000_000_000i64).checked_sub(id)
+            && bare_chan > 0
+            && blocked.contains(&bare_chan.to_string())
+        {
+            return true;
         }
     }
     false

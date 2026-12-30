@@ -196,6 +196,7 @@ fn service(reply: Value, policy: access::AccessPolicy) -> (Mcp, Arc<Probe>, Temp
         Mcp {
             runtime: Arc::new(Runtime {
                 accounts: Mutex::new(accounts),
+                opening: Mutex::new(HashMap::new()),
                 state,
                 guard,
                 tools,

@@ -172,7 +172,8 @@ fn columns(graph: &Value) -> (Vec<Value>, Vec<(String, Vec<f64>)>) {
         .iter()
         .find(|c| c[0] == "x")
         .and_then(Value::as_array)
-        .map(|v| v[1..].to_vec())
+        .and_then(|v| v.get(1..))
+        .map(<[Value]>::to_vec)
         .unwrap_or_default();
     let ys = cols
         .iter()
@@ -184,9 +185,13 @@ fn columns(graph: &Value) -> (Vec<Value>, Vec<(String, Vec<f64>)>) {
                     names
                         .get(i)
                         .and_then(Value::as_str)
-                        .unwrap_or(c[0].as_str().unwrap_or("series"))
+                        .unwrap_or(v.first().and_then(Value::as_str).unwrap_or("series"))
                         .into(),
-                    v[1..].iter().map(|v| v.as_f64().unwrap_or(0.0)).collect(),
+                    v.get(1..)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|v| v.as_f64().unwrap_or(0.0))
+                        .collect(),
                 )
             })
         })

@@ -18,6 +18,7 @@ pub(crate) struct ScopedPathGrant {
 
 tokio::task_local! {
     static TEMPORARY_PATH_GRANTS: Vec<ScopedPathGrant>;
+    static ACTIVE_ACCOUNT: String;
 }
 
 pub(crate) async fn with_temporary_grants<F, T>(grants: Vec<ScopedPathGrant>, fut: F) -> T
@@ -27,10 +28,49 @@ where
     TEMPORARY_PATH_GRANTS.scope(grants, fut).await
 }
 
-fn active_temporary_grants() -> Vec<ScopedPathGrant> {
+pub(crate) async fn with_active_account<F, T>(account: String, fut: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    ACTIVE_ACCOUNT.scope(account, fut).await
+}
+
+std::thread_local! {
+    static BLOCKING_PATH_GRANTS: std::cell::RefCell<Vec<ScopedPathGrant>> = const { std::cell::RefCell::new(Vec::new()) };
+    static BLOCKING_ACTIVE_ACCOUNT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn active_account() -> Option<String> {
+    ACTIVE_ACCOUNT
+        .try_with(Clone::clone)
+        .ok()
+        .or_else(|| BLOCKING_ACTIVE_ACCOUNT.with(|cell| cell.borrow().clone()))
+}
+
+pub(crate) fn with_temporary_grants_sync<F, T>(grants: Vec<ScopedPathGrant>, f: F) -> T
+where
+    F: FnOnce() -> T,
+{
+    BLOCKING_PATH_GRANTS.with(|cell| {
+        let previous = cell.replace(grants);
+        struct Restore<'a> {
+            cell: &'a std::cell::RefCell<Vec<ScopedPathGrant>>,
+            previous: Vec<ScopedPathGrant>,
+        }
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.cell.replace(std::mem::take(&mut self.previous));
+            }
+        }
+        let _restore = Restore { cell, previous };
+        f()
+    })
+}
+
+pub(crate) fn active_temporary_grants() -> Vec<ScopedPathGrant> {
     TEMPORARY_PATH_GRANTS
         .try_with(Clone::clone)
-        .unwrap_or_default()
+        .unwrap_or_else(|_| BLOCKING_PATH_GRANTS.with(|cell| cell.borrow().clone()))
 }
 
 fn matching_temporary_grant(resolved: &Path, access: FileAccess) -> Option<PathBuf> {
@@ -368,6 +408,12 @@ impl State {
         {
             for row in rows {
                 if row.get("request_id").is_some_and(|v| !v.is_null()) {
+                    continue;
+                }
+                if let Some(row_account) = row.get("account").and_then(serde_json::Value::as_str)
+                    && let Some(active) = active_account()
+                    && row_account != active
+                {
                     continue;
                 }
                 let scope_ok = matches!(

@@ -59,6 +59,7 @@ impl Account {
 }
 struct Runtime {
     accounts: Mutex<HashMap<String, Arc<Account>>>,
+    opening: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     state: Arc<State>,
     guard: Safeguard,
     tools: Vec<Tool>,
@@ -77,6 +78,7 @@ impl Mcp {
         Ok(Self {
             runtime: Arc::new(Runtime {
                 accounts: Mutex::new(HashMap::new()),
+                opening: Mutex::new(HashMap::new()),
                 state,
                 guard,
                 tools: catalogue()?,
@@ -84,12 +86,35 @@ impl Mcp {
             }),
         })
     }
+    pub(crate) async fn shutdown(&self) {
+        let active: Vec<Arc<Account>> = {
+            let mut accounts = self.runtime.accounts.lock().await;
+            accounts.drain().map(|(_, account)| account).collect()
+        };
+        for account in active {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                account.api.close_connection(),
+            )
+            .await;
+        }
+    }
     async fn account(&self, label: &str) -> Result<Arc<Account>> {
         crate::session::validate_label(label)?;
-        let mut accounts = loop {
+        let init_lock = {
+            let mut opening = self.runtime.opening.lock().await;
+            Arc::clone(
+                opening
+                    .entry(label.to_owned())
+                    .or_insert_with(|| Arc::new(Mutex::new(()))),
+            )
+        };
+        let _init_guard = init_lock.lock().await;
+        loop {
             let accounts = self.runtime.accounts.lock().await;
             let Some(account) = accounts.get(label) else {
-                break accounts;
+                drop(accounts);
+                break;
             };
             account.check_generation(label)?;
             if !account.api.is_closed() {
@@ -129,7 +154,7 @@ impl Mcp {
             drop(accounts);
             drop(stale);
             drop(retirement);
-        };
+        }
         let generation = crate::backend::account_generation(label)?;
         if generation.is_none() {
             bail!(
@@ -139,6 +164,7 @@ impl Mcp {
         let api = Native::open(label).await?;
         let generation = api.generation();
         if generation.is_none() {
+            let _ = api.close_connection().await;
             bail!("Account configuration disappeared during startup; no operation was performed");
         }
         let account = Arc::new(Account {
@@ -146,6 +172,7 @@ impl Mcp {
             serial: Arc::new(Mutex::new(())),
             generation,
         });
+        let mut accounts = self.runtime.accounts.lock().await;
         accounts.insert(label.into(), Arc::clone(&account));
         Ok(account)
     }
@@ -499,9 +526,19 @@ impl Mcp {
                 !cancellation.is_cancelled(),
                 "Request cancelled; no mutation was dispatched"
             );
-            crate::state::with_temporary_grants(
-                folder_grants,
-                dispatch::invoke_operation(self, api.as_ref(), name, &args, &policy, request_ctx),
+            crate::state::paths::with_active_account(
+                account.clone(),
+                crate::state::with_temporary_grants(
+                    folder_grants,
+                    dispatch::invoke_operation(
+                        self,
+                        api.as_ref(),
+                        name,
+                        &args,
+                        &policy,
+                        request_ctx,
+                    ),
+                ),
             )
             .await
         };
@@ -613,7 +650,19 @@ fn completed_warning(value: &mut Value, message: &'static str) {
         *value = json!({"result": value.take()});
     }
     value["operation_completed"] = json!(true);
-    value["local_warnings"] = json!([message]);
+    match value
+        .get_mut("local_warnings")
+        .and_then(Value::as_array_mut)
+    {
+        Some(list) => {
+            if !list.iter().any(|v| v.as_str() == Some(message)) {
+                list.push(json!(message));
+            }
+        }
+        None => {
+            value["local_warnings"] = json!([message]);
+        }
+    }
 }
 #[cfg(test)]
 #[path = "../tests/unit/server_audio.rs"]

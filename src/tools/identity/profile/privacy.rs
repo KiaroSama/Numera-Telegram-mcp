@@ -75,7 +75,7 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                 "Unknown privacy rule kind: {rule}"
             );
             for key in ["users", "chats"] {
-                if let Some(v) = r.get(key) {
+                if let Some(v) = r.get(key).filter(|v| !v.is_null()) {
                     ensure!(v.is_array(), "{key} must be an array");
                 }
             }
@@ -104,7 +104,19 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                     .unwrap_or_default();
                 let mut ids = Vec::new();
                 for v in values {
-                    ids.push(int_value(&v, "chat id")?.to_string());
+                    let raw = int_value(&v, "chat id")?;
+                    let bare = if let Some(ch) = (-1_000_000_000_000i64)
+                        .checked_sub(raw)
+                        .filter(|&n| n > 0 && raw < -1_000_000_000_000i64)
+                    {
+                        ch
+                    } else if raw < 0 {
+                        raw.checked_neg().context("chat id overflows")?
+                    } else {
+                        raw
+                    };
+                    ensure!(bare > 0, "chat id must be non-zero");
+                    ids.push(bare.to_string());
                 }
                 input["chats"] = ids.into();
             }

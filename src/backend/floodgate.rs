@@ -181,7 +181,9 @@ impl Permit<'_> {
         if seconds > 60 {
             let until = now + COOLDOWN.max(Duration::from_secs(u64::from(seconds)));
             op.open_until = Some(until.max(op.open_until.unwrap_or(now)));
-        } else if self.probe || (op.floods >= 3 && op.open_until.is_none_or(|end| end <= now)) {
+        } else if (self.probe && wait.is_some())
+            || (op.floods >= 3 && op.open_until.is_none_or(|end| end <= now))
+        {
             op.open_until = Some(now + COOLDOWN);
         }
     }

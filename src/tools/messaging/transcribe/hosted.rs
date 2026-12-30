@@ -99,12 +99,12 @@ pub(super) async fn transcribe(
         !text.is_empty() && text.len() <= 256 * 1024,
         "Transcription endpoint returned empty or oversized text"
     );
-    let loopback = endpoint.host_str().is_some_and(|host| {
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    });
+    let loopback = match endpoint.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
     Ok(
         json!({"transcribed":true,"text":text,"language":payload["language"],"audio_uploaded":true,"audio_leaves_machine":!loopback,"processing":"configured_endpoint"}),
     )

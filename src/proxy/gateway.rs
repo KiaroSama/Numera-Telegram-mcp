@@ -8,7 +8,7 @@ use tokio::{
     task::JoinSet,
 };
 
-pub(super) async fn start(routing: Routing, label: String) -> Result<Route> {
+pub(super) async fn start(routing: Routing, label: String, session_label: String) -> Result<Route> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .context("Cannot bind the private proxy gateway")?;
@@ -22,6 +22,7 @@ pub(super) async fn start(routing: Routing, label: String) -> Result<Route> {
     let context = Arc::new(ContextState {
         routing,
         label,
+        session_label,
         status: Arc::clone(&status),
         failed_until: Mutex::new(std::collections::HashMap::new()),
     });
@@ -194,7 +195,7 @@ async fn select(context: &Arc<ContextState>, target: SocketAddr) -> Result<tunne
             {
                 let context = Arc::clone(context);
                 tokio::task::spawn_blocking(move || match &context.routing {
-                    Routing::Live(state, _) => datacenter(state, &context.label, target),
+                    Routing::Live(state, _) => datacenter(state, &context.session_label, target),
                     Routing::Probe { dc, .. } => Ok(*dc),
                 })
                 .await

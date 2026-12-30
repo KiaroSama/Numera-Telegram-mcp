@@ -47,6 +47,9 @@ pub fn download_location(media: &Value) -> Result<Value> {
     if let Some(dc) = raw.get("dc_id") {
         location["_dc_id"] = dc.clone();
     }
+    if let Some(size) = declared_size(media) {
+        location["_expected_size"] = json!(size);
+    }
     Ok(location)
 }
 pub async fn download_bytes(
@@ -268,11 +271,12 @@ pub async fn run_with_state(
             );
             media_blocks[0]
         };
-        let photo = selected.get("photo_id");
+        let photo = selected.get("photo_id").filter(|v| !v.is_null());
         let doc = selected
             .get("document_id")
-            .or_else(|| selected.get("video_id"))
-            .or_else(|| selected.get("audio_id"));
+            .filter(|v| !v.is_null())
+            .or_else(|| selected.get("video_id").filter(|v| !v.is_null()))
+            .or_else(|| selected.get("audio_id").filter(|v| !v.is_null()));
         let (wanted, list) = if let Some(photo) = photo {
             (photo, &rich["photos"])
         } else {

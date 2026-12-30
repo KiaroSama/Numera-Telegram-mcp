@@ -163,8 +163,9 @@ impl State {
 
     pub fn default_downloads(&self) -> Result<PathBuf> {
         let path = self
-            .roots
-            .first()
+            .free_folders()
+            .into_iter()
+            .next()
             .context("No allowed file roots are configured")?
             .join("downloads");
         self.resolve_file(&path, FileAccess::Write)

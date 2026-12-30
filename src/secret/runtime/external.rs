@@ -106,20 +106,37 @@ impl SecretRuntime {
         };
         if let Some(folder) = media_dir {
             let mut saved_file: Option<(String, std::path::PathBuf)> = None;
+            let recorded_name = row.get("saved_media_file").and_then(Value::as_str);
             if let Some(reference) = &message.media_reference
                 && crate::secret::history::find_archived_media(
                     &folder,
                     message.chat_id,
                     message.random_id,
-                    None,
+                    recorded_name,
                 )
-                .map_err(|_| SecretError::Storage)?
+                .map_err(|err| {
+                    tracing::warn!(
+                        secret_chat_id = message.chat_id,
+                        message_id = message.random_id,
+                        error = %err,
+                        "Auto-save archive lookup failed"
+                    );
+                    SecretError::Storage
+                })?
                 .is_none()
             {
                 let (saved, _) = self
                     .write_media(reference, message.random_id, Some(&folder), None)
                     .await
-                    .map_err(|_| SecretError::Storage)?;
+                    .map_err(|err| {
+                        tracing::warn!(
+                            secret_chat_id = message.chat_id,
+                            message_id = message.random_id,
+                            error = %err,
+                            "Auto-save failed for encrypted secret-chat media"
+                        );
+                        SecretError::Storage
+                    })?;
                 if let Some(name) = saved.file_name().and_then(|n| n.to_str()) {
                     saved_file = Some((name.to_owned(), saved.clone()));
                     if message.ttl == 0 {
@@ -276,11 +293,16 @@ impl SecretRuntime {
         let dest = path(args, "destination");
         let mut pairs = Vec::with_capacity(raw_ids.len());
         let mut meta = Vec::with_capacity(raw_ids.len());
+        let mut seen_ids = std::collections::HashSet::with_capacity(raw_ids.len());
+        let mut reserved = std::collections::HashSet::with_capacity(raw_ids.len());
         for raw in raw_ids {
             let msg_id = raw
                 .as_i64()
                 .or_else(|| raw.as_str()?.parse::<i64>().ok())
                 .context("Invalid message_id in message_ids")?;
+            if !seen_ids.insert(msg_id) {
+                continue;
+            }
             let (stored, ttl) = match self.history.stored_media_with_ttl(id, msg_id, honour) {
                 Ok(found) => found,
                 Err(history_err) => self
@@ -302,11 +324,26 @@ impl SecretRuntime {
             let fname =
                 super::super::history::format::media_filename(id, msg_id, media.as_ref(), None);
             let mut target = export::output(&self.state, dest, &fname)?;
-            if crate::secret::plain_file(&target)? {
-                let unique =
-                    super::super::history::meta::disambiguate_filename(&fname, &msg_id.to_string());
+            let reserve_key = |p: &Path| {
+                let s = p.to_string_lossy();
+                if cfg!(windows) {
+                    s.to_ascii_lowercase()
+                } else {
+                    s.into_owned()
+                }
+            };
+            let mut attempt = 0u32;
+            while crate::secret::plain_file(&target)? || reserved.contains(&reserve_key(&target)) {
+                let suffix = if attempt == 0 {
+                    msg_id.to_string()
+                } else {
+                    format!("{msg_id}-{attempt}")
+                };
+                let unique = super::super::history::meta::disambiguate_filename(&fname, &suffix);
                 target = export::output(&self.state, dest, &unique)?;
+                attempt += 1;
             }
+            reserved.insert(reserve_key(&target));
             pairs.push((reference, target));
             meta.push((msg_id, ttl));
         }
@@ -387,7 +424,7 @@ impl SecretRuntime {
                 (saved_path, durable, "encrypted")
             }
             StoredSecretMedia::ExternalDocument(document) => {
-                let maximum = match integer(args, "max_bytes") {
+                let maximum = match integer(args, "max_bytes")? {
                     Some(raw) => {
                         let parsed = usize::try_from(raw)?;
                         ensure!(
@@ -403,7 +440,10 @@ impl SecretRuntime {
                         "Secret media exceeds max_bytes ({maximum} bytes); increase max_bytes and retry"
                     );
                 }
-                let filename = external_document_filename(id, message, &document);
+                let filename = match name_override {
+                    Some(custom) if !custom.trim().is_empty() => custom.trim().to_owned(),
+                    _ => external_document_filename(id, message, &document),
+                };
                 let target = export::output(&self.state, path(args, "destination"), &filename)?;
                 ensure!(
                     !crate::secret::plain_file(&target)?,
@@ -460,7 +500,7 @@ impl SecretRuntime {
         let from = chat_id(args, "from_chat_id")?;
         let to = chat_id(args, "to_chat_id")?;
         let message_id = required_int(args, "message_id")?;
-        let reply_to = integer(args, "reply_to_message_id");
+        let reply_to = integer(args, "reply_to_message_id")?;
         let caption = args["caption"].as_str().unwrap_or_default();
         let stored = self.history.stored_media(from, message_id, true)?;
         let kind = stored.kind_label().unwrap_or("document");
@@ -484,7 +524,7 @@ impl SecretRuntime {
 
     pub(super) async fn send_external_document(&self, id: i32, args: &Value) -> Result<Value> {
         let document = parse_external_document_args(args, &self.history)?;
-        let reply_to = integer(args, "reply_to_message_id");
+        let reply_to = integer(args, "reply_to_message_id")?;
         self.status(id)?;
         let sent_id = self
             .manager

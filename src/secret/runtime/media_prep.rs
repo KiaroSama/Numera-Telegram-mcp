@@ -20,6 +20,28 @@ fn is_blank_meta(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(|s| s.trim().is_empty())
 }
 
+/// Resolve the effective `MediaKind` using the exact same rules as `prepare_outgoing_media`.
+pub(super) fn effective_media_kind(
+    file_path: &Path,
+    options_kind: Option<MediaKind>,
+    mime_override: Option<&str>,
+    caption: &str,
+) -> MediaKind {
+    if let Some(k) = options_kind {
+        return k;
+    }
+    let name = file_path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default();
+    let guessed = guess_mime(name);
+    let mime = mime_override
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(&guessed);
+    let header = read_prefix(file_path, 64 * 1024).unwrap_or_default();
+    resolve_kind(None, mime, caption, &header).unwrap_or(MediaKind::Document)
+}
+
 /// Prepare outgoing secret-chat media:
 /// - Ensures `VoiceNote` carries Ogg Opus (transcoding via `ffmpeg` when needed) and drops `title`/`performer`.
 /// - Transcodes ordinary videos into square 1:1 H.264 MP4 when `MediaKind::VideoNote` is requested.
@@ -35,11 +57,16 @@ pub(super) fn prepare_outgoing_media(
         .file_name()
         .and_then(|v| v.to_str())
         .unwrap_or_default();
-    let mime = guess_mime(name);
+    let guessed = guess_mime(name);
+    let mime = options
+        .mime_type
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(&guessed);
     let header = read_prefix(file_path, 64 * 1024).unwrap_or_default();
     let effective_kind = match options.kind {
         Some(k) => k,
-        None => resolve_kind(None, &mime, &options.caption, &header).unwrap_or(MediaKind::Document),
+        None => resolve_kind(None, mime, &options.caption, &header).unwrap_or(MediaKind::Document),
     };
 
     let mut temp_file: Option<TempPath> = None;

@@ -147,7 +147,11 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         ensure!(int(a, "boosts", -1)? >= 0, "boosts must be zero or more");
     }
     if name == "report_anti_spam_false_positive" {
-        ensure!(int(a, "message_id", 0)? > 0, "message_id must be positive");
+        let mid = int(a, "message_id", 0)?;
+        ensure!(
+            (1..=i64::from(i32::MAX)).contains(&mid),
+            "message_id must be a positive 32-bit integer"
+        );
     }
     let p = peer(api, a, "chat_id").await?;
     let c = channel(&p)?;

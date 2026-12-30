@@ -3,7 +3,7 @@ mod login;
 use login::log_transport_error;
 #[cfg(test)]
 use login::retry_auth;
-pub use login::{login, login_transaction, parse_text};
+pub use login::{login, login_transaction, login_transaction_with_options, parse_text};
 mod config;
 mod files;
 pub(crate) mod floodgate;
@@ -142,6 +142,7 @@ struct Inner {
     source: Option<(String, String)>,
     nonce: u128,
     authorized_dcs: tokio::sync::Mutex<std::collections::HashSet<i32>>,
+    authorized_dc_mask: std::sync::atomic::AtomicU64,
     route: crate::proxy::Route,
     secret: secret_isolation::SecretSlot,
     closed: Arc<AtomicBool>,
@@ -179,7 +180,13 @@ impl Native {
         let identity = config::ClientIdentity::from_snapshot(snapshot)?;
         let (session, source, leased_label) =
             startup::open_leased_session(&state, label, snapshot, staged).await?;
-        let route = crate::proxy::route(Arc::clone(&state), snapshot, policy_label).await?;
+        let route = crate::proxy::route_for_session(
+            Arc::clone(&state),
+            snapshot,
+            policy_label,
+            &leased_label,
+        )
+        .await?;
         if !staged {
             startup::ensure_self_peer(&session, api_id, &route, &identity).await?;
             startup::ensure_updates_state(&state, label, &session, api_id, &route, &identity)
@@ -248,6 +255,7 @@ impl Native {
             nonce: rand::random(),
             route,
             authorized_dcs: tokio::sync::Mutex::new(std::collections::HashSet::new()),
+            authorized_dc_mask: std::sync::atomic::AtomicU64::new(0),
             stats_dc: AtomicI32::new(0),
             tasks: std::sync::Mutex::new(vec![task]),
             secret,
@@ -317,16 +325,33 @@ impl Native {
         for task in &tasks {
             task.abort();
         }
-        for task in tasks {
-            tokio::time::timeout(Duration::from_secs(5), task)
-                .await
-                .context("A session worker did not stop")?
-                .ok();
+        let mut remaining = Vec::new();
+        let mut first_timeout = None;
+        for mut task in tasks {
+            if let Err(err) = tokio::time::timeout(Duration::from_secs(5), &mut task).await {
+                if first_timeout.is_none() {
+                    first_timeout = Some(err);
+                }
+                remaining.push(task);
+            }
+        }
+        if !remaining.is_empty() {
+            if let Ok(mut slot) = self.0.tasks.lock() {
+                slot.extend(remaining);
+            }
+            return Err(first_timeout.expect("timeout present"))
+                .context("A session worker did not stop");
         }
         secret
     }
     async fn authorize_dc(&self, dc: i32) -> Result<()> {
         if dc == self.0.session.home_dc_id()? {
+            return Ok(());
+        }
+        let bit = (0..64).contains(&dc).then(|| 1u64 << dc);
+        if let Some(bit) = bit
+            && self.0.authorized_dc_mask.load(Ordering::Acquire) & bit != 0
+        {
             return Ok(());
         }
         let mut authorized = self.0.authorized_dcs.lock().await;
@@ -351,6 +376,9 @@ impl Native {
             .await
             .context("Could not authorize the requested Telegram datacenter")?;
         authorized.insert(dc);
+        if let Some(bit) = bit {
+            self.0.authorized_dc_mask.fetch_or(bit, Ordering::Release);
+        }
         Ok(())
     }
     async fn restore_ghost(&self) {

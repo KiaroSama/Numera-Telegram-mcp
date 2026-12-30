@@ -77,7 +77,19 @@ async fn delete_photo_messages(
             ("messages.deleteMessages", json!({"id":batch,"revoke":true}))
         };
         match api.invoke(method, request).await {
-            Ok(_) => removed += batch.len(),
+            Ok(response) => {
+                if is_channel(p)
+                    && let Some(delta) = response["pts_count"].as_i64()
+                {
+                    let confirmed = usize::try_from(delta.max(0)).unwrap_or(0).min(batch.len());
+                    removed += confirmed;
+                    if confirmed < batch.len() {
+                        return Ok((removed, Some(false)));
+                    }
+                } else {
+                    removed += batch.len();
+                }
+            }
             Err(error) => {
                 return Ok((
                     removed,

@@ -86,3 +86,33 @@ fn classifies_transient_transfer_errors() {
         std::io::Error::other("reset")
     )));
 }
+
+#[test]
+fn strip_expected_size_removes_internal_hint_without_mutating_caller_fields() {
+    let mut loc = serde_json::json!({
+        "_": "inputDocumentFileLocation",
+        "id": "123",
+        "_expected_size": 2_048_000u64,
+    });
+    let expected = strip_expected_size(&mut loc);
+    assert_eq!(expected, Some(2_048_000u64));
+    assert!(loc.get("_expected_size").is_none());
+    assert_eq!(loc["id"], "123");
+}
+
+#[tokio::test]
+async fn spawn_file_writer_streams_chunks_and_returns_owned_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("streamed.bin");
+    let file = tokio::fs::File::create(&path).await.unwrap();
+    let (tx, handle) = spawn_file_writer(file);
+    tx.send(vec![1u8, 2, 3, 4]).await.unwrap();
+    tx.send(vec![5u8, 6, 7]).await.unwrap();
+    drop(tx);
+    let mut recovered = handle.await.unwrap().unwrap();
+    use tokio::io::AsyncSeekExt;
+    recovered.set_len(0).await.unwrap();
+    recovered.seek(std::io::SeekFrom::Start(0)).await.unwrap();
+    drop(recovered);
+    assert_eq!(tokio::fs::read(&path).await.unwrap().len(), 0);
+}

@@ -96,41 +96,45 @@ pub fn start(
         );
     }
     let kind = kind.to_owned();
-    tokio::spawn(async move {
-        let result =
-            super::run_inner(api.as_ref(), &kind, &args, &settings, receiver, &id, true).await;
-        drop(reservation);
-        if let Ok(mut all) = jobs().lock()
-            && let Some(job) = all.get_mut(&id)
-        {
-            let now_ms = u64::try_from(job.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            job.last_elapsed_ms = job.last_elapsed_ms.max(now_ms);
-            job.finished = true;
-            job.record["elapsed_seconds"] = json!((job.last_elapsed_ms as f64) / 1000.0);
-            job.record["finished_at"] = crate::time::now_utc_rfc3339().into();
-            match result {
-                Ok(value) => {
-                    if value["partial"] == true {
-                        job.record["status"] = "partial".into();
-                        job.record["partial"] = true.into();
-                        job.record["failed_files"] = value["failed_files"].clone();
-                        job.record["failed_items"] = value["failed_items"].clone();
-                    } else {
-                        job.record["status"] = "done".into();
-                        job.record["partial"] = false.into();
+    let grants = crate::state::paths::active_temporary_grants();
+    tokio::spawn(crate::state::paths::with_temporary_grants(
+        grants,
+        async move {
+            let result =
+                super::run_inner(api.as_ref(), &kind, &args, &settings, receiver, &id, true).await;
+            drop(reservation);
+            if let Ok(mut all) = jobs().lock()
+                && let Some(job) = all.get_mut(&id)
+            {
+                let now_ms = u64::try_from(job.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                job.last_elapsed_ms = job.last_elapsed_ms.max(now_ms);
+                job.finished = true;
+                job.record["elapsed_seconds"] = json!((job.last_elapsed_ms as f64) / 1000.0);
+                job.record["finished_at"] = crate::time::now_utc_rfc3339().into();
+                match result {
+                    Ok(value) => {
+                        if value["partial"] == true {
+                            job.record["status"] = "partial".into();
+                            job.record["partial"] = true.into();
+                            job.record["failed_files"] = value["failed_files"].clone();
+                            job.record["failed_items"] = value["failed_items"].clone();
+                        } else {
+                            job.record["status"] = "done".into();
+                            job.record["partial"] = false.into();
+                        }
+                        job.record["result"] = value;
                     }
-                    job.record["result"] = value;
-                }
-                Err(error) if error.is::<Cancelled>() => {
-                    job.record["status"] = "cancelled".into();
-                }
-                Err(error) => {
-                    job.record["status"] = "failed".into();
-                    job.record["error"] = sanitize_error_text(&error).into();
+                    Err(error) if error.is::<Cancelled>() => {
+                        job.record["status"] = "cancelled".into();
+                    }
+                    Err(error) => {
+                        job.record["status"] = "failed".into();
+                        job.record["error"] = sanitize_error_text(&error).into();
+                    }
                 }
             }
-        }
-    });
+        },
+    ));
     Ok(record)
 }
 

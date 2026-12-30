@@ -116,8 +116,18 @@ pub fn parse_tgs(data: &[u8]) -> Result<Value> {
     }
     let value: Value =
         serde_json::from_slice(&bytes).context("TGS does not contain valid Lottie JSON")?;
-    let width = value["w"].as_u64().context("TGS width is invalid")?;
-    let height = value["h"].as_u64().context("TGS height is invalid")?;
+    let parse_dim = |v: &Value| -> Option<u64> {
+        v.as_u64().or_else(|| {
+            let f = v.as_f64()?;
+            if f.is_finite() && f >= 1.0 && f <= (u64::MAX as f64) && (f - f.round()).abs() < 1e-6 {
+                Some(f.round() as u64)
+            } else {
+                None
+            }
+        })
+    };
+    let width = parse_dim(&value["w"]).context("TGS width is invalid")?;
+    let height = parse_dim(&value["h"]).context("TGS height is invalid")?;
     if width == 0
         || height == 0
         || width

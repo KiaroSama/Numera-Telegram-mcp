@@ -244,7 +244,11 @@ async fn inline(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         "Only a bot can answer an inline query"
     );
     let p = api
-        .resolve_peer(a.get("chat_id").unwrap_or(&json!("me")))
+        .resolve_peer(
+            a.get("chat_id")
+                .filter(|v| !v.is_null())
+                .unwrap_or(&json!("me")),
+        )
         .await?;
     let mut response=api.invoke("messages.getInlineBotResults",json!({"bot":input_user(&bot)?,"peer":p,"query":query,"offset":a["offset"].as_str().unwrap_or("")})).await?;
     let expiry = unix_time() + response["cache_time"].as_i64().unwrap_or(0).max(300);
@@ -269,6 +273,7 @@ async fn reply_keyboard(api: &dyn Telegram, name: &str, a: &Value) -> Result<Val
     let expected = args::text(a, "expect_text")?;
     let wait = a
         .get("wait_seconds")
+        .filter(|v| !v.is_null())
         .map(|v| {
             v.as_f64()
                 .ok_or_else(|| anyhow::anyhow!("wait_seconds must be a number"))

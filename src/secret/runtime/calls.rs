@@ -153,7 +153,13 @@ impl SecretRuntime {
         let mutations = Arc::clone(&self.mutations).lock_owned().await;
         let id = || alias_chat(&args, "chat_id", "secret_chat_id");
         let close_id = || alias_chat(&args, "secret_chat_id", "chat_id");
-        let limit = || integer(&args, "limit").unwrap_or(50).clamp(1, 1000) as usize;
+        let limit = || {
+            integer(&args, "limit")
+                .ok()
+                .flatten()
+                .unwrap_or(50)
+                .clamp(1, 1000) as usize
+        };
         match method {
             "secret_chat_status"
                 if args["chat_id"].is_null() && args["secret_chat_id"].is_null() =>
@@ -234,10 +240,14 @@ impl SecretRuntime {
                 if method.starts_with("send_timed_") {
                     let runtime = self.clone();
                     let method = method.to_owned();
-                    return tokio::spawn(async move {
-                        let _mutations = mutations;
-                        runtime.send(chat, &method, &args).await
-                    })
+                    let grants = crate::state::paths::active_temporary_grants();
+                    return tokio::spawn(crate::state::paths::with_temporary_grants(
+                        grants,
+                        async move {
+                            let _mutations = mutations;
+                            runtime.send(chat, &method, &args).await
+                        },
+                    ))
                     .await
                     .context("Timed secret-chat send worker did not finish")?;
                 }
@@ -285,7 +295,12 @@ impl SecretRuntime {
             "copy_into_secret_chat" => {
                 let target = alias_chat(&args, "to_chat_id", "to_secret_chat_id")?;
                 let peer = api.resolve_peer(&args["from_chat_id"]).await?;
-                let source_id = i32::try_from(required_int(&args, "message_id")?)?;
+                let source_id_raw = required_int(&args, "message_id")?;
+                ensure!(
+                    (1..=i64::from(i32::MAX)).contains(&source_id_raw),
+                    "message_id must be a positive 32-bit Telegram message ID"
+                );
+                let source_id = source_id_raw as i32;
                 let input = json!({"_":"inputMessageID","id":source_id});
                 let result = if peer["_"].as_str() == Some("inputPeerChannel") {
                     let channel = json!({"_":"inputChannel","channel_id":peer["channel_id"],"access_hash":peer["access_hash"]});
@@ -298,13 +313,25 @@ impl SecretRuntime {
                     api.invoke("messages.getMessages", json!({"id":[input]}))
                         .await?
                 };
-                let expected = crate::server::access::marked_peer(&peer)
-                    .context("Source chat cannot be verified")?;
+                let expected = if peer["_"].as_str() == Some("inputPeerSelf") {
+                    let users = api
+                        .invoke("users.getUsers", json!({"id":[{"_":"inputUserSelf"}]}))
+                        .await?;
+                    users
+                        .as_array()
+                        .and_then(|rows| rows.first())
+                        .and_then(|u| u["id"].as_i64().or_else(|| u["id"].as_str()?.parse().ok()))
+                        .map(|id| id.to_string())
+                        .context("Could not resolve self user ID for copy_into_secret_chat")?
+                } else {
+                    crate::server::access::marked_peer(&peer)
+                        .context("Source chat cannot be verified")?
+                };
                 let source = result["messages"]
                     .as_array()
                     .and_then(|rows| {
                         rows.iter().find(|message| {
-                            integer(message, "id") == Some(i64::from(source_id))
+                            integer(message, "id").ok().flatten() == Some(i64::from(source_id))
                                 && crate::server::access::marked_peer(&message["peer_id"])
                                     .as_deref()
                                     == Some(&expected)
@@ -443,7 +470,7 @@ impl SecretRuntime {
             ),
             "list_secret_deliveries" => {
                 let id = id()?;
-                let offset = integer(&args, "offset").unwrap_or_default().clamp(0, 4096) as usize;
+                let offset = integer(&args, "offset")?.unwrap_or_default().clamp(0, 4096) as usize;
                 let mut pending = self.manager.pending_deliveries(id)?;
                 pending.sort_by_key(|d| d.seq_no);
                 let rows: Vec<_> = pending.into_iter().skip(offset).take(limit()).map(|delivery| {

@@ -93,8 +93,16 @@ pub(super) fn load(
         return Ok(AuthorizationKeys::new());
     };
     if key.starts_with("TELEGRAM_SESSION_STRING") {
-        anyhow::ensure!(value.starts_with('1'), "Unsupported StringSession version");
-        let bytes = Zeroizing::new(base64::engine::general_purpose::URL_SAFE.decode(&value[1..])?);
+        let trimmed = value.trim();
+        anyhow::ensure!(
+            trimmed.starts_with('1'),
+            "Unsupported StringSession version"
+        );
+        let payload = &trimmed[1..];
+        let decoded = base64::engine::general_purpose::URL_SAFE
+            .decode(payload)
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload))?;
+        let bytes = Zeroizing::new(decoded);
         anyhow::ensure!(
             matches!(bytes.len(), 263 | 275) && (1..=5).contains(&bytes[0]),
             "Invalid StringSession shape"

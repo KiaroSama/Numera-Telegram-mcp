@@ -79,7 +79,8 @@ fn parse_explicit_entities(text: &str, raw: &Value) -> Result<Vec<tl::enums::Mes
         items.len() <= 200,
         "entities must contain at most 200 items"
     );
-    let text_u16_len = text.encode_utf16().count();
+    let text_u16: Vec<u16> = text.encode_utf16().collect();
+    let text_u16_len = text_u16.len();
     let mut out = Vec::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
         let obj = item
@@ -105,6 +106,10 @@ fn parse_explicit_entities(text: &str, raw: &Value) -> Result<Vec<tl::enums::Mes
         ensure!(
             end <= text_u16_len,
             "entities[{idx}] range ({start}..{end}) exceeds UTF-16 text length ({text_u16_len})"
+        );
+        ensure!(
+            is_utf16_boundary(&text_u16, start) && is_utf16_boundary(&text_u16, end),
+            "entities[{idx}] range ({start}..{end}) splits a UTF-16 surrogate pair"
         );
         let offset = i32::try_from(offset).context("Entity offset out of i32 range")?;
         let length = i32::try_from(length).context("Entity length out of i32 range")?;
@@ -278,13 +283,35 @@ pub(super) fn entities_dropped_for_layer(
     dropped
 }
 
-pub(super) fn integer(args: &Value, key: &str) -> Option<i64> {
-    args[key]
-        .as_i64()
-        .or_else(|| args[key].as_str()?.parse().ok())
+fn is_utf16_boundary(units: &[u16], idx: usize) -> bool {
+    idx == 0
+        || idx == units.len()
+        || !(0xDC00..=0xDFFF).contains(&units[idx])
+        || !(0xD800..=0xDBFF).contains(&units[idx - 1])
+}
+
+pub(super) fn integer(args: &Value, key: &str) -> Result<Option<i64>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .with_context(|| format!("{key} must be a 64-bit integer")),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<i64>()
+                .map(Some)
+                .with_context(|| format!("{key} must be a valid integer or decimal string"))
+        }
+        Some(_) => bail!("{key} must be an integer or decimal string"),
+    }
 }
 pub(super) fn required_int(args: &Value, key: &str) -> Result<i64> {
-    integer(args, key).with_context(|| format!("A valid {key} is required"))
+    integer(args, key)?.with_context(|| format!("A valid {key} is required"))
 }
 pub(super) fn chat_id(args: &Value, key: &str) -> Result<i32> {
     crate::secret::wire_chat_id(required_int(args, key)?).context("Invalid secret-chat ID")
@@ -395,7 +422,9 @@ mod tests {
             .is_err()
         );
 
-        assert_eq!(integer(&json!({"n": "42"}), "n"), Some(42));
+        assert_eq!(integer(&json!({"n": "42"}), "n").unwrap(), Some(42));
+        assert!(integer(&json!({"n": "10s"}), "n").is_err());
+        assert!(integer(&json!({"n": 10.5}), "n").is_err());
         assert!(required_int(&json!({}), "n").is_err());
         let lifted_id = lifted(77);
         assert_eq!(

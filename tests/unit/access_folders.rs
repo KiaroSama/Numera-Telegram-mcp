@@ -84,3 +84,11 @@ async fn blocklist_and_allowed_folders_refresh_and_filter_export_contacts() {
             .is_err()
     );
 }
+
+#[test]
+fn matches_blocked_handles_i64_min_without_overflow_panic() {
+    let blocked = std::collections::BTreeSet::from(["12345".to_owned()]);
+    assert!(!super::matches_blocked(&blocked, "-9223372036854775808"));
+    let exact = std::collections::BTreeSet::from(["-9223372036854775808".to_owned()]);
+    assert!(super::matches_blocked(&exact, "-9223372036854775808"));
+}

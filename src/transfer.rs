@@ -91,8 +91,9 @@ impl Transfers {
         );
         let root = self
             .state
-            .file_roots()
-            .first()
+            .free_folders()
+            .into_iter()
+            .next()
             .context("Configure a server file root before uploading")?;
         let folder = root.join("uploads");
         self.state.resolve_file(&folder, FileAccess::Write)?;
@@ -100,6 +101,7 @@ impl Transfers {
         let path = self
             .state
             .resolve_file(&folder.join(filename), FileAccess::Write)?;
+        let path = crate::state::sanitize_download_path(&path)?;
         ensure!(
             !path.exists(),
             "The upload destination already exists; choose a different filename"

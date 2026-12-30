@@ -31,7 +31,7 @@ pub async fn call(api: &dyn Telegram, name: &str, a: &Value) -> Option<Result<Va
         | "list_disappearing_media"
         | "get_post_comments" => Some(run(api, name, a).await.map(|result| {
             let mut r = with_formatting(result);
-            if name == "get_messages" && a.get("message_ids").is_some() {
+            if name == "get_messages" && a.get("message_ids").is_some_and(|v| !v.is_null()) {
                 return r;
             }
             if let Some(returned) = r["messages"].as_array().map(Vec::len) {
@@ -202,7 +202,7 @@ async fn get_by_ids(api: &dyn Telegram, args: &Value) -> Result<Value> {
 }
 
 async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
-    if name == "get_messages" && a.get("message_ids").is_some() {
+    if name == "get_messages" && a.get("message_ids").is_some_and(|v| !v.is_null()) {
         return get_by_ids(api, a).await;
     }
     if name == "get_post_comments" {
@@ -374,7 +374,12 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         req = history_request(p.clone(), context * 2 + 1, mid, -context - 1);
     }
     if name == "inspect_messages" {
-        req["offset_id"] = json!(args::integer(a, "offset_id", 0)?);
+        let off = args::integer(a, "offset_id", 0)?;
+        ensure!(
+            (0..=i64::from(i32::MAX)).contains(&off),
+            "offset_id must be between 0 and i32::MAX"
+        );
+        req["offset_id"] = json!(off);
     }
     let search = name == "search_messages"
         || name == "get_pinned_messages"
@@ -429,7 +434,56 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             req["msg_id"] = json!(topic);
         }
     }
-    let mut response = projection::link_page(api.invoke(method, req.clone()).await?);
+    let mut response = if bound > 100
+        && matches!(
+            method,
+            "messages.getHistory" | "messages.search" | "messages.getReplies"
+        ) {
+        let mut chunk_req = req.clone();
+        chunk_req["limit"] = json!(100);
+        let first = projection::link_page(api.invoke(method, chunk_req.clone()).await?);
+        let mut collected = result_messages(&first);
+        let mut seen: std::collections::BTreeSet<i64> =
+            collected.iter().filter_map(|m| m["id"].as_i64()).collect();
+        let mut prev_len = collected.len();
+        let mut prev_offset = chunk_req["offset_id"].as_i64().unwrap_or(0);
+        let mut merged = first;
+        while collected.len() < bound as usize && prev_len >= 100 {
+            let next_offset = collected.last().and_then(|m| m["id"].as_i64()).unwrap_or(0);
+            if next_offset <= 0 || next_offset == prev_offset {
+                break;
+            }
+            prev_offset = next_offset;
+            chunk_req["offset_id"] = json!(next_offset);
+            chunk_req["add_offset"] = json!(0);
+            chunk_req["limit"] = json!((bound as usize - collected.len()).min(100));
+            let next = projection::link_page(api.invoke(method, chunk_req.clone()).await?);
+            let batch = result_messages(&next);
+            prev_len = batch.len();
+            if batch.is_empty() {
+                break;
+            }
+            for msg in batch {
+                if let Some(mid) = msg["id"].as_i64() {
+                    if seen.insert(mid) {
+                        collected.push(msg);
+                    }
+                } else {
+                    collected.push(msg);
+                }
+            }
+            for key in ["chats", "users"] {
+                if let (Some(dst), Some(src)) = (merged[key].as_array_mut(), next[key].as_array()) {
+                    dst.extend(src.iter().cloned());
+                }
+            }
+        }
+        collected.truncate(bound as usize);
+        merged["messages"] = json!(collected);
+        merged
+    } else {
+        projection::link_page(api.invoke(method, req.clone()).await?)
+    };
     if name == "get_message_context" {
         replies::expand(api, &p, &mut response, requested_topic).await?;
     }
@@ -494,7 +548,10 @@ async fn post_comments(api: &dyn Telegram, a: &Value) -> Result<Value> {
     let post_id = id(a, "message_id")?;
     let limit = args::limit(a, "limit", 20, 100)?;
     let offset_id = args::integer(a, "offset_id", 0)?;
-    ensure!(offset_id >= 0, "offset_id must be zero or positive");
+    ensure!(
+        (0..=i64::from(i32::MAX)).contains(&offset_id),
+        "offset_id must be between 0 and i32::MAX"
+    );
     let raw = api
         .invoke(
             "messages.getReplies",

@@ -26,6 +26,25 @@ pub async fn login_transaction(
     expected_config_digest: Option<&str>,
     expected_user_id: Option<i64>,
 ) -> Result<Value> {
+    login_transaction_with_options(
+        label,
+        env_file,
+        replace_key,
+        expected_config_digest,
+        expected_user_id,
+        false,
+    )
+    .await
+}
+
+pub async fn login_transaction_with_options(
+    label: &str,
+    env_file: &Path,
+    replace_key: Option<&str>,
+    expected_config_digest: Option<&str>,
+    expected_user_id: Option<i64>,
+    no_echo: bool,
+) -> Result<Value> {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         bail!("Login requires a genuine interactive terminal");
     }
@@ -60,7 +79,11 @@ pub async fn login_transaction(
         .context("Could not request login code")?;
     let password_token = retry_auth(
         async || {
-            let code = prompt("Telegram login code: ")?;
+            let code = if no_echo {
+                rpassword::prompt_password("Telegram login code: ")?
+            } else {
+                prompt("Telegram login code: ")?
+            };
             if code.is_empty() {
                 eprintln!("No code entered; nothing was submitted.");
                 return Ok(None);
