@@ -335,7 +335,7 @@ async fn sigterm_clears_http_and_tls_discovery_and_allows_restart() {
     for tls in [false, true] {
         let mut command = fixture.command(&["serve", "--http", "127.0.0.1:0"]);
         if tls {
-            let (cert, key, _) = tls_files(&fixture);
+            let (cert, key, _) = http_tls::tls_files(&fixture);
             command
                 .env("TELEGRAM_HTTP_TLS_CERT", cert)
                 .env("TELEGRAM_HTTP_TLS_KEY", key);

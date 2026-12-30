@@ -1,6 +1,6 @@
 use super::*;
 
-fn tls_files(fixture: &Fixture) -> (std::path::PathBuf, std::path::PathBuf, Vec<u8>) {
+pub(super) fn tls_files(fixture: &Fixture) -> (std::path::PathBuf, std::path::PathBuf, Vec<u8>) {
     let material =
         rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
     let cert = fixture.cwd.join("test-server.pem");

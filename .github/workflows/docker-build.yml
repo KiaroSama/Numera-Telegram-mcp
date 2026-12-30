@@ -120,7 +120,7 @@ jobs:
           chmod 644 "$tls_dir/server.pem" "$tls_dir/server-key.pem"
           token=$(openssl rand -hex 24)
           echo "add-mask::$token" | sed 's/^/::/'
-          container=$(docker run -d \
+          container=$(docker run -d --rm \
             --volume numera-telegram-mcp-ci-state:/data \
             --volume "$tls_dir:/run/telegram-tls:ro" \
             -e "TELEGRAM_HTTP_TOKEN=$token" \
@@ -145,6 +145,7 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1.0"}}}')
           printf '%s' "$init_resp" | grep -q 'numera-telegram-mcp'
           docker stop --timeout 30 "$container" >/dev/null
+          docker rm -f "$container" >/dev/null 2>&1 || true
           container=""
       - name: Remove the isolated fixture volume
         if: always()
