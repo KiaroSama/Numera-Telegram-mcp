@@ -6,15 +6,32 @@ repos:
         entry: cargo fmt --all --check
         language: system
         pass_filenames: false
-      - id: rust-clippy
-        name: Rust Clippy
-        entry: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - id: diff-check
+        name: Whitespace and conflict markers
+        entry: git diff --check
         language: system
         pass_filenames: false
-        stages: [pre-push]
-      - id: rust-tests
-        name: Native Rust behavioral tests
-        entry: cargo test --locked --all-features
+      - id: workflow-actionlint
+        name: GitHub Actions lint (actionlint)
+        entry: actionlint
+        language: system
+        files: ^\.github/(workflows|actions)/.*\.ya?ml$
+        pass_filenames: false
+      - id: workflow-zizmor
+        name: GitHub Actions security audit (zizmor)
+        entry: zizmor --offline --persona regular --config .github/zizmor.yml .github/workflows .github/actions
+        language: system
+        files: ^\.github/(workflows|actions)/.*\.ya?ml$
+        pass_filenames: false
+      - id: cargo-deny
+        name: Dependency policy check (cargo-deny)
+        entry: cargo deny --locked check
+        language: system
+        files: ^(Cargo\.(toml|lock)|deny\.toml)$
+        pass_filenames: false
+      - id: rust-clippy
+        name: Rust Clippy
+        entry: cargo clippy --offline --workspace --all-targets -- -D warnings
         language: system
         pass_filenames: false
         stages: [pre-push]

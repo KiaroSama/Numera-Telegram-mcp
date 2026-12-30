@@ -83,6 +83,16 @@ pub(in crate::secret::runtime) fn media_caption_dropped_formatting(
     dropped
 }
 
+pub(in crate::secret::runtime) struct SentMessageRecord<'a> {
+    pub(in crate::secret::runtime) id: i32,
+    pub(in crate::secret::runtime) random_id: i64,
+    pub(in crate::secret::runtime) text: &'a str,
+    pub(in crate::secret::runtime) media_kind: Option<&'a str>,
+    pub(in crate::secret::runtime) reply_to: Option<i64>,
+    pub(in crate::secret::runtime) entities: Option<&'a [tl::enums::MessageEntity]>,
+    pub(in crate::secret::runtime) grouped_id: Option<i64>,
+}
+
 impl SecretRuntime {
     pub(in crate::secret::runtime) async fn send(
         &self,
@@ -222,15 +232,15 @@ impl SecretRuntime {
         };
         let recorded_entities = if media { None } else { entities.as_deref() };
         let mut result = if observed_ttl == 0 {
-            self.sent_result(
+            self.sent_result(SentMessageRecord {
                 id,
-                msg,
-                &formatted,
-                outgoing_kind,
-                reply,
-                recorded_entities,
+                random_id: msg,
+                text: &formatted,
+                media_kind: outgoing_kind,
+                reply_to: reply,
+                entities: recorded_entities,
                 grouped_id,
-            )
+            })
         } else {
             let mut out = json!({"chat_id":id,"message_id":msg,"message_id_str":msg.to_string()});
             if let Some(reply_id) = reply {
@@ -334,49 +344,36 @@ impl SecretRuntime {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::secret::runtime) fn sent_result(
-        &self,
-        id: i32,
-        random_id: i64,
-        text: &str,
-        media_kind: Option<&str>,
-        reply_to: Option<i64>,
-        entities: Option<&[tl::enums::MessageEntity]>,
-        grouped_id: Option<i64>,
-    ) -> Value {
-        let mut result =
-            json!({"chat_id":id,"message_id":random_id,"message_id_str":random_id.to_string()});
-        if let Some(kind) = media_kind {
+    pub(in crate::secret::runtime) fn sent_result(&self, record: SentMessageRecord<'_>) -> Value {
+        let mut result = json!({
+            "chat_id": record.id,
+            "message_id": record.random_id,
+            "message_id_str": record.random_id.to_string(),
+        });
+        if let Some(kind) = record.media_kind {
             result["type"] = json!(kind);
         }
-        if let Some(reply_id) = reply_to {
+        if let Some(reply_id) = record.reply_to {
             result["reply_to_message_id"] = json!(reply_id);
             result["reply_to_message_id_str"] = json!(reply_id.to_string());
         }
-        if self
-            .record_sent(
-                id, random_id, text, media_kind, reply_to, entities, grouped_id,
-            )
-            .is_err()
-        {
+        if self.record_sent(&record).is_err() {
             result["history_warning"] =
                 json!("Telegram confirmed the send, but local history could not be saved");
         }
         result
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn record_sent(
-        &self,
-        id: i32,
-        random_id: i64,
-        text: &str,
-        media_kind: Option<&str>,
-        reply_to: Option<i64>,
-        entities: Option<&[tl::enums::MessageEntity]>,
-        grouped_id: Option<i64>,
-    ) -> Result<()> {
+    fn record_sent(&self, record: &SentMessageRecord<'_>) -> Result<()> {
+        let SentMessageRecord {
+            id,
+            random_id,
+            text,
+            media_kind,
+            reply_to,
+            entities,
+            grouped_id,
+        } = *record;
         if self.manager.status(id)?.ttl == 0 {
             let mut row = row_with_kind(random_id, true, text, 0, media_kind);
             if let Some(reply_id) = reply_to {

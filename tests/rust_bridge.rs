@@ -1,4 +1,5 @@
 //! Native bridge cold-start/reuse lifecycle with real OS processes and sockets.
+// Shared test harness also provides helpers used by rust_mcp_transport.
 #[allow(dead_code)]
 #[path = "rust_mcp_transport/common.rs"]
 mod common;

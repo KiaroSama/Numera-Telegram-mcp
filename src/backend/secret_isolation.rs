@@ -236,19 +236,29 @@ fn unhooked_pool(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn connect_pool<F>(
-    state: &Arc<State>,
-    label: &str,
-    session: &Arc<PersistentSession>,
-    api_id: i32,
-    build_connection: F,
-    prepared: Option<Prepared>,
-    isolated_refusal: Option<CustodyUpgradeRefusal>,
-) -> ConnectedPool
+pub(super) struct PoolConnectInput<'a, F> {
+    pub(super) state: &'a Arc<State>,
+    pub(super) label: &'a str,
+    pub(super) session: &'a Arc<PersistentSession>,
+    pub(super) api_id: i32,
+    pub(super) build_connection: F,
+    pub(super) prepared: Option<Prepared>,
+    pub(super) isolated_refusal: Option<CustodyUpgradeRefusal>,
+}
+
+pub(super) async fn connect_pool<F>(input: PoolConnectInput<'_, F>) -> ConnectedPool
 where
     F: Fn() -> ConnectionParams,
 {
+    let PoolConnectInput {
+        state,
+        label,
+        session,
+        api_id,
+        build_connection,
+        prepared,
+        isolated_refusal,
+    } = input;
     let Some(mut prepared_secret) = prepared else {
         let slot = isolated_refusal
             .map(SecretSlot::unavailable)

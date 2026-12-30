@@ -9,10 +9,12 @@ COPY src/ ./src/
 COPY resources/ ./resources/
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
     CARGO_NET_RETRY=5
-RUN mkdir -p "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" \
+RUN rev="$(sed -nE 's|.*Lonami/grammers\.git".*rev = "([0-9a-f]{40})".*|\1|p' Cargo.toml | head -n 1)" \
+    && test -n "$rev" \
+    && mkdir -p "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" \
     && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" init --bare -q \
-    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" fetch --depth 1 https://github.com/Lonami/grammers.git 24326e69044e08bd66e6eb3175f65903be6d1a10 \
-    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" update-ref refs/heads/pinned 24326e69044e08bd66e6eb3175f65903be6d1a10 \
+    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" fetch --depth 1 https://github.com/Lonami/grammers.git "$rev" \
+    && git -C "${CARGO_HOME:-/usr/local/cargo}/git/db/grammers-8937e3b5288aa015" update-ref refs/heads/pinned "$rev" \
     && cargo build --locked --release --all-features --bin Numera-Telegram-mcp
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime

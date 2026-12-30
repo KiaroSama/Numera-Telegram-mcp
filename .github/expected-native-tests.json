@@ -1,6 +1,9 @@
 {
   "linux": [
     "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
+    "fs_private::tests::ensure_plain_entry_accepts_regular_file_and_dir_and_handles_missing",
+    "logging::tests::build_log_filter_restricts_levels_to_owned_targets",
+    "logging::tests::json_log_formatter_emits_span_fields",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",
@@ -2363,10 +2366,16 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_refuses_oversized_sparse_input_before_codec_work",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
-    "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open"
+    "numera-telegram-mcp::transfer::files::tests::replacing_a_validated_download_with_a_fifo_cannot_block_its_anchored_open",
+    "tl_peers::tests::json_i64_and_canonical_json_behave_deterministically",
+    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds"
   ],
   "windows": [
     "export::icc::scale::tests::downscales_128x128_to_48x48_without_overflow",
+    "fs_private::tests::ensure_plain_entry_accepts_regular_file_and_dir_and_handles_missing",
+    "fs_private::tests::rejects_windows_ntfs_junction",
+    "logging::tests::build_log_filter_restricts_levels_to_owned_targets",
+    "logging::tests::json_log_formatter_emits_span_fields",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_badge_payload_formats_shields_endpoint_json",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_floor_requires_strictly_above_85_percent",
     "numera-telegram-ci::bin/ci::coverage::tests::coverage_new_source_requires_review_even_before_it_has_executable_lines",
@@ -4717,6 +4726,8 @@
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_refuses_oversized_sparse_input_before_codec_work",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_routes_tgs_to_native_lottie_validation_without_image_fallback",
     "numera-telegram-mcp::tools::visual::frames::tests::native_worker_serializes_real_sampled_gif_pixels_and_frame_metadata",
-    "numera-telegram-mcp::tools::visual::win32::tests::capture_rect_tracks_window_moves_and_resizes"
+    "numera-telegram-mcp::tools::visual::win32::tests::capture_rect_tracks_window_moves_and_resizes",
+    "tl_peers::tests::json_i64_and_canonical_json_behave_deterministically",
+    "tl_peers::tests::marked_peer_guards_zero_and_overflow_and_handles_all_kinds"
   ]
 }

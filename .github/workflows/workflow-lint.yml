@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
       - ".github/zizmor.yml"
   pull_request:
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
       - ".github/zizmor.yml"
   workflow_dispatch:
 
@@ -46,4 +48,4 @@ jobs:
         run: actionlint .github/workflows/*.yml
       - name: Run zizmor
         shell: bash
-        run: zizmor --offline --persona regular --config .github/zizmor.yml .github/workflows
+        run: zizmor --offline --persona regular --config .github/zizmor.yml .github/workflows .github/actions

@@ -11,7 +11,7 @@ pub mod upstream_events;
 pub use unread::export_unread_with_state;
 
 use crate::backend::Telegram;
-use crate::state::{State, normalize_key};
+use crate::state::State;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -208,16 +208,4 @@ fn bounded_number(args: &Value, key: &str, default: f64, max: f64) -> Result<f64
     Ok(value)
 }
 
-pub fn marked_peer(peer: &Value) -> Result<String> {
-    match peer["_"].as_str().unwrap_or("") {
-        "inputPeerUser" => Ok(normalize_key(&peer["user_id"])),
-        "inputPeerChat" => Ok(format!("-{}", normalize_key(&peer["chat_id"]))),
-        "inputPeerChannel" => {
-            let raw = normalize_key(&peer["channel_id"])
-                .parse::<i64>()
-                .context("Invalid channel id")?;
-            Ok((-1_000_000_000_000i64 - raw).to_string())
-        }
-        _ => bail!("The selected peer cannot be used as an incoming private chat target"),
-    }
-}
+pub use crate::tl_peers::marked_peer_required as marked_peer;

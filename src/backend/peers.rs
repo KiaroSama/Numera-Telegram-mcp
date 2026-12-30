@@ -129,10 +129,10 @@ impl UsernameCache {
                     .as_str()
                     .is_some_and(|s| s.eq_ignore_ascii_case(username))
             };
-            if let Some(id) = crate::server::access::marked_peer(&peer)
+            if let Some(id) = crate::tl_peers::marked_peer(&peer)
                 && rows.as_array().is_some_and(|rows| {
                     rows.iter().any(|row| {
-                        crate::server::access::row_identity(row).as_ref() == Some(&id)
+                        crate::tl_peers::row_identity(row).as_ref() == Some(&id)
                             && (matches(&row["username"])
                                 || row["usernames"].as_array().is_some_and(|names| {
                                     names.iter().any(|name| {

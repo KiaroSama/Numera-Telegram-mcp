@@ -121,21 +121,62 @@ fn private_open(path: &std::path::Path) -> io::Result<File> {
     Ok(file)
 }
 
-pub(crate) const LOG_FILTER: &str = "off,numera_telegram_mcp=info,Numera_Telegram_mcp=info,operator_plugin=info,numera_grammers_secret_chat=warn";
+#[cfg(test)]
+pub(crate) const LOG_FILTER: &str =
+    "off,numera_telegram_mcp=info,Numera_Telegram_mcp=info,numera_grammers_secret_chat=warn";
+
+/// Builds a bounded `EnvFilter` string that applies `level_override` only to
+/// owned targets and never enables third-party wire-protocol logging.
+pub(crate) fn build_log_filter(level_override: Option<&str>) -> String {
+    let level = match level_override
+        .map(|raw| raw.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("error") => "error",
+        Some("warn") => "warn",
+        Some("debug") => "debug",
+        _ => "info",
+    };
+    format!(
+        "off,numera_telegram_mcp={level},Numera_Telegram_mcp={level},numera_grammers_secret_chat=warn"
+    )
+}
+
+fn use_json_format() -> bool {
+    std::env::var("NUMERA_TELEGRAM_MCP_LOG_FORMAT")
+        .ok()
+        .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("json"))
+}
 
 pub fn initialize() -> Result<()> {
+    let filter = build_log_filter(
+        std::env::var("NUMERA_TELEGRAM_MCP_LOG_LEVEL")
+            .ok()
+            .as_deref(),
+    );
+    let json_format = use_json_format();
     if std::env::var_os("NUMERA_TELEGRAM_MCP_LOG_FILE").is_some_and(|value| {
         value.is_empty()
             || value
                 .to_str()
                 .is_some_and(|text| text.eq_ignore_ascii_case("off"))
     }) {
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_env_filter(LOG_FILTER)
-            .with_writer(std::io::stderr)
-            .try_init()
-            .map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
+        let result = if json_format {
+            tracing_subscriber::fmt()
+                .json()
+                .with_current_span(true)
+                .with_ansi(false)
+                .with_env_filter(filter)
+                .with_writer(std::io::stderr)
+                .try_init()
+        } else {
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_env_filter(filter)
+                .with_writer(std::io::stderr)
+                .try_init()
+        };
+        result.map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
         return Ok(());
     }
     let state = crate::state::State::global()?;
@@ -157,7 +198,7 @@ pub fn initialize() -> Result<()> {
         .context("Runtime log has no parent directory")?;
     std::fs::create_dir_all(parent)?;
     let parent_meta = parent.symlink_metadata()?;
-    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+    if crate::fs_private::is_reparse_or_symlink(&parent_meta) || !parent_meta.is_dir() {
         bail!("Runtime log directory must be a regular directory");
     }
     if !parent.canonicalize()?.starts_with(state.root()) {
@@ -165,7 +206,7 @@ pub fn initialize() -> Result<()> {
     }
     if resolved
         .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink() || !m.is_file())
+        .is_ok_and(|m| crate::fs_private::is_reparse_or_symlink(&m) || !m.is_file())
     {
         bail!("Runtime log must be a regular file");
     }
@@ -186,12 +227,22 @@ pub fn initialize() -> Result<()> {
         bytes,
         max,
     })));
-    tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_env_filter(LOG_FILTER)
-        .with_writer(writer)
-        .try_init()
-        .map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
+    let result = if json_format {
+        tracing_subscriber::fmt()
+            .json()
+            .with_current_span(true)
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .with_writer(writer)
+            .try_init()
+    } else {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .with_writer(writer)
+            .try_init()
+    };
+    result.map_err(|_| anyhow::anyhow!("Runtime logging could not be initialized"))?;
     Ok(())
 }
 
@@ -202,6 +253,7 @@ mod filter_tests {
     #[test]
     fn log_filter_surfaces_secret_chat_warnings() {
         assert!(LOG_FILTER.contains("numera_grammers_secret_chat=warn"));
+        assert!(!LOG_FILTER.contains("operator_plugin"));
         assert!(tracing_subscriber::EnvFilter::try_new(LOG_FILTER).is_ok());
     }
 }

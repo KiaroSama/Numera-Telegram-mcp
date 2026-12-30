@@ -14,17 +14,10 @@ pub fn check_deferred_custody(state: &State, label: &str) -> Result<()> {
         Ok(metadata) => {
             // Never follow a redirected parent to decide that custody is
             // absent: a dangling link would turn child metadata into ENOENT.
-            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            if !metadata.is_dir() || crate::fs_private::is_reparse_or_symlink(&metadata) {
                 bail!(
-                    "Cannot verify deferred secret-chat custody; its directory is not a regular owned directory"
+                    "Cannot verify deferred secret-chat custody; its directory is not a regular owned directory or uses a reparse point"
                 );
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                if metadata.file_attributes() & 0x400 != 0 {
-                    bail!("Cannot verify deferred secret-chat custody through a reparse point");
-                }
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

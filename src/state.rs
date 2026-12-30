@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub use aliases::{alias_key, alias_peer_id, identifier_like};
+pub use aliases::{alias_key, alias_peer_id, identifier_like, register_sole_account_provider};
 pub use events::{EventJournal, IncomingEvent};
 pub(crate) use grants::insert_approval;
 pub use paths::{

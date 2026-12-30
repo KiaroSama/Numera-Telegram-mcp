@@ -395,15 +395,15 @@ impl SecretRuntime {
             })?;
         let mut out = Vec::with_capacity(ids.len());
         for (msg_id, (caption, kind_label, reply_to, group, dropped)) in ids.into_iter().zip(meta) {
-            let mut val = self.sent_result(
+            let mut val = self.sent_result(super::calls::send::SentMessageRecord {
                 id,
-                msg_id,
-                &caption,
-                Some(kind_label),
+                random_id: msg_id,
+                text: &caption,
+                media_kind: Some(kind_label),
                 reply_to,
-                None,
-                group,
-            );
+                entities: None,
+                grouped_id: group,
+            });
             if let Some(g) = group {
                 val["grouped_id"] = json!(g);
                 val["grouped_id_str"] = json!(g.to_string());

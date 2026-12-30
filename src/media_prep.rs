@@ -226,59 +226,74 @@ pub(super) fn scrub_subprocess_env(cmd: &mut Command) {
     }
 }
 
-pub(super) fn run_bounded_ffmpeg(
+/// Runs a bounded subprocess with scrubbed env, stdout byte cap, and non-hanging
+/// `mpsc::recv_timeout` on the stdout reader thread.
+pub(super) fn run_bounded_command(
+    program: &str,
     args: &[String],
     timeout: Duration,
     max_stdout: usize,
 ) -> Result<Vec<u8>> {
-    let mut cmd = Command::new(FFMPEG_BIN);
+    let mut cmd = Command::new(program);
     scrub_subprocess_env(&mut cmd);
-    cmd.args([
-        "-nostdin",
-        "-protocol_whitelist",
-        "file,pipe",
-        "-max_alloc",
-        "67108864",
-        "-threads",
-        "1",
-        "-filter_threads",
-        "1",
-    ])
-    .args(args)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = cmd
         .spawn()
-        .context("FFmpeg is required for this media operation; install ffmpeg and retry")?;
+        .with_context(|| format!("{program} is required for this media operation"))?;
     let stdout = child.stdout.take();
     let deadline = std::time::Instant::now() + timeout;
-    let reader = std::thread::spawn(move || -> Vec<u8> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = Vec::new();
         if let Some(pipe) = stdout {
             let _ = pipe.take((max_stdout as u64) + 1).read_to_end(&mut out);
         }
-        out
+        let _ = tx.send(out);
     });
     loop {
         if let Some(status) = child.try_wait()? {
-            let bytes = reader.join().unwrap_or_default();
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let bytes = rx
+                .recv_timeout(remaining.max(Duration::from_millis(200)))
+                .unwrap_or_default();
             if !status.success() {
-                bail!("FFmpeg exited with status {status}");
+                bail!("{program} exited with status {status}");
             }
             if bytes.len() > max_stdout {
-                bail!("FFmpeg output exceeded the byte cap");
+                bail!("{program} output exceeded the byte cap");
             }
             return Ok(bytes);
         }
         if std::time::Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = reader.join();
-            bail!("FFmpeg operation exceeded its time limit");
+            bail!("{program} operation exceeded its time limit");
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+}
+
+pub(super) fn run_bounded_ffmpeg(
+    args: &[String],
+    timeout: Duration,
+    max_stdout: usize,
+) -> Result<Vec<u8>> {
+    let mut full = vec![
+        "-nostdin".into(),
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-max_alloc".into(),
+        "67108864".into(),
+        "-threads".into(),
+        "1".into(),
+        "-filter_threads".into(),
+        "1".into(),
+    ];
+    full.extend_from_slice(args);
+    run_bounded_command(FFMPEG_BIN, &full, timeout, max_stdout)
 }
 
 /// Transcode a non-Ogg-Opus audio file to a mono 48 kHz Ogg Opus temporary file

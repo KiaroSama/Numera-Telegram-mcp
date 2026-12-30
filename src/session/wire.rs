@@ -147,7 +147,7 @@ struct ChannelStateWire {
 }
 
 macro_rules! wire_list {
-    ($module:ident, $native:ty, $wire:literal) => {
+    ($module:ident, $native:ty, $wire:literal, with_iter) => {
         pub(super) mod $module {
             use super::*;
 
@@ -166,7 +166,6 @@ macro_rules! wire_list {
                 serializer.collect_seq(values.iter().map(WireRef))
             }
 
-            #[allow(dead_code)]
             pub(in crate::session) fn serialize_iter<'a, I, S>(
                 values: I,
                 serializer: S,
@@ -188,9 +187,38 @@ macro_rules! wire_list {
             }
         }
     };
+    ($module:ident, $native:ty, $wire:literal) => {
+        pub(super) mod $module {
+            use super::*;
+
+            #[derive(Serialize)]
+            #[serde(transparent)]
+            struct WireRef<'a>(#[serde(with = $wire)] &'a $native);
+
+            #[derive(Deserialize)]
+            #[serde(transparent)]
+            struct WireValue(#[serde(with = $wire)] $native);
+
+            pub(in crate::session) fn serialize<S: Serializer>(
+                values: &[$native],
+                serializer: S,
+            ) -> Result<S::Ok, S::Error> {
+                serializer.collect_seq(values.iter().map(WireRef))
+            }
+
+            pub(in crate::session) fn deserialize<'de, D: Deserializer<'de>>(
+                deserializer: D,
+            ) -> Result<Vec<$native>, D::Error> {
+                Ok(Vec::<WireValue>::deserialize(deserializer)?
+                    .into_iter()
+                    .map(|wire| wire.0)
+                    .collect())
+            }
+        }
+    };
 }
-wire_list!(dc_options, DcOption, "DcOptionWire");
-wire_list!(peer_infos, PeerInfo, "PeerInfoWire");
+wire_list!(dc_options, DcOption, "DcOptionWire", with_iter);
+wire_list!(peer_infos, PeerInfo, "PeerInfoWire", with_iter);
 wire_list!(channels, ChannelState, "ChannelStateWire");
 pub(super) use UpdatesStateWire as updates_state;
 

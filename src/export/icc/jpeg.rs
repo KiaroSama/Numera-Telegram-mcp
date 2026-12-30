@@ -192,17 +192,29 @@ pub fn splice_jpeg_metadata(
     Some(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn encode_desktop_jpeg(
-    px: &[u8],
-    width: u32,
-    height: u32,
-    layout: PixelLayout,
-    quality: Option<u8>,
-    dpm: (u32, u32),
-    icc: &[u8],
-    comments: &[u8],
-) -> Result<Vec<u8>, IccError> {
+/// Parameters for [`encode_desktop_jpeg`].
+pub struct JpegEncodeRequest<'a> {
+    pub px: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub layout: PixelLayout,
+    pub quality: Option<u8>,
+    pub dpm: (u32, u32),
+    pub icc: &'a [u8],
+    pub comments: &'a [u8],
+}
+
+pub fn encode_desktop_jpeg(request: JpegEncodeRequest<'_>) -> Result<Vec<u8>, IccError> {
+    let JpegEncodeRequest {
+        px,
+        width,
+        height,
+        layout,
+        quality,
+        dpm,
+        icc,
+        comments,
+    } = request;
     validate_buf(px, width, height, layout)?;
     let (unit, dx, dy) = density_fields(dpm.0, dpm.1);
     let mut raw = Vec::new();
@@ -265,16 +277,16 @@ mod tests {
             (2834, 2834, ExtractedIcc::Present(srgb.to_vec()))
         );
 
-        let enc = encode_desktop_jpeg(
-            &[120, 80, 40],
-            1,
-            1,
-            PixelLayout::Rgb8,
-            Some(75),
-            (3780, 3780),
-            srgb,
-            b"",
-        )
+        let enc = encode_desktop_jpeg(JpegEncodeRequest {
+            px: &[120, 80, 40],
+            width: 1,
+            height: 1,
+            layout: PixelLayout::Rgb8,
+            quality: Some(75),
+            dpm: (3780, 3780),
+            icc: srgb,
+            comments: b"",
+        })
         .expect("jpg");
         assert_eq!(extract_jpeg_icc(&enc), ExtractedIcc::Present(srgb.to_vec()));
     }

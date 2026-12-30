@@ -146,20 +146,7 @@ pub(crate) fn ensure_independent_regular_file(file: &File) -> Result<()> {
     }
 }
 
-fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x0400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
-}
+pub(crate) use crate::fs_private::is_reparse_or_symlink;
 
 fn options(read: bool, write: bool) -> OpenOptions {
     let mut options = OpenOptions::new();

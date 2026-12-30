@@ -339,7 +339,7 @@ fn production_tracing_events_do_not_log_raw_values_or_format_errors() {
     }
     let mut offenders = Vec::new();
     let pattern = regex::Regex::new(r"tracing::(?:error|warn|info|debug|trace)!\s*\(").unwrap();
-    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
+    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted|error_kind|transport|tls_enabled|account_count|exposed_tools_count\s*=\s*server\.runtime\.tools\.len\(\)|file_roots_count)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
     scan(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
         &mut offenders,
@@ -351,6 +351,62 @@ fn production_tracing_events_do_not_log_raw_values_or_format_errors() {
         "Raw data can reach runtime tracing outside the bounded event contract: {}",
         offenders.join(", ")
     );
+}
+
+#[test]
+fn build_log_filter_restricts_levels_to_owned_targets() {
+    assert_eq!(build_log_filter(None), LOG_FILTER);
+    assert_eq!(
+        build_log_filter(Some("DEBUG")),
+        "off,numera_telegram_mcp=debug,Numera_Telegram_mcp=debug,numera_grammers_secret_chat=warn"
+    );
+    assert_eq!(
+        build_log_filter(Some("trace,grammers_mtsender=trace")),
+        LOG_FILTER
+    );
+    assert!(tracing_subscriber::EnvFilter::try_new(build_log_filter(Some("warn"))).is_ok());
+}
+
+#[test]
+fn json_log_formatter_emits_span_fields() {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl Write for Buf {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("buf").extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
+        type Writer = Self;
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    let buf = Buf::default();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_current_span(true)
+        .with_ansi(false)
+        .with_writer(buf.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let span = tracing::info_span!("mcp.tool", request_id = "local-deadbeef", tool = "ping");
+        let _enter = span.enter();
+        tracing::warn!(error_kind = "validation", "Tool invocation failed");
+    });
+    let raw = String::from_utf8(buf.0.lock().expect("buf").clone()).expect("utf8");
+    let parsed: serde_json::Value = serde_json::from_str(raw.trim()).expect("valid json line");
+    assert_eq!(parsed["span"]["request_id"], "local-deadbeef");
+    assert_eq!(parsed["span"]["tool"], "ping");
+    assert_eq!(parsed["fields"]["error_kind"], "validation");
 }
 
 #[test]
@@ -390,7 +446,7 @@ fn log_arguments_are_static(allowed: &regex::Regex, body: &str) -> bool {
 
 #[test]
 fn implicit_capture_fields_are_rejected_but_escaped_literal_braces_remain_static() {
-    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
+    let allowed = regex::Regex::new(r#"(?s)^\s*(?:(?:operation\s*=\s*"[a-z_]+"|version\s*=\s*env!\("CARGO_PKG_VERSION"\)|action|chat_id|reason|history_deleted|error_kind|transport|tls_enabled|account_count|exposed_tools_count\s*=\s*server\.runtime\.tools\.len\(\)|file_roots_count)\s*,\s*)*"(?P<message>[^"\\]*)"\s*,?\s*$"#).unwrap();
     for body in [
         r#""session={session}""#,
         r#""value={session:?}""#,

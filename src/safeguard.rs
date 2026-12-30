@@ -59,6 +59,15 @@ pub(super) fn chat_target(args: &Value) -> Option<&Value> {
         .filter(|chat| !chat.is_null())
 }
 
+pub(crate) struct OwnerApprovalRequest<'a> {
+    pub(crate) request_id: &'a str,
+    pub(crate) fingerprint: &'a str,
+    pub(crate) tool: &'a str,
+    pub(crate) args: &'a Value,
+    pub(crate) reasons: &'a [String],
+    pub(crate) before: Option<&'a Value>,
+}
+
 impl Safeguard {
     pub fn new(state: Arc<State>) -> Self {
         Self {
@@ -407,27 +416,31 @@ impl Safeguard {
     ) -> Result<channels::ChannelOutcome> {
         self.request_owner_approval_with_id(
             routes,
-            fingerprint,
+            OwnerApprovalRequest {
+                request_id: fingerprint,
+                fingerprint,
+                tool,
+                args,
+                reasons,
+                before,
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn request_owner_approval_with_id(
+        &self,
+        routes: &channels::ApprovalRoutes<'_>,
+        request: OwnerApprovalRequest<'_>,
+    ) -> Result<channels::ChannelOutcome> {
+        let OwnerApprovalRequest {
+            request_id,
             fingerprint,
             tool,
             args,
             reasons,
             before,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn request_owner_approval_with_id(
-        &self,
-        routes: &channels::ApprovalRoutes<'_>,
-        request_id: &str,
-        fingerprint: &str,
-        tool: &str,
-        args: &Value,
-        reasons: &[String],
-        before: Option<&Value>,
-    ) -> Result<channels::ChannelOutcome> {
+        } = request;
         use channels::{ApprovalPrompt, ChannelOutcome};
         let account = args["account"].as_str().unwrap_or("default");
         use channels::{ApprovalChannel, ChannelAvailability};

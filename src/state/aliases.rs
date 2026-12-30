@@ -5,6 +5,14 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use unicode_normalization::UnicodeNormalization;
 
+static SOLE_ACCOUNT_HOOK: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+/// Registers the callback that reports the sole configured account label without
+/// introducing a `state -> account_manager` module cycle.
+pub fn register_sole_account_provider(provider: fn() -> Option<String>) {
+    let _ = SOLE_ACCOUNT_HOOK.set(provider);
+}
+
 pub fn alias_key(alias: &str) -> String {
     alias
         .nfc()
@@ -113,21 +121,7 @@ impl State {
             let rows = old
                 .as_object()
                 .context("Legacy alias source must be an object")?;
-            let sole = crate::account_manager::current_config()
-                .ok()
-                .and_then(|snapshot| {
-                    let labels = snapshot
-                        .values
-                        .iter()
-                        .filter(|(_, value)| !value.is_empty())
-                        .filter_map(|(key, _)| crate::account_manager::label_for(key).ok())
-                        .collect::<std::collections::BTreeSet<_>>();
-                    if labels.len() == 1 {
-                        labels.into_iter().next()
-                    } else {
-                        None
-                    }
-                });
+            let sole = sole_configured_account();
             for (key, record) in rows {
                 let (scoped, alias) = key
                     .split_once('\n')
@@ -160,7 +154,7 @@ impl State {
                     )?;
                 let migrated_record = json!({"peer":id.to_string(),"id":id.to_string(),"name":record["name"],"account":account,"needs_migration":account.is_none()});
                 if let Some(account) = account {
-                    crate::session::validate_label(&account)?;
+                    crate::tl_peers::validate_account_label(&account)?;
                     if migrated["accounts"][&account].is_null() {
                         migrated["accounts"][&account] = json!({});
                     }
@@ -384,21 +378,7 @@ impl State {
 }
 
 fn sole_configured_account() -> Option<String> {
-    crate::account_manager::current_config()
-        .ok()
-        .and_then(|snapshot| {
-            let labels = snapshot
-                .values
-                .iter()
-                .filter(|(_, value)| !value.is_empty())
-                .filter_map(|(key, _)| crate::account_manager::label_for(key).ok())
-                .collect::<std::collections::BTreeSet<_>>();
-            if labels.len() == 1 {
-                labels.into_iter().next()
-            } else {
-                None
-            }
-        })
+    SOLE_ACCOUNT_HOOK.get().and_then(|hook| hook())
 }
 
 fn insert_legacy_row(
@@ -436,7 +416,7 @@ fn insert_legacy_row(
         .context("Legacy alias has an invalid recipient id; no migration was written")?;
     let migrated_record = json!({"peer":id.to_string(),"id":id.to_string(),"name":record["name"],"account":account,"needs_migration":account.is_none()});
     if let Some(account) = account {
-        crate::session::validate_label(&account)?;
+        crate::tl_peers::validate_account_label(&account)?;
         if migrated["accounts"][&account].is_null() {
             migrated["accounts"][&account] = json!({});
         }

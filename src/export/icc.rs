@@ -5,8 +5,8 @@ mod qt_matrix;
 pub mod scale;
 
 pub use jpeg::{
-    DEFAULT_DOTS_PER_METER, JpegSourceMetadata, density_fields, encode_desktop_jpeg,
-    extract_jpeg_icc, jpeg_source_metadata, splice_jpeg_metadata,
+    DEFAULT_DOTS_PER_METER, JpegEncodeRequest, JpegSourceMetadata, density_fields,
+    encode_desktop_jpeg, extract_jpeg_icc, jpeg_source_metadata, splice_jpeg_metadata,
 };
 pub use scale::{ScaleTaps, down_taps, smooth_scale, up_taps};
 

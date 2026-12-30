@@ -324,16 +324,14 @@ impl SecretRuntime {
                         .map(|id| id.to_string())
                         .context("Could not resolve self user ID for copy_into_secret_chat")?
                 } else {
-                    crate::server::access::marked_peer(&peer)
-                        .context("Source chat cannot be verified")?
+                    crate::tl_peers::marked_peer(&peer).context("Source chat cannot be verified")?
                 };
                 let source = result["messages"]
                     .as_array()
                     .and_then(|rows| {
                         rows.iter().find(|message| {
                             integer(message, "id").ok().flatten() == Some(i64::from(source_id))
-                                && crate::server::access::marked_peer(&message["peer_id"])
-                                    .as_deref()
+                                && crate::tl_peers::marked_peer(&message["peer_id"]).as_deref()
                                     == Some(&expected)
                         })
                     })
@@ -352,7 +350,15 @@ impl SecretRuntime {
                     .manager
                     .send_message(target, text, Some(Vec::new()), None)
                     .await?;
-                Ok(self.sent_result(target, sent, text, None, None, None, None))
+                Ok(self.sent_result(send::SentMessageRecord {
+                    id: target,
+                    random_id: sent,
+                    text,
+                    media_kind: None,
+                    reply_to: None,
+                    entities: None,
+                    grouped_id: None,
+                }))
             }
             "delete_secret_message" => {
                 let id = id()?;

@@ -73,18 +73,30 @@ pub fn format_utc_filename_nanos(ts: Timestamp) -> String {
     format_with_year(Offset::UTC.to_datetime(ts), "-%m-%d_%H-%M-%S_%9f_UTC")
 }
 
-pub fn parse_rfc3339_strict(input: &str) -> Result<Timestamp, String> {
+/// Typed parse error returned by strict RFC 3339 and persisted timestamp parsers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeParseError(pub String);
+
+impl std::fmt::Display for TimeParseError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TimeParseError {}
+
+pub fn parse_rfc3339_strict(input: &str) -> Result<Timestamp, TimeParseError> {
     static RFC3339: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:[Zz]|([+−-])([0-9]{2}):([0-9]{2}))\z").expect("valid RFC3339 pattern")
+        Regex::new(r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:[Zz]|([+−-])([0-9]{2}):([0-9]{2}))\z").expect("valid RFC339 pattern")
     });
     RFC3339
         .captures(input)
         .and_then(parse_date_capture)
         .map(|date| date.timestamp)
-        .ok_or_else(|| "Invalid RFC 3339 timestamp".into())
+        .ok_or_else(|| TimeParseError("Invalid RFC 3339 timestamp".into()))
 }
 
-pub fn parse_persisted_utc(input: &str) -> Result<Timestamp, String> {
+pub fn parse_persisted_utc(input: &str) -> Result<Timestamp, TimeParseError> {
     PersistedDate::parse(input).map(|date| date.timestamp)
 }
 
@@ -110,14 +122,14 @@ impl PersistedDate {
         Ok(Self::new(Timestamp::from_second(second)?, false))
     }
 
-    pub(crate) fn parse(input: &str) -> Result<Self, String> {
+    pub(crate) fn parse(input: &str) -> Result<Self, TimeParseError> {
         static PERSISTED: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"\A\s*([+-]?[0-9]{1,4})\s*-\s*([0-9]{1,2})\s*-\s*([0-9]{1,2})[Tt ]\s*([0-9]{1,2})\s*:\s*([0-9]{1,2})\s*:\s*([0-9]{1,2})(?:\.([0-9]+))?\s*(?:[Zz]|[Uu][Tt][Cc]|([+−-])([0-9]{2})[:\s]*([0-9]{2}))\s*\z").expect("valid persisted timestamp pattern")
         });
         PERSISTED
             .captures(input)
             .and_then(parse_date_capture)
-            .ok_or_else(|| "Invalid persisted timestamp".into())
+            .ok_or_else(|| TimeParseError("Invalid persisted timestamp".into()))
     }
 
     pub(crate) fn format_utc(self) -> String {

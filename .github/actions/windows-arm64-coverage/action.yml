@@ -19,7 +19,9 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $false
-        $toolchain = '1.101.0-aarch64-pc-windows-msvc'
+        $channelMatch = Select-String -Path 'rust-toolchain.toml' -Pattern 'channel\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if (-not $channelMatch) { throw 'Cannot read toolchain channel from rust-toolchain.toml' }
+        $toolchain = "$($channelMatch.Matches[0].Groups[1].Value)-aarch64-pc-windows-msvc"
         $version = & rustc "+$toolchain" -vV
         if ($LASTEXITCODE -ne 0 -or -not ($version -contains 'host: aarch64-pc-windows-msvc')) {
           throw 'The coverage probe must use the pinned native ARM64 Rust host.'

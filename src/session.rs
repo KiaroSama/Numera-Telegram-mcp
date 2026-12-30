@@ -102,17 +102,7 @@ pub struct PersistentSession {
     persisted: AtomicBool,
     health_changed: tokio::sync::Notify,
 }
-pub fn validate_label(name: &str) -> Result<()> {
-    if name.is_empty()
-        || name.len() > 64
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        bail!("Account label must contain 1-64 ASCII letters, digits, underscores or hyphens");
-    }
-    Ok(())
-}
+pub use crate::tl_peers::validate_account_label as validate_label;
 fn open_lease_file(path: &std::path::Path, create: bool) -> Result<File> {
     let mut options = OpenOptions::new();
     options

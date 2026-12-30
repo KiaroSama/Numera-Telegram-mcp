@@ -6,6 +6,7 @@ pub mod backend;
 pub mod documents;
 pub mod emoji;
 pub mod export;
+pub mod fs_private;
 pub mod logging;
 pub(crate) mod media_prep;
 pub mod permalinks;
@@ -20,6 +21,7 @@ pub mod supervisor;
 pub mod text_fidelity;
 pub mod time;
 pub mod tl;
+pub mod tl_peers;
 pub mod tools;
 pub mod transfer;
 

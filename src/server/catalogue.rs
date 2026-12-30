@@ -1,4 +1,6 @@
-use super::*;
+use anyhow::{Context, Result, bail};
+use rmcp::model::Tool;
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
@@ -9,16 +11,15 @@ struct BaseCatalogue {
 
 fn base_catalogue() -> Result<&'static BaseCatalogue> {
     static BASE: OnceLock<std::result::Result<BaseCatalogue, String>> = OnceLock::new();
-    match BASE.get_or_init(load_base_catalogue) {
+    match BASE.get_or_init(|| load_base_catalogue().map_err(|error| error.to_string())) {
         Ok(base) => Ok(base),
         Err(message) => bail!("{message}"),
     }
 }
 
-fn load_base_catalogue() -> std::result::Result<BaseCatalogue, String> {
+fn load_base_catalogue() -> Result<BaseCatalogue> {
     let descriptors: Vec<Tool> =
-        serde_json::from_str(include_str!("../../resources/tool-catalogue.json"))
-            .map_err(|error| error.to_string())?;
+        serde_json::from_str(include_str!("../../resources/tool-catalogue.json"))?;
     let implemented = crate::tools::identity::TOOL_NAMES
         .iter()
         .chain(crate::tools::messaging::TOOL_NAMES)
@@ -33,10 +34,10 @@ fn load_base_catalogue() -> std::result::Result<BaseCatalogue, String> {
     let mut names = BTreeSet::new();
     for tool in descriptors {
         if !implemented.contains(tool.name.as_ref()) {
-            return Err(format!("Catalogue tool has no native route: {}", tool.name));
+            bail!("Catalogue tool has no native route: {}", tool.name);
         }
         if !names.insert(tool.name.to_string()) {
-            return Err("Duplicate tool in catalogue".to_owned());
+            bail!("Duplicate tool in catalogue");
         }
         tools.push(tool);
     }

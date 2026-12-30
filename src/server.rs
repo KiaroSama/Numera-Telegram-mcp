@@ -477,7 +477,17 @@ impl Mcp {
                                 None => None,
                             };
                             let routes = approvals::SavedMessages::routes(request_ctx, saved.as_ref());
-                            guard.request_owner_approval_with_id(&routes, &request_ctx.request_id, &fingerprint, name, &approval_args, &reasons, None).await
+                            guard.request_owner_approval_with_id(
+                                &routes,
+                                crate::safeguard::OwnerApprovalRequest {
+                                    request_id: &request_ctx.request_id,
+                                    fingerprint: &fingerprint,
+                                    tool: name,
+                                    args: &approval_args,
+                                    reasons: &reasons,
+                                    before: None,
+                                },
+                            ).await
                         } => outcome?,
                     };
                     match outcome {

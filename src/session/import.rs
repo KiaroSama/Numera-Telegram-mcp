@@ -138,17 +138,9 @@ fn validate_source(path: &Path) -> Result<std::fs::File> {
         let meta =
             std::fs::symlink_metadata(ancestor).context("Legacy session path is inaccessible")?;
         ensure!(
-            !meta.file_type().is_symlink(),
-            "Legacy session paths must not contain symlinks"
+            !crate::fs_private::is_reparse_or_symlink(&meta),
+            "Legacy session paths must not contain symlinks or reparse points"
         );
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            ensure!(
-                meta.file_attributes() & 0x400 == 0,
-                "Legacy session paths must not contain reparse points"
-            );
-        }
     }
     let mut options = OpenOptions::new();
     options.read(true);

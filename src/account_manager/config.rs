@@ -143,7 +143,23 @@ pub struct ConfigSnapshot {
     pub process_keys: BTreeSet<String>,
 }
 
+fn sole_configured_account() -> Option<String> {
+    let snapshot = current_config().ok()?;
+    let labels = snapshot
+        .values
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .filter_map(|(key, _)| label_for(key).ok())
+        .collect::<std::collections::BTreeSet<_>>();
+    if labels.len() == 1 {
+        labels.into_iter().next()
+    } else {
+        None
+    }
+}
+
 pub fn capture_process_config() {
+    crate::state::register_sole_account_provider(sole_configured_account);
     #[cfg(not(test))]
     {
         let _ = PROCESS.set(std::env::vars().collect());

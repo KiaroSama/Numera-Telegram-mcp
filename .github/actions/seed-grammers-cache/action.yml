@@ -13,7 +13,8 @@ runs:
           cargo_home="$(cygpath -u "$cargo_home")"
         fi
         db="${cargo_home}/git/db/grammers-8937e3b5288aa015"
-        rev="24326e69044e08bd66e6eb3175f65903be6d1a10"
+        rev="$(sed -nE 's|.*Lonami/grammers\.git".*rev = "([0-9a-f]{40})".*|\1|p' Cargo.toml | head -n 1)"
+        test -n "$rev"
         if [ -d "$db" ] && git -C "$db" cat-file -e "${rev}^{commit}" 2>/dev/null; then
           exit 0
         fi

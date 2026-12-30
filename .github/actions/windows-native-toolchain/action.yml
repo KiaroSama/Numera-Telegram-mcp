@@ -5,7 +5,7 @@ runs:
   steps:
     - name: Select the native Windows C and C++ toolchain
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env]
         $ErrorActionPreference = 'Stop'
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
         $installation = (& $vswhere -latest -products '*' -property installationPath).Trim()

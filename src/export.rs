@@ -2,6 +2,7 @@
 
 pub mod admin_log;
 pub mod admin_log_text;
+pub mod admin_log_types;
 pub mod files;
 pub mod html_admin;
 pub mod icc;

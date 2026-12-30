@@ -4,7 +4,7 @@
 use super::run_bounded_ffmpeg;
 use anyhow::{Context, Result, bail};
 use std::{
-    io::{Read, Seek, SeekFrom},
+    io::{Seek, SeekFrom},
     path::Path,
     process::{Command, Stdio},
     time::Duration,
@@ -192,53 +192,27 @@ pub(crate) fn sniff_mp4_file_metadata(path: &Path) -> Option<Mp4Sniffed> {
 /// Bounded `ffprobe` fallback returning rounded integer seconds (`>= 1` when `> 0.0`).
 pub(crate) fn probe_media_duration_seconds(path: &Path) -> Option<i32> {
     let canon = std::fs::canonicalize(path).ok()?;
-    let mut cmd = Command::new(FFPROBE_BIN);
-    super::scrub_subprocess_env(&mut cmd);
-    cmd.args([
-        "-protocol_whitelist",
-        "file,pipe",
-        "-max_alloc",
-        "67108864",
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-    ])
-    .arg(canon)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    let mut child = cmd.spawn().ok()?;
-    let stdout = child.stdout.take()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let reader = std::thread::spawn(move || -> Vec<u8> {
-        let mut out = Vec::new();
-        let _ = stdout.take(1024).read_to_end(&mut out);
-        out
-    });
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            let bytes = reader.join().unwrap_or_default();
-            if !status.success() {
-                return None;
-            }
-            let text = std::str::from_utf8(&bytes).ok()?.trim();
-            let secs = text.parse::<f64>().ok()?;
-            if secs.is_finite() && secs > 0.0 {
-                return Some((secs.round().max(1.0)).min(i32::MAX as f64) as i32);
-            }
-            return None;
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
+    let args = vec![
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-max_alloc".into(),
+        "67108864".into(),
+        "-v".into(),
+        "error".into(),
+        "-show_entries".into(),
+        "format=duration".into(),
+        "-of".into(),
+        "default=noprint_wrappers=1:nokey=1".into(),
+        canon.to_string_lossy().into_owned(),
+    ];
+    let bytes =
+        super::run_bounded_command(FFPROBE_BIN, &args, Duration::from_secs(10), 1024).ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?.trim();
+    let secs = text.parse::<f64>().ok()?;
+    if secs.is_finite() && secs > 0.0 {
+        return Some((secs.round().max(1.0)).min(i32::MAX as f64) as i32);
     }
+    None
 }
 
 pub(crate) struct AudioProbeMetadata {
@@ -293,48 +267,21 @@ fn json_tag_value(
 /// Bounded `ffprobe` JSON fallback for audio codecs outside ID3v2/FLAC (e.g. `.m4a`, `.opus`, `.wma`).
 pub(crate) fn probe_audio_metadata(path: &Path) -> Option<AudioProbeMetadata> {
     let canon = std::fs::canonicalize(path).ok()?;
-    let mut cmd = Command::new(FFPROBE_BIN);
-    super::scrub_subprocess_env(&mut cmd);
-    cmd.args([
-        "-protocol_whitelist",
-        "file,pipe",
-        "-max_alloc",
-        "67108864",
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration:format_tags=title,artist,performer:stream=duration:stream_tags=title,artist,performer",
-        "-of",
-        "json",
-    ])
-    .arg(canon)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    let mut child = cmd.spawn().ok()?;
-    let stdout = child.stdout.take()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let reader = std::thread::spawn(move || -> Vec<u8> {
-        let mut out = Vec::new();
-        let _ = stdout.take(64 * 1024).read_to_end(&mut out);
-        out
-    });
-    let bytes = loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            let out = reader.join().unwrap_or_default();
-            if !status.success() {
-                return None;
-            }
-            break out;
-        }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let args = vec![
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-max_alloc".into(),
+        "67108864".into(),
+        "-v".into(),
+        "error".into(),
+        "-show_entries".into(),
+        "format=duration:format_tags=title,artist,performer:stream=duration:stream_tags=title,artist,performer".into(),
+        "-of".into(),
+        "json".into(),
+        canon.to_string_lossy().into_owned(),
+    ];
+    let bytes =
+        super::run_bounded_command(FFPROBE_BIN, &args, Duration::from_secs(10), 64 * 1024).ok()?;
     let parsed: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     let format = parsed.get("format");
     let format_tags = format

@@ -114,11 +114,9 @@ impl SecretRuntime {
                     message.random_id,
                     recorded_name,
                 )
-                .map_err(|err| {
+                .map_err(|_| {
                     tracing::warn!(
-                        secret_chat_id = message.chat_id,
-                        message_id = message.random_id,
-                        error = %err,
+                        operation = "auto_save_lookup",
                         "Auto-save archive lookup failed"
                     );
                     SecretError::Storage
@@ -128,11 +126,9 @@ impl SecretRuntime {
                 let (saved, _) = self
                     .write_media(reference, message.random_id, Some(&folder), None)
                     .await
-                    .map_err(|err| {
+                    .map_err(|_| {
                         tracing::warn!(
-                            secret_chat_id = message.chat_id,
-                            message_id = message.random_id,
-                            error = %err,
+                            operation = "auto_save_media",
                             "Auto-save failed for encrypted secret-chat media"
                         );
                         SecretError::Storage
@@ -510,7 +506,15 @@ impl SecretRuntime {
                     .manager
                     .forward_file(to, &reference, caption, reply_to)
                     .await?;
-                Ok(self.sent_result(to, sent_id, caption, Some(kind), reply_to, None, None))
+                Ok(self.sent_result(super::calls::send::SentMessageRecord {
+                    id: to,
+                    random_id: sent_id,
+                    text: caption,
+                    media_kind: Some(kind),
+                    reply_to,
+                    entities: None,
+                    grouped_id: None,
+                }))
             }
             StoredSecretMedia::ExternalDocument(document) => {
                 let sent_id = self

@@ -84,17 +84,9 @@ pub fn files() -> BTreeSet<String> {
 pub fn plain(path: &Path) -> Result<fs::Metadata> {
     let metadata =
         fs::symlink_metadata(path).context("A required payload path is missing or unreadable")?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        ensure!(
-            metadata.file_attributes() & 0x400 == 0,
-            "Linked or reparse payload paths are not allowed"
-        );
-    }
     ensure!(
-        !metadata.file_type().is_symlink(),
-        "Linked payload paths are not allowed"
+        !numera_telegram_mcp::fs_private::is_reparse_or_symlink(&metadata),
+        "Linked or reparse payload paths are not allowed"
     );
     ensure!(
         metadata.is_dir() || metadata.is_file(),

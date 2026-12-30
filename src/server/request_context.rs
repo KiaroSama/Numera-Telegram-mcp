@@ -388,6 +388,7 @@ impl TrustedRequestContext {
 
     /// Query client-advertised MCP roots for this request.
     /// Returns `None` when unsupported or unavailable, distinct from `Some(vec![])`.
+    // rmcp 3.17.1: SEP-2577 deprecated Roots without a replacement method.
     #[allow(deprecated)]
     pub async fn fetch_client_roots(&self) -> Option<Vec<PathBuf>> {
         if !self.supports_roots {

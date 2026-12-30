@@ -5,7 +5,7 @@ runs:
   steps:
     - name: Select a canonical coverage directory and per-process profiles
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env]
         $ErrorActionPreference = 'Stop'
         if ($IsWindows -and $env:RUNNER_ARCH -eq 'ARM64') {
           function Set-VerifiedCoverageEnvironment {

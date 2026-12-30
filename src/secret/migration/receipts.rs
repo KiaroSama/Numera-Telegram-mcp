@@ -319,10 +319,7 @@ fn finish_backup(path: &Path) -> Result<()> {
     let handle = {
         // FlushFileBuffers requires a write-capable handle. A resumed backup may
         // already be read-only, so restore that attribute even if opening fails.
-        let mut writable = readonly.clone();
-        #[allow(clippy::permissions_set_readonly_false)]
-        writable.set_readonly(false);
-        fs::set_permissions(path, writable)?;
+        crate::fs_private::clear_private_readonly(path)?;
         let opened = OpenOptions::new().read(true).write(true).open(path);
         fs::set_permissions(path, readonly)?;
         opened?
@@ -583,10 +580,7 @@ mod tests {
         #[cfg(windows)]
         for entry in fs::read_dir(directory.join("legacy-backups").join(&saved.backup)).unwrap() {
             let path = entry.unwrap().path();
-            let mut permissions = fs::metadata(&path).unwrap().permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            permissions.set_readonly(false);
-            fs::set_permissions(path, permissions).unwrap();
+            crate::fs_private::clear_private_readonly(&path).unwrap();
         }
         temporary.close().unwrap();
     }

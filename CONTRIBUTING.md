@@ -48,7 +48,7 @@ handle even when the retained file is made read-only before flushing.
 
 ## Preserve verification types
 
-`resources/migration-baseline.json` records the pre-migration commit, suite inventory
+The pre-migration Python baseline (commit `bd4b454c`) recorded the original suite inventory
 and actual collected parameterized cases. The owner explicitly waived exact test-count
 parity: replace language-specific tests with meaningful Rust behavior tests. Do not
 inflate the count with repeated names, no-op tests or metadata-only assertions.
@@ -103,8 +103,8 @@ a signed release, dispatch `release.yml` from the verified release tag after CI 
  Tests, formatting, Clippy, advisory audit, CodeQL,
 privacy, Gitleaks current-tree/introduction scans, container replacement and Compose checks remain separate evidence.
 The gated native coverage metric is executable application-core source lines: the
-union of base and real-renderer reports from all four OS/architecture combinations must reach
-85%. `.github/coverage-scope.json` records every source path and its original measurement
+union of base and real-renderer reports from all four OS/architecture combinations must exceed
+85% (`> 85.00%`). `.github/coverage-scope.json` records every source path and its original measurement
 basis, including deterministic helpers now located inside tool modules. CI separately
 publishes all-production coverage, including API adapters and development/skill helpers.
 Scope changes require explicit review; new unclassified source fails the gate. This is

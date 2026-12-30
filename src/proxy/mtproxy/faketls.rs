@@ -225,10 +225,12 @@ async fn records(local: tokio::io::DuplexStream, remote: TcpStream) -> Result<()
             empty = 0;
             output.write_all(&data).await?;
         }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
     };
-    tokio::select! {result=outgoing=>result,result=incoming=>result}
+    let result: Result<()> = tokio::select! {
+        result = outgoing => result,
+        result = incoming => result.map(|never: std::convert::Infallible| match never {}),
+    };
+    result
 }
 #[cfg(test)]
 #[path = "../../../tests/unit/proxy_faketls.rs"]

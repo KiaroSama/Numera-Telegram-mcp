@@ -98,7 +98,8 @@ the same required rendering assertions still run.
 
 The original locked environment was collected with Python 3.13 and all extras:
 **6,117 collected cases**, **302 Python suites**, **four PowerShell suites**.
-`resources/migration-baseline.json` retains the source revision, definitions and actual
+The retired `resources/migration-baseline.json` snapshot (preserved in Git history at
+commit `bd4b454c`) retained the source revision, definitions and actual
 parameterized collection. It is audit data. The user explicitly waived exact native
 case-count equality, so no test-name multiplication or synthetic one-to-one mapping is
 used to claim parity.

@@ -178,8 +178,7 @@ pub(super) async fn extract(executable: &std::path::Path, bytes: &[u8]) -> Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = command
-        .spawn()
+    let (mut child, mut _tree) = crate::tools::visual::capture::containment::spawn(&mut command)
         .context("Could not start bounded document worker")?;
     let mut stdin = child
         .stdin
@@ -238,8 +237,11 @@ pub(super) async fn extract(executable: &std::path::Path, bytes: &[u8]) -> Resul
         Err(_) => Err(anyhow::anyhow!("Document worker exceeded its time budget")),
     };
     if result.is_err() {
+        _tree.kill_and_disarm();
         let _ = child.kill().await;
         let _ = child.wait().await;
+    } else {
+        _tree.disarm();
     }
     result
 }

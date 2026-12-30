@@ -23,11 +23,7 @@ pub(crate) use runtime::{Prepared, legacy_session_binding, session_binding};
 pub use runtime::{SecretRuntime, auth_key_tag};
 
 use anyhow::{Context, Result, ensure};
-use std::{
-    fs,
-    io::{Read, Write},
-    path::Path,
-};
+use std::{fs, io::Read, path::Path};
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 
@@ -46,33 +42,11 @@ pub(crate) fn wire_chat_id(value: i64) -> Option<i32> {
 }
 
 fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            ensure!(
-                !metadata.file_type().is_symlink(),
-                "Secret-chat path contains a symbolic link"
-            );
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                ensure!(
-                    metadata.file_attributes() & 0x400 == 0,
-                    "Secret-chat path contains a reparse point"
-                );
-            }
-            Ok(Some(metadata))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).context("Cannot inspect secret-chat path"),
-    }
+    crate::fs_private::plain_metadata(path, "Secret-chat")
 }
 
 fn plain_file(path: &Path) -> Result<bool> {
-    let Some(metadata) = metadata(path)? else {
-        return Ok(false);
-    };
-    ensure!(metadata.is_file(), "Secret-chat path is not a regular file");
-    Ok(true)
+    Ok(crate::fs_private::ensure_plain_entry(path, false, "Secret-chat")?.is_some())
 }
 
 fn private_directory(path: &Path) -> Result<()> {
@@ -130,21 +104,14 @@ pub(super) fn read_independent_private(path: &Path, limit: usize) -> Result<Opti
 }
 
 fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
-    let parent = path.parent().context("Secret-chat output has no parent")?;
-    plain_file(path)?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    crate::state::storage::restrict(temp.path(), false)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
-    if replace {
-        temp.persist(path).map_err(|error| error.error)?;
-    } else {
-        temp.persist_noclobber(path).map_err(|error| error.error)?;
-    }
-    crate::state::storage::sync_directory(parent).context(
-        "Secret-chat file was published but directory durability could not be confirmed",
-    )?;
-    Ok(())
+    crate::fs_private::write_private_atomic(
+        path,
+        bytes,
+        replace,
+        "Secret-chat",
+        |temp| crate::state::storage::restrict(temp, false),
+        |parent| Ok(crate::state::storage::sync_directory(parent)?),
+    )
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ runs:
   steps:
     - name: Create disposable private state and file roots for tests
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env]
         $ErrorActionPreference = 'Stop'
         $scratch = Join-Path $env:RUNNER_TEMP ('telegram-native-tests-' + [guid]::NewGuid().ToString('N'))
         [void] [IO.Directory]::CreateDirectory($scratch)

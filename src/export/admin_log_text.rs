@@ -9,7 +9,7 @@ pub use lang::{
 };
 pub use rights::{admin_rights_diff, default_rights_change, participant_change};
 
-use super::admin_log::{FieldChange, MessageSnapshot};
+use super::admin_log_types::{FieldChange, MessageSnapshot};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

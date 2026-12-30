@@ -112,6 +112,100 @@ pub trait Telegram: Send + Sync {
         Ok(())
     }
 }
+
+/// Focused RPC sub-interface automatically implemented for every [`Telegram`] backend.
+#[async_trait]
+pub trait TelegramRpc: Send + Sync {
+    async fn invoke(&self, method: &str, params: Value) -> Result<Value>;
+    async fn resolve_peer(&self, input: &Value) -> Result<Value>;
+    async fn secret_call(&self, method: &str, params: Value) -> Result<Value>;
+}
+
+/// Focused file-transfer sub-interface automatically implemented for every [`Telegram`] backend.
+#[async_trait]
+pub trait TelegramTransfer: Send + Sync {
+    async fn upload(&self, path: &Path) -> Result<Value>;
+    async fn download(&self, location: Value, destination: &Path, max_bytes: u64) -> Result<Value>;
+    async fn download_memory(&self, location: Value, max_bytes: u64) -> Result<Vec<u8>>;
+}
+
+/// Focused identity/policy metadata sub-interface automatically implemented for every [`Telegram`] backend.
+pub trait TelegramIdentity: Send + Sync {
+    fn pinned_identity(&self, peer: &Value) -> Option<String>;
+    fn supports_saved_messages_approval(&self) -> bool;
+    fn alias_matches(&self, query: &str) -> Result<Value>;
+    fn cache_key(&self) -> Option<String>;
+    fn token_scope(&self) -> Option<String>;
+}
+
+/// Focused lifecycle sub-interface automatically implemented for every [`Telegram`] backend.
+#[async_trait]
+pub trait TelegramLifecycle: Send + Sync {
+    fn clone_handle(&self) -> Option<Arc<dyn Telegram>>;
+    fn operation_guard(&self) -> Option<Arc<dyn Send + Sync>>;
+    fn is_closed(&self) -> bool;
+    async fn close_connection(&self) -> Result<()>;
+}
+
+#[async_trait]
+impl<T: Telegram + ?Sized> TelegramRpc for T {
+    async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
+        Telegram::invoke(self, method, params).await
+    }
+    async fn resolve_peer(&self, input: &Value) -> Result<Value> {
+        Telegram::resolve_peer(self, input).await
+    }
+    async fn secret_call(&self, method: &str, params: Value) -> Result<Value> {
+        Telegram::secret_call(self, method, params).await
+    }
+}
+
+#[async_trait]
+impl<T: Telegram + ?Sized> TelegramTransfer for T {
+    async fn upload(&self, path: &Path) -> Result<Value> {
+        Telegram::upload(self, path).await
+    }
+    async fn download(&self, location: Value, destination: &Path, max_bytes: u64) -> Result<Value> {
+        Telegram::download(self, location, destination, max_bytes).await
+    }
+    async fn download_memory(&self, location: Value, max_bytes: u64) -> Result<Vec<u8>> {
+        Telegram::download_memory(self, location, max_bytes).await
+    }
+}
+
+impl<T: Telegram + ?Sized> TelegramIdentity for T {
+    fn pinned_identity(&self, peer: &Value) -> Option<String> {
+        Telegram::pinned_identity(self, peer)
+    }
+    fn supports_saved_messages_approval(&self) -> bool {
+        Telegram::supports_saved_messages_approval(self)
+    }
+    fn alias_matches(&self, query: &str) -> Result<Value> {
+        Telegram::alias_matches(self, query)
+    }
+    fn cache_key(&self) -> Option<String> {
+        Telegram::cache_key(self)
+    }
+    fn token_scope(&self) -> Option<String> {
+        Telegram::token_scope(self)
+    }
+}
+
+#[async_trait]
+impl<T: Telegram + ?Sized> TelegramLifecycle for T {
+    fn clone_handle(&self) -> Option<Arc<dyn Telegram>> {
+        Telegram::clone_handle(self)
+    }
+    fn operation_guard(&self) -> Option<Arc<dyn Send + Sync>> {
+        Telegram::operation_guard(self)
+    }
+    fn is_closed(&self) -> bool {
+        Telegram::is_closed(self)
+    }
+    async fn close_connection(&self) -> Result<()> {
+        Telegram::close_connection(self).await
+    }
+}
 struct RawRequest(Vec<u8>);
 struct RawResponse(Vec<u8>);
 impl tl::Serializable for RawRequest {
@@ -233,15 +327,15 @@ impl Native {
             task,
             secret,
             closed,
-        } = secret_isolation::connect_pool(
-            &state,
+        } = secret_isolation::connect_pool(secret_isolation::PoolConnectInput {
+            state: &state,
             label,
-            &session,
+            session: &session,
             api_id,
             build_connection,
             prepared,
             isolated_refusal,
-        )
+        })
         .await;
         let native = Self(Arc::new(Inner {
             client: client.clone(),

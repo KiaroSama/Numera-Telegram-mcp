@@ -31,43 +31,7 @@ pub struct AccessPolicy {
 fn key(text: &str) -> String {
     text.trim().trim_start_matches('@').to_ascii_lowercase()
 }
-pub fn marked_peer(peer: &Value) -> Option<String> {
-    let integer = |k: &str| {
-        peer[k]
-            .as_str()
-            .and_then(|s| s.parse::<i64>().ok())
-            .or_else(|| peer[k].as_i64())
-            .filter(|id| *id > 0)
-    };
-    match peer["_"].as_str()? {
-        "inputPeerUser" | "peerUser" => Some(integer("user_id")?.to_string()),
-        "inputPeerChat" | "peerChat" => Some((-integer("chat_id")?).to_string()),
-        "inputPeerChannel" | "peerChannel" => (-1_000_000_000_000i64)
-            .checked_sub(integer("channel_id")?)
-            .map(|id| id.to_string()),
-        _ => None,
-    }
-}
-pub(crate) fn row_identity(row: &Value) -> Option<String> {
-    let id = || {
-        row["id"]
-            .as_i64()
-            .or_else(|| row["id"].as_str().and_then(|id| id.parse().ok()))
-            .filter(|id| *id > 0)
-    };
-    match row["_"].as_str().unwrap_or_default() {
-        "user" | "userEmpty" => Some(id()?.to_string()),
-        "chat" | "chatForbidden" | "chatEmpty" => Some((-id()?).to_string()),
-        "channel" | "channelForbidden" | "community" | "communityForbidden" => {
-            (-1_000_000_000_000i64)
-                .checked_sub(id()?)
-                .map(|id| id.to_string())
-        }
-        "dialog" => marked_peer(&row["peer"]),
-        "message" | "messageService" => marked_peer(&row["peer_id"]),
-        _ => None,
-    }
-}
+pub use crate::tl_peers::{marked_peer, row_identity};
 async fn verify_forum(api: &dyn Telegram, peer: &Value, marked: Option<&str>) -> Result<()> {
     let channel = crate::tools::messaging::helpers::channel(peer)
         .context("Topic-scoped access requires a Telegram forum")?;

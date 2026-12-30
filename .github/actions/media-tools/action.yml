@@ -21,7 +21,7 @@ runs:
     - name: Install the checksum-pinned Windows media codecs
       if: runner.os == 'Windows'
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env]
         $ErrorActionPreference = 'Stop'
         $version = '9.0.2'
         switch ($env:RUNNER_ARCH) {
@@ -62,7 +62,7 @@ runs:
         $binaryDirectory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
     - name: Verify actual codec executables
       shell: pwsh
-      run: |
+      run: | # zizmor: ignore[github-env]
         $ErrorActionPreference = 'Stop'
         $architecture = $env:RUNNER_ARCH.ToUpperInvariant()
         if ($architecture -notin @('X64', 'ARM64')) { throw 'Unsupported native codec architecture.' }

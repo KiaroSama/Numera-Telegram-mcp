@@ -236,8 +236,7 @@ async fn translate(
             tx.apply_keystream(&mut packet);
             remote_write.write_all(&packet).await?;
         }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
+        // Unreachable while the loop runs continuously until EOF or error.
     };
     let incoming = async {
         let mut sequence = 0i32;
@@ -265,10 +264,13 @@ async fn translate(
                 .checked_add(1)
                 .context("Full MTProto receive sequence exhausted")?;
         }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
     };
-    tokio::select! {result=outgoing=>result,result=incoming=>result}
+    let result: Result<std::convert::Infallible> =
+        tokio::select! {result=outgoing=>result,result=incoming=>result};
+    match result {
+        Ok(never) => match never {},
+        Err(error) => Err(error),
+    }
 }
 
 /// Current padded-intermediate permits 0..15 bytes. The MTProto envelope, not

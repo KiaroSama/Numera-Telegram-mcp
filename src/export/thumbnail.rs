@@ -2,8 +2,9 @@
 
 use super::files::{clean_relative_path, write_new_export_file};
 use super::icc::{
-    DEFAULT_DOTS_PER_METER, ExportIccTransform, ExtractedIcc, IccOutcome, MAX_ICC_PROFILE_BYTES,
-    PixelLayout, convert_to_srgb, encode_desktop_jpeg, jpeg_source_metadata, smooth_scale,
+    DEFAULT_DOTS_PER_METER, ExportIccTransform, ExtractedIcc, IccOutcome, JpegEncodeRequest,
+    MAX_ICC_PROFILE_BYTES, PixelLayout, convert_to_srgb, encode_desktop_jpeg, jpeg_source_metadata,
+    smooth_scale,
 };
 use image::codecs::png::PngEncoder;
 use image::{
@@ -213,16 +214,16 @@ pub fn build_desktop_jpeg_thumbnail(
         dst_h,
     )
     .ok()?;
-    let bytes = encode_desktop_jpeg(
-        &scaled_pixels,
-        dst_w,
-        dst_h,
-        scaled_layout,
+    let bytes = encode_desktop_jpeg(JpegEncodeRequest {
+        px: &scaled_pixels,
+        width: dst_w,
+        height: dst_h,
+        layout: scaled_layout,
         quality,
         dpm,
-        emitted_jpeg_icc(&transform),
-        &comments,
-    )
+        icc: emitted_jpeg_icc(&transform),
+        comments: &comments,
+    })
     .ok()?;
     Some(ThumbnailArtifact {
         bytes,
@@ -327,16 +328,16 @@ pub fn write_media_thumbnail(
         )
     } else {
         (
-            encode_desktop_jpeg(
-                &scaled_px,
-                dst_w,
-                dst_h,
-                scaled_layout,
-                None,
+            encode_desktop_jpeg(JpegEncodeRequest {
+                px: &scaled_px,
+                width: dst_w,
+                height: dst_h,
+                layout: scaled_layout,
+                quality: None,
                 dpm,
-                emitted_jpeg_icc(&transform),
-                &comments,
-            )
+                icc: emitted_jpeg_icc(&transform),
+                comments: &comments,
+            })
             .ok(),
             if img.format == Some(ImageFormat::Jpeg) {
                 None
@@ -373,16 +374,16 @@ pub fn normalize_downloaded_thumb(source_bytes: &[u8]) -> (Vec<u8>, Option<Expor
         return (source_bytes.to_vec(), None);
     };
     if transform.outcome == IccOutcome::Converted
-        && let Ok(reencoded) = encode_desktop_jpeg(
-            &transform.pixels,
-            img.width,
-            img.height,
-            transform.destination_layout,
-            Some(87),
+        && let Ok(reencoded) = encode_desktop_jpeg(JpegEncodeRequest {
+            px: &transform.pixels,
+            width: img.width,
+            height: img.height,
+            layout: transform.destination_layout,
+            quality: Some(87),
             dpm,
-            emitted_jpeg_icc(&transform),
-            &comments,
-        )
+            icc: emitted_jpeg_icc(&transform),
+            comments: &comments,
+        })
     {
         return (reencoded, Some(transform));
     }
