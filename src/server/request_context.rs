@@ -312,7 +312,12 @@ fn contains_error_token(haystack: &str, needle: &str) -> bool {
         let idx = start + pos;
         let left_ok = idx == 0 || !is_token_char(h[idx - 1]);
         let right = idx + n.len();
-        let right_ok = right == h.len() || !is_token_char(h[right]);
+        let right_ok = right == h.len()
+            || !is_token_char(h[right])
+            || (h[right] == b'_'
+                && right + 1 < h.len()
+                && h[right + 1].is_ascii_digit()
+                && needle.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'));
         if left_ok && right_ok {
             return true;
         }

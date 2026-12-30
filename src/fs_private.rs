@@ -14,17 +14,14 @@ pub const WINDOWS_REPARSE_POINT_ATTR: u32 = 0x0400;
 
 /// Returns `true` if `meta` represents a symbolic link or (on Windows) a reparse point/junction.
 pub fn is_reparse_or_symlink(meta: &Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & WINDOWS_REPARSE_POINT_ATTR != 0
+        meta.file_type().is_symlink() || meta.file_attributes() & WINDOWS_REPARSE_POINT_ATTR != 0
     }
     #[cfg(not(windows))]
     {
-        false
+        meta.file_type().is_symlink()
     }
 }
 

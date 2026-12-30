@@ -80,7 +80,9 @@ pub(super) fn validate(proxy: &Proxy) -> Result<()> {
 
 fn field<'a>(snapshot: &'a ConfigSnapshot, key: &str, scope: Option<&str>) -> Option<&'a str> {
     match scope {
-        Some(label) => account_setting(snapshot, key, label),
+        Some(label) => {
+            account_setting(snapshot, key, label).or_else(|| global_setting(snapshot, key))
+        }
         None => global_setting(snapshot, key),
     }
 }

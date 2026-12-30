@@ -47,9 +47,6 @@ pub fn download_location(media: &Value) -> Result<Value> {
     if let Some(dc) = raw.get("dc_id") {
         location["_dc_id"] = dc.clone();
     }
-    if let Some(size) = declared_size(media) {
-        location["_expected_size"] = json!(size);
-    }
     Ok(location)
 }
 pub async fn download_bytes(

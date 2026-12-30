@@ -7,6 +7,7 @@ COPY crates/ ./crates/
 COPY docs/assets/ ./docs/assets/
 COPY src/ ./src/
 COPY resources/ ./resources/
+COPY skills/ ./skills/
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
     CARGO_NET_RETRY=5
 RUN rev="$(sed -nE 's|.*Lonami/grammers\.git".*rev = "([0-9a-f]{40})".*|\1|p' Cargo.toml | head -n 1)" \

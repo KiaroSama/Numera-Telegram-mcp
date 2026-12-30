@@ -452,12 +452,19 @@ impl State {
                     }
                     journal.expire();
                     let do_maintain = maintenance.elapsed() >= Duration::from_secs(300);
-                    let batch: Vec<((String, String), Value)> = journal
+                    let batch: Vec<((String, String), String, u64, Value)> = journal
                         .bursts
                         .iter()
                         .filter(|(_, burst)| !burst.event.bot && burst.last.elapsed() >= settle)
                         .take(16)
-                        .map(|(key, burst)| (key.clone(), EventJournal::summary(burst)))
+                        .map(|(key, burst)| {
+                            (
+                                key.clone(),
+                                burst.event.message_id.clone(),
+                                burst.count,
+                                EventJournal::summary(burst),
+                            )
+                        })
                         .collect();
                     (do_maintain, batch)
                 };
@@ -477,9 +484,9 @@ impl State {
                         };
                         let mut committed = Vec::with_capacity(pending.len());
                         let mut write_err = None;
-                        for (key, summary) in pending {
+                        for (key, msg_id, count, summary) in pending {
                             match state.append_event_line(&summary) {
-                                Ok(()) => committed.push(key),
+                                Ok(()) => committed.push((key, msg_id, count)),
                                 Err(err) => {
                                     write_err = Some(err);
                                     break;
@@ -499,11 +506,20 @@ impl State {
                         .events
                         .lock()
                         .map_err(|_| anyhow::anyhow!("Event journal lock is unavailable"))?;
-                    for key in committed {
-                        journal.bursts.remove(&key);
-                        journal.error = None;
+                    for (key, msg_id, count) in committed {
+                        let matches_flushed = journal.bursts.get(&key).is_some_and(|burst| {
+                            burst.event.message_id == msg_id && burst.count == count
+                        });
+                        if matches_flushed {
+                            journal.bursts.remove(&key);
+                        }
+                        if journal.generation == generation {
+                            journal.error = None;
+                        }
                     }
-                    if let Some(err) = write_err {
+                    if journal.generation == generation
+                        && let Some(err) = write_err
+                    {
                         if err.is::<super::storage::AppendUncertain>() {
                             journal.feed_enabled = false;
                             journal.generation = journal.generation.wrapping_add(1);

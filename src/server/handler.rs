@@ -53,10 +53,11 @@ impl ServerHandler for Mcp {
             .binary_search_by(|t| t.name.as_ref().cmp(request.name.as_ref()))
             .ok()
             .map(|idx| &self.runtime.tools[idx]);
+        let safe_tool = descriptor.map(|t| t.name.as_ref()).unwrap_or("unknown");
         let span = tracing::info_span!(
             "mcp.tool",
             request_id = %request_ctx.request_id,
-            tool = %request.name
+            tool = safe_tool
         );
         // rmcp shares one request future across methods; keep tool dispatch off the stdio stack.
         let result = match Box::pin(request_context::with_progress_reporter(

@@ -101,11 +101,12 @@ async fn disconnected_native_refuses_recovery_after_an_indeterminate_session_com
             source: None,
             nonce: 1,
             authorized_dcs: tokio::sync::Mutex::new(std::collections::HashSet::new()),
+            authorized_dc_mask: std::sync::atomic::AtomicU64::new(0),
             route,
             secret: secret_isolation::SecretSlot::disabled(),
             closed: Arc::new(AtomicBool::new(true)),
         }));
-        let result = native.close_connection().await;
+        let result = backend::Telegram::close_connection(&native).await;
         assert_eq!(
             result.is_err(),
             indeterminate,
