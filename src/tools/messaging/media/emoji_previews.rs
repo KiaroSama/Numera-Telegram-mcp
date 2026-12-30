@@ -80,7 +80,7 @@ fn encode(image: &image::DynamicImage, dimension: i64) -> Result<(Vec<u8>, Value
 
 pub(super) struct VideoProbe {
     pub duration: Option<f64>,
-    rate: Option<f64>,
+    pub(super) rate: Option<f64>,
     pub width: u64,
     pub height: u64,
     pub audio: bool,

@@ -387,3 +387,279 @@ pub async fn buy_with_state(api: &dyn Telegram, state: &State, a: &Value) -> Res
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summarizes_and_unwraps_paid_media_items_and_invoices() {
+        let preview = json!({
+            "_": "messageExtendedMediaPreview",
+            "w": 640,
+            "h": 480,
+            "video_duration": 12,
+            "thumb": {"_": "photoStrippedSize"}
+        });
+        let unlocked_photo = json!({
+            "_": "messageExtendedMedia",
+            "media": {"_": "messageMediaPhoto", "photo": {"_": "photo", "id": "1"}}
+        });
+        let unlocked_doc = json!({
+            "_": "messageExtendedMedia",
+            "media": {
+                "_": "messageMediaDocument",
+                "document": {
+                    "_": "document",
+                    "id": "2",
+                    "mime_type": "video/mp4",
+                    "size": 100,
+                    "attributes": []
+                }
+            }
+        });
+        assert_eq!(
+            extended_item_summary(0, &preview)["state"],
+            "locked_preview"
+        );
+        assert_eq!(extended_item_summary(0, &preview)["media_type"], "video");
+        assert_eq!(
+            extended_item_summary(1, &unlocked_photo)["media_type"],
+            "photo"
+        );
+        assert_eq!(
+            extended_item_summary(2, &json!({"_": "other"}))["state"],
+            "unknown"
+        );
+
+        assert!(paid_media_summary(&json!({"_": "messageMediaPhoto"})).is_none());
+        let paid_locked = json!({
+            "_": "messageMediaPaidMedia",
+            "stars_amount": "25",
+            "extended_media": [preview]
+        });
+        let summary = paid_media_summary(&paid_locked).unwrap();
+        assert_eq!(summary["purchased"], false);
+        assert_eq!(summary["stars_amount"], 25);
+        assert!(unwrap_paid_media(paid_locked, 10, &json!({})).is_err());
+
+        let paid_multi = json!({
+            "_": "messageMediaPaidMedia",
+            "stars_amount": 50,
+            "extended_media": [unlocked_photo, unlocked_doc]
+        });
+        assert!(unwrap_paid_media(paid_multi.clone(), 10, &json!({})).is_err());
+        assert!(unwrap_paid_media(paid_multi.clone(), 10, &json!({"media_index": 5})).is_err());
+        let picked = unwrap_paid_media(paid_multi, 10, &json!({"media_index": 1})).unwrap();
+        assert_eq!(
+            picked["document"]["attributes"][0]["file_name"],
+            "paid-media-10-1.mp4"
+        );
+        let passthrough = json!({"_": "messageMediaPhoto"});
+        assert_eq!(
+            unwrap_paid_media(passthrough.clone(), 1, &json!({})).unwrap(),
+            passthrough
+        );
+
+        let updates = json!({
+            "updates": [
+                {"_": "updateMessageExtendedMedia", "msg_id": 77, "extended_media": [unlocked_doc]}
+            ]
+        });
+        assert_eq!(find_extended_in_updates(&updates, 77).unwrap().len(), 1);
+        assert!(find_extended_in_updates(&updates, 78).is_none());
+
+        let form = json!({
+            "_": "payments.paymentFormStars",
+            "invoice": {"currency": "XTR", "prices": [{"amount": "15"}, {"amount": 10}]}
+        });
+        assert_eq!(invoice_stars_total(&form).unwrap(), 25);
+        assert!(invoice_stars_total(&json!({"_": "other"})).is_err());
+        assert!(
+            invoice_stars_total(&json!({
+                "_": "payments.paymentFormStars",
+                "invoice": {"currency": "USD", "prices": []}
+            }))
+            .is_err()
+        );
+        assert!(
+            invoice_stars_total(&json!({
+                "_": "payments.paymentFormStars",
+                "invoice": {"currency": "XTR", "prices": [{"amount": -1}]}
+            }))
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn inspects_and_buys_paid_media_including_already_purchased_and_errors() {
+        use std::sync::Mutex;
+
+        struct PaidMockApi {
+            message: Value,
+            payment_result: Mutex<Value>,
+            extended_updates: Value,
+        }
+
+        #[async_trait::async_trait]
+        impl Telegram for PaidMockApi {
+            async fn resolve_peer(&self, _: &Value) -> Result<Value> {
+                Ok(json!({"_": "inputPeerUser", "user_id": "42", "access_hash": "99"}))
+            }
+
+            async fn invoke(&self, method: &str, _: Value) -> Result<Value> {
+                match method {
+                    "messages.getMessages" => Ok(json!({"messages": [self.message.clone()]})),
+                    "payments.getPaymentForm" => Ok(json!({
+                        "_": "payments.paymentFormStars",
+                        "form_id": "123456",
+                        "invoice": {
+                            "currency": "XTR",
+                            "prices": [{"amount": 25}]
+                        }
+                    })),
+                    "payments.sendStarsForm" => Ok(self.payment_result.lock().unwrap().clone()),
+                    "messages.getExtendedMedia" => Ok(self.extended_updates.clone()),
+                    other => bail!("unexpected method: {other}"),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::at(dir.path().join("state"), vec![dir.path().to_owned()]).unwrap();
+        let unlocked = json!({
+            "_": "messageExtendedMedia",
+            "media": {"_": "messageMediaPhoto", "photo": {"_": "photo", "id": "1"}}
+        });
+        let locked = json!({
+            "_": "messageExtendedMediaPreview",
+            "w": 320,
+            "h": 240
+        });
+        let non_paid_api = PaidMockApi {
+            message: json!({"_": "message", "id": 10, "peer_id": {"_": "peerUser", "user_id": "42"}, "media": {"_": "messageMediaPhoto"}}),
+            payment_result: Mutex::new(json!({})),
+            extended_updates: json!({"updates": []}),
+        };
+        let info_non_paid =
+            inspect_paid_media(&non_paid_api, &json!({"chat_id": 42, "message_id": 10}))
+                .await
+                .unwrap();
+        assert_eq!(info_non_paid["is_paid_media"], false);
+
+        let locked_api = PaidMockApi {
+            message: json!({
+                "_": "message",
+                "id": 11,
+                "peer_id": {"_": "peerUser", "user_id": "42"},
+                "media": {
+                    "_": "messageMediaPaidMedia",
+                    "stars_amount": 25,
+                    "extended_media": [locked]
+                }
+            }),
+            payment_result: Mutex::new(json!({
+                "_": "payments.paymentResult",
+                "updates": {
+                    "updates": [
+                        {"_": "updateMessageExtendedMedia", "msg_id": 11, "extended_media": [unlocked.clone()]}
+                    ]
+                }
+            })),
+            extended_updates: json!({"updates": []}),
+        };
+        let info_paid = inspect_paid_media(&locked_api, &json!({"chat_id": 42, "message_id": 11}))
+            .await
+            .unwrap();
+        assert_eq!(info_paid["is_paid_media"], true);
+        assert_eq!(info_paid["purchased"], false);
+        assert!(
+            buy_with_state(
+                &locked_api,
+                &state,
+                &json!({"chat_id": 42, "message_id": 11, "max_stars": 10})
+            )
+            .await
+            .is_err()
+        );
+        let bought = buy_with_state(
+            &locked_api,
+            &state,
+            &json!({"chat_id": 42, "message_id": 11, "max_stars": 30}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bought["purchased"], true);
+        assert_eq!(bought["already_purchased"], false);
+        assert_eq!(bought["stars_charged"], 25);
+        assert_eq!(bought["items"].as_array().unwrap().len(), 1);
+
+        let fallback_api = PaidMockApi {
+            message: json!({
+                "_": "message",
+                "id": 12,
+                "peer_id": {"_": "peerUser", "user_id": "42"},
+                "media": {
+                    "_": "messageMediaPaidMedia",
+                    "stars_amount": 25,
+                    "extended_media": [json!({"_": "messageExtendedMediaPreview", "w": 1, "h": 1})]
+                }
+            }),
+            payment_result: Mutex::new(json!({
+                "_": "payments.paymentResult",
+                "updates": {"updates": []}
+            })),
+            extended_updates: json!({
+                "updates": [
+                    {"_": "updateMessageExtendedMedia", "msg_id": 12, "extended_media": [unlocked.clone()]}
+                ]
+            }),
+        };
+        let bought_fallback = buy_with_state(
+            &fallback_api,
+            &state,
+            &json!({"chat_id": 42, "message_id": 12}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bought_fallback["items"].as_array().unwrap().len(), 1);
+
+        *fallback_api.payment_result.lock().unwrap() = json!({
+            "_": "payments.paymentVerificationNeeded",
+            "url": "https://example.org/verify"
+        });
+        assert!(
+            buy_with_state(
+                &fallback_api,
+                &state,
+                &json!({"chat_id": 42, "message_id": 12})
+            )
+            .await
+            .is_err()
+        );
+
+        let already_api = PaidMockApi {
+            message: json!({
+                "_": "message",
+                "id": 13,
+                "peer_id": {"_": "peerUser", "user_id": "42"},
+                "media": {
+                    "_": "messageMediaPaidMedia",
+                    "stars_amount": 25,
+                    "extended_media": [unlocked]
+                }
+            }),
+            payment_result: Mutex::new(json!({})),
+            extended_updates: json!({"updates": []}),
+        };
+        let already = buy_with_state(
+            &already_api,
+            &state,
+            &json!({"chat_id": 42, "message_id": 13}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(already["already_purchased"], true);
+        assert_eq!(already["stars_charged"], 0);
+    }
+}

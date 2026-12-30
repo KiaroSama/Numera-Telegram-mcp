@@ -716,4 +716,63 @@ mod tests {
         assert!(can_send(now + Duration::from_millis(100), true));
         assert!(can_send(now + Duration::from_millis(650), false));
     }
+
+    #[test]
+    fn refusal_overrides_and_transcription_errors_sanitize_and_match() {
+        let parsed = RefusalOverrides::parse(
+            Some(r#"{"FLOOD_WAIT":"Wait","bad":"x","HTML_BAD":"<b>no</b>","BIG":""}"#),
+            Some(r#"{"403":"Denied","99":"out","abc":"no","429":"<b>no</b>"}"#),
+        );
+        assert_eq!(parsed.render(Some("FLOOD_WAIT"), None, "fb"), "Wait");
+        assert_eq!(parsed.render(None, Some(403), "fb"), "Denied");
+        assert_eq!(parsed.render(Some("OTHER"), Some(500), "fb"), "fb");
+        assert_eq!(
+            parsed.render_error_text("Telegram RPC 403 FORBIDDEN"),
+            "Denied"
+        );
+        assert!(
+            parsed
+                .render_error(&anyhow::anyhow!("Telegram RPC 420 FLOOD_WAIT_12"))
+                .contains("Wait")
+        );
+        assert!(
+            parsed
+                .render_error(&anyhow::anyhow!("Telegram returned FLOOD_WAIT"))
+                .contains("Wait")
+        );
+        let invalid = RefusalOverrides::parse(Some("not-json"), Some("[1,2]"));
+        assert_eq!(invalid.render(Some("FLOOD_WAIT"), Some(403), "fb"), "fb");
+        let wait0 = anyhow::Error::new(grammers_mtsender::InvocationError::Rpc(
+            grammers_mtsender::RpcError {
+                code: 420,
+                name: "FLOOD_WAIT".into(),
+                value: Some(0),
+                caused_by: None,
+            },
+        ));
+        assert!(
+            transcription_error(wait0)
+                .to_string()
+                .contains("FLOOD_WAIT")
+        );
+        let rpc = anyhow::Error::new(grammers_mtsender::InvocationError::Rpc(
+            grammers_mtsender::RpcError {
+                code: 400,
+                name: "MESSAGE_ID_INVALID".into(),
+                value: None,
+                caused_by: None,
+            },
+        ));
+        assert_eq!(
+            transcription_error(rpc).to_string(),
+            "Telegram returned MESSAGE_ID_INVALID"
+        );
+        assert_eq!(
+            transcription_error(anyhow::anyhow!("opaque")).to_string(),
+            "Telegram transcription failed"
+        );
+        assert!(
+            build_export_choice_schema(&["format", "photos", "size_limit_mb", "date_from"]).is_ok()
+        );
+    }
 }

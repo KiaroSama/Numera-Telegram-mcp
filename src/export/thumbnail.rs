@@ -389,3 +389,94 @@ pub fn normalize_downloaded_thumb(source_bytes: &[u8]) -> (Vec<u8>, Option<Expor
     }
     (source_bytes.to_vec(), Some(transform))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgb, Rgba};
+    use std::io::Cursor;
+
+    fn rgb_png(w: u32, h: u32) -> Vec<u8> {
+        let img = ImageBuffer::from_fn(w, h, |x, y| {
+            Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8])
+        });
+        let mut out = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(img)
+            .write_to(&mut out, ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    fn rgba_png(w: u32, h: u32) -> Vec<u8> {
+        let img = ImageBuffer::from_fn(w, h, |x, y| Rgba([x as u8, y as u8, 128, 200]));
+        let mut out = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(img)
+            .write_to(&mut out, ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn computes_thumb_sizes_builds_jpeg_writes_photo_and_sticker_thumbs() {
+        assert_eq!(scaled_keep_aspect(0, 100, 50, 50), (50, 50));
+        assert_eq!(scaled_keep_aspect(1000, 500, 200, 200), (200, 100));
+        assert_eq!(scaled_keep_aspect(500, 1000, 200, 200), (100, 200));
+        assert_eq!(
+            calculate_thumb_size(1200, 800, 520, 520, 80, 80, false),
+            (520, 346)
+        );
+        assert_eq!(
+            calculate_thumb_size(300, 300, 520, 520, 80, 80, true),
+            (520, 520)
+        );
+        assert_eq!(
+            calculate_thumb_size(40, 40, 520, 520, 80, 80, false),
+            (0, 0)
+        );
+        assert_eq!(
+            thumb_suggested_path("photos/pic.jpg", "_thumb", None),
+            Some("photos/pic_thumb.jpg".into())
+        );
+        assert_eq!(
+            thumb_suggested_path("photos/pic", "_thumb", Some(".png")),
+            Some("photos/pic_thumb.png".into())
+        );
+
+        let png = rgb_png(640, 480);
+        let artifact = build_desktop_jpeg_thumbnail(&png, None, Some(80)).unwrap();
+        assert_eq!(artifact.width, 520);
+        assert_eq!(artifact.height, 390);
+        assert!(artifact.bytes.starts_with(&[0xFF, 0xD8]));
+        let summary = icc_summary_json(&artifact.transform);
+        assert!(summary.get("outcome").is_some());
+        assert!(emitted_jpeg_icc(&artifact.transform).len() <= MAX_ICC_PROFILE_BYTES);
+        assert!(build_desktop_jpeg_thumbnail(&png, Some((0, 0)), None).is_none());
+        assert!(decode_bounded_image(b"not-an-image").is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let (written, tr) = write_media_thumbnail(dir.path(), "photos/a.png", &png, false);
+        assert!(tr.is_some());
+        if let Some(w) = written {
+            assert_eq!(w.relative_path, "photos/a_thumb.jpg");
+            assert!(w.byte_size > 0);
+        }
+
+        let sticker = rgba_png(256, 256);
+        let (sw, strf) = write_media_thumbnail(dir.path(), "stickers/s.webp", &sticker, true);
+        assert!(strf.is_some());
+        if let Some(w) = sw {
+            assert_eq!(w.relative_path, "stickers/s_thumb.png");
+            assert!(w.byte_size > 0);
+        }
+
+        let tiny = rgb_png(32, 32);
+        let (tw, _) = write_media_thumbnail(dir.path(), "photos/t.png", &tiny, false);
+        assert!(tw.is_none());
+
+        let (norm, _) = normalize_downloaded_thumb(&artifact.bytes);
+        assert!(!norm.is_empty());
+        let (raw, tr_none) = normalize_downloaded_thumb(b"bad-bytes");
+        assert_eq!(raw, b"bad-bytes");
+        assert!(tr_none.is_none());
+    }
+}

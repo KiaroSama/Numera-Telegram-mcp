@@ -403,4 +403,55 @@ mod tests {
         );
         assert_eq!(opts.metadata.thumbnail_size, Some((12, 12)));
     }
+
+    #[test]
+    fn resolves_effective_media_kind_and_auto_generates_photo_and_document_thumbnails() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo_path = dir.path().join("pic.png");
+        sample_image(500, 300).save(&photo_path).unwrap();
+
+        assert_eq!(
+            effective_media_kind(&photo_path, Some(MediaKind::Audio), None, ""),
+            MediaKind::Audio
+        );
+        assert_eq!(
+            effective_media_kind(&photo_path, None, Some("image/png"), ""),
+            MediaKind::Photo
+        );
+        assert_eq!(
+            effective_media_kind(&photo_path, None, None, ""),
+            MediaKind::Photo
+        );
+
+        let mut photo_opts = SendFileOptions {
+            kind: Some(MediaKind::Photo),
+            ..Default::default()
+        };
+        let (upload, temp) = prepare_outgoing_media(&photo_path, &mut photo_opts).unwrap();
+        assert_eq!(upload, photo_path);
+        assert!(temp.is_none());
+        assert_eq!(photo_opts.metadata.width, Some(500));
+        assert_eq!(photo_opts.metadata.height, Some(300));
+        let thumb = photo_opts.metadata.thumbnail.as_ref().unwrap();
+        assert!(thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(thumb.len() <= PHOTO_THUMB_MAX_BYTES);
+
+        let mut doc_opts = SendFileOptions {
+            kind: Some(MediaKind::Document),
+            ..Default::default()
+        };
+        let (_, temp) = prepare_outgoing_media(&photo_path, &mut doc_opts).unwrap();
+        assert!(temp.is_none());
+        let doc_thumb = doc_opts.metadata.thumbnail.as_ref().unwrap();
+        assert!(doc_thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(doc_thumb.len() <= MEDIA_THUMB_MAX_BYTES);
+
+        let mut anim_opts = SendFileOptions {
+            kind: Some(MediaKind::Animation),
+            ..Default::default()
+        };
+        let (_, temp) = prepare_outgoing_media(&photo_path, &mut anim_opts).unwrap();
+        assert!(temp.is_none());
+        assert!(anim_opts.metadata.thumbnail.is_some());
+    }
 }

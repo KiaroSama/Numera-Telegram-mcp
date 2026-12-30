@@ -147,3 +147,124 @@ pub(super) async fn validate(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::validate;
+    use crate::backend::Telegram;
+    use anyhow::Result;
+    use serde_json::{Value, json};
+    use std::path::Path;
+
+    struct PeerMock;
+
+    #[async_trait::async_trait]
+    impl Telegram for PeerMock {
+        async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
+            Ok(match method {
+                "users.getUsers" => json!([{"_":"user","id":1,"bot":true,"premium":true}]),
+                "channels.getChannels" => json!({"chats":[{
+                    "_":"channel","id":params["id"][0]["channel_id"],"broadcast":false,
+                    "username":"team","forum":true,"creator":false,
+                    "admin_rights":{"pin_messages":true}
+                }]}),
+                "messages.getChats" => json!({"chats":[{
+                    "_":"chat","id":params["id"][0],"creator":true,
+                    "admin_rights":{"pin_messages":true}
+                }]}),
+                "channels.getParticipant" => json!({"participant":{
+                    "_":"channelParticipantAdmin","user_id":99,
+                    "admin_rights":{"invite_users":true}
+                }}),
+                "messages.getFullChat" => json!({"full_chat":{"participants":{"participants":[{
+                    "_":"chatParticipantCreator","user_id":99
+                }]}}}),
+                _ => json!({}),
+            })
+        }
+        async fn resolve_peer(&self, input: &Value) -> Result<Value> {
+            Ok(input.clone())
+        }
+        async fn upload(&self, _: &Path) -> Result<Value> {
+            Ok(json!({}))
+        }
+        async fn download(&self, _: Value, _: &Path, _: u64) -> Result<Value> {
+            Ok(json!({}))
+        }
+    }
+
+    #[tokio::test]
+    async fn validates_user_chat_channel_and_bot_participant_constraints() {
+        let api = PeerMock;
+        let bot = json!({"_":"inputPeerUser","user_id":99,"access_hash":"1"});
+        validate(
+            &api,
+            &json!({"_":"inputPeerUser","user_id":1}),
+            &Value::Null,
+            &bot,
+        )
+        .await
+        .unwrap();
+        validate(
+            &api,
+            &json!({"_":"inputPeerUser","user_id":1,"access_hash":"1"}),
+            &json!({"_":"requestPeerTypeUser","bot":true,"premium":true}),
+            &bot,
+        )
+        .await
+        .unwrap();
+        assert!(
+            validate(
+                &api,
+                &json!({"_":"inputPeerChat","chat_id":1}),
+                &json!({"_":"requestPeerTypeUser"}),
+                &bot
+            )
+            .await
+            .is_err()
+        );
+        validate(
+            &api,
+            &json!({"_":"inputPeerChannel","channel_id":55,"access_hash":"2"}),
+            &json!({
+                "_":"requestPeerTypeChat","has_username":true,"forum":true,
+                "user_admin_rights":{"pin_messages":true},
+                "bot_participant":true,"bot_admin_rights":{"invite_users":true}
+            }),
+            &bot,
+        )
+        .await
+        .unwrap();
+        assert!(
+            validate(
+                &api,
+                &json!({"_":"inputPeerChannel","channel_id":55,"access_hash":"2"}),
+                &json!({"_":"requestPeerTypeChat","creator":true}),
+                &bot
+            )
+            .await
+            .is_err()
+        );
+        validate(
+            &api,
+            &json!({"_":"inputPeerChat","chat_id":77}),
+            &json!({
+                "_":"requestPeerTypeChat","creator":true,
+                "bot_participant":true,"bot_admin_rights":{"invite_users":true}
+            }),
+            &bot,
+        )
+        .await
+        .unwrap();
+        assert!(
+            validate(
+                &api,
+                &json!({"_":"inputPeerChat","chat_id":77}),
+                &json!({"_":"requestPeerTypeBroadcast"}),
+                &bot
+            )
+            .await
+            .is_err()
+        );
+    }
+}

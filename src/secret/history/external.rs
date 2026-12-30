@@ -605,4 +605,184 @@ mod tests {
             assert_eq!(outgoing["caption"], "cap");
         }
     }
+
+    #[test]
+    fn serializes_and_parses_all_external_document_attributes_and_stickersets() {
+        let sets: Vec<InputStickerSet> = vec![
+            InputStickerSet::Empty,
+            types::InputStickerSetId {
+                id: 11,
+                access_hash: 22,
+            }
+            .into(),
+            types::InputStickerSetShortName {
+                short_name: "pack".into(),
+            }
+            .into(),
+            types::InputStickerSetDice {
+                emoticon: "🎲".into(),
+            }
+            .into(),
+            InputStickerSet::AnimatedEmoji,
+            InputStickerSet::AnimatedEmojiAnimations,
+            InputStickerSet::PremiumGifts,
+            InputStickerSet::EmojiGenericAnimations,
+            InputStickerSet::EmojiDefaultStatuses,
+            InputStickerSet::EmojiDefaultTopicIcons,
+            InputStickerSet::EmojiChannelDefaultStatuses,
+            InputStickerSet::TonGifts,
+        ];
+        let set_values: Vec<Value> = sets.iter().map(serialize_stickerset).collect();
+        assert_eq!(set_values[1]["type"], "id");
+        assert_eq!(set_values[3]["emoticon"], "🎲");
+        assert_eq!(set_values[11]["type"], "ton_gifts");
+
+        let attrs: Vec<DocumentAttribute> = vec![
+            types::DocumentAttributeImageSize { w: 120, h: 80 }.into(),
+            DocumentAttribute::Animated,
+            types::DocumentAttributeFilename {
+                file_name: "clip.mp4".into(),
+            }
+            .into(),
+            types::DocumentAttributeSticker {
+                alt: "😀".into(),
+                stickerset: InputStickerSet::Empty,
+            }
+            .into(),
+            types::DocumentAttributeStickerMasked {
+                mask: true,
+                alt: "🎭".into(),
+                stickerset: InputStickerSet::Empty,
+                mask_coords: None,
+            }
+            .into(),
+            DocumentAttribute::StickerLegacyfb0a5727,
+            types::DocumentAttributeCustomEmoji {
+                free: true,
+                text_color: true,
+                alt: "⭐".into(),
+                stickerset: InputStickerSet::Empty,
+            }
+            .into(),
+            types::DocumentAttributeVideo {
+                round_message: true,
+                duration: 5,
+                w: 240,
+                h: 240,
+            }
+            .into(),
+            types::DocumentAttributeVideoModern {
+                round_message: false,
+                supports_streaming: true,
+                nosound: false,
+                duration: 9.0,
+                w: 640,
+                h: 360,
+                preload_prefix_size: None,
+                video_start_ts: None,
+                video_codec: None,
+            }
+            .into(),
+            types::DocumentAttributeVideoLegacy5910cccb {
+                duration: 4,
+                w: 320,
+                h: 180,
+            }
+            .into(),
+            types::DocumentAttributeAudio {
+                voice: false,
+                duration: 12,
+                title: Some("Song".into()),
+                performer: Some("Band".into()),
+                waveform: None,
+            }
+            .into(),
+            types::DocumentAttributeAudioLegacy51448e5 { duration: 3 }.into(),
+            types::DocumentAttributeAudioLegacyded218e0 {
+                duration: 6,
+                title: "T".into(),
+                performer: "P".into(),
+            }
+            .into(),
+            DocumentAttribute::HasStickers,
+        ];
+        assert_eq!(attr_dimensions(&attrs), Some((120, 80)));
+        assert_eq!(attr_dimensions(&attrs[7..8]), Some((240, 240)));
+        assert_eq!(attr_dimensions(&attrs[8..9]), Some((640, 360)));
+        assert_eq!(attr_dimensions(&attrs[9..10]), Some((320, 180)));
+        assert_eq!(attr_dimensions(&attrs[1..2]), None);
+        let serialized = serialize_attributes(&attrs);
+        assert_eq!(serialized.len(), attrs.len());
+
+        let rich = parse_external_document_value(&json!({
+            "id": "555",
+            "access_hash": "-666",
+            "date": 100,
+            "mime_type": "video/mp4",
+            "size": 2048,
+            "dc_id": 2,
+            "attributes": [
+                {"type": "image_size", "w": 64, "h": 64},
+                {"type": "animated"},
+                {"type": "filename", "file_name": "anim.mp4"},
+                {"type": "sticker", "alt": "🔥", "stickerset": {"type": "id", "id": "10", "access_hash": "20"}},
+                {"type": "custom_emoji", "free": true, "text_color": false, "alt": "✨", "stickerset": {"type": "short_name", "short_name": "emo"}},
+                {"type": "video", "round_message": false, "duration": 7, "w": 320, "h": 240},
+                {"type": "audio", "voice": true, "duration": 2, "title": "v", "performer": "p"},
+                {"type": "has_stickers"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(rich.attributes.len(), 8);
+        let stored = StoredSecretMedia::from_decrypted_media(
+            Some(&DecryptedMessageMedia::ExternalDocument(rich.clone())),
+            None,
+        )
+        .unwrap();
+        assert_eq!(stored.kind_label(), Some("sticker"));
+
+        let flat = parse_external_document_value(&json!({
+            "id": 777,
+            "access_hash": 888,
+            "mime_type": "application/x-tgsticker",
+            "size": 512,
+            "dc_id": 4,
+            "w": 512,
+            "h": 512,
+            "animated": true,
+            "sticker_alt": "🎉",
+            "sticker_set_id": "1",
+            "sticker_set_access_hash": "2",
+            "file_name": "party.tgs"
+        }))
+        .unwrap();
+        assert_eq!(flat.attributes.len(), 4);
+        assert!(
+            external_document_filename(1, 2, &flat).ends_with(".tgs"),
+            "tgs extension preserved"
+        );
+        for (mime, ext) in [
+            ("video/webm", "webm"),
+            ("image/png", "png"),
+            ("image/jpeg", "jpg"),
+            ("image/gif", "gif"),
+            ("video/mp4", "mp4"),
+            ("audio/ogg", "ogg"),
+            ("audio/mpeg", "mp3"),
+            ("application/octet-stream", "bin"),
+        ] {
+            let mut doc = sample_sticker();
+            doc.mime_type = mime.into();
+            doc.attributes.clear();
+            assert!(
+                external_document_filename(3, 4, &doc).ends_with(&format!(".{ext}")),
+                "{mime} -> {ext}"
+            );
+        }
+        assert!(decode_external_document("!!!not-base64!!!").is_err());
+        assert!(parse_stickerset(&json!({"type": "short_name"})).is_err());
+        assert!(parse_stickerset(&json!({"type": "other"})).is_ok());
+        assert!(parse_i64(&json!({}), "id").is_err());
+        assert!(parse_i32(&json!({"x": 9_999_999_999_i64}), "x", None).is_err());
+    }
 }

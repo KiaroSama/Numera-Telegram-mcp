@@ -509,4 +509,82 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn renders_admin_secret_paid_media_and_prompt_lines_cleanly() -> Result<()> {
+        let (_dir, seals) = fixture()?;
+        let details = ApprovalDetails::default();
+        let admin_args = json!({
+            "admin_rights": {
+                "change_info": true,
+                "post_messages": true,
+                "ban_users": true,
+                "manage_topics": true,
+                "manage_ranks": true,
+                "ignored_secret": "do-not-show"
+            }
+        });
+        let admin = details.detail_for(
+            "promote_admin",
+            DetailInput {
+                target: "Channel",
+                before: None,
+                arguments: &admin_args,
+            },
+            &seals,
+        );
+        assert_eq!(admin[0].label, "Admin rights");
+        assert!(
+            admin[0]
+                .after
+                .as_ref()
+                .unwrap()
+                .get("ignored_secret")
+                .is_none()
+        );
+        let secret_args = json!({"enabled": true, "seconds": 30, "delete_both_sides": false});
+        let secret = details.detail_for(
+            "set_secret_chat_timer",
+            DetailInput {
+                target: "Peer",
+                before: Some(&json!({"seconds": 0})),
+                arguments: &secret_args,
+            },
+            &seals,
+        );
+        assert_eq!(secret[0].label, "Secret Chat settings");
+        let paid_args = json!({
+            "message_id": 7,
+            "message_link": "https://t.me/chan/7",
+            "max_stars": 50,
+            "download": true,
+            "media_index": 0,
+            "max_bytes": 1024
+        });
+        let paid = details.detail_for(
+            "buy_paid_media",
+            DetailInput {
+                target: "Channel",
+                before: None,
+                arguments: &paid_args,
+            },
+            &seals,
+        );
+        assert_eq!(paid[0].label, "Paid media Stars purchase");
+        let rendered = prompt_lines(&paid);
+        assert!(rendered.contains("Paid media Stars purchase"));
+        let perms = details.detail_for(
+            "set_group_permissions",
+            DetailInput {
+                target: "Group",
+                before: None,
+                arguments: &json!({"permissions": {"photos": true, "polls": false, "until_date": 0, "embed_links": true}}),
+            },
+            &seals,
+        );
+        assert_eq!(perms[0].label, "Permissions");
+        assert!(prompt_lines(&[]).is_empty());
+        assert!(prompt_summary(&json!({"a": 1, "b": "ok"})).contains("a"));
+        Ok(())
+    }
 }

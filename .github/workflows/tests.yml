@@ -786,7 +786,7 @@ jobs:
           components: miri
       - uses: ./.github/actions/seed-grammers-cache
       - name: Run Miri on pure-Rust core modules
-        run: "cargo +nightly miri test --locked --lib -- tl:: sanitize permalinks export::icc::scale"
+        run: "cargo +nightly miri test --locked --lib -- tl:: sanitize:: permalinks export::icc::scale"
 
   status_finish:
     name: CI status final

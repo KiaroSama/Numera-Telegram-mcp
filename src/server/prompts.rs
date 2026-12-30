@@ -131,6 +131,23 @@ mod tests {
         }
         let body = strip_frontmatter("---\nname: x\n---\n\n# Heading\nBody");
         assert_eq!(body, "# Heading\nBody");
+        assert_eq!(strip_frontmatter("---\r\nname: x\r\n---\r\nBody"), "Body");
+        assert_eq!(strip_frontmatter("---\nname: x"), "---\nname: x");
+        assert_eq!(strip_frontmatter("plain"), "plain");
+        let mut args = serde_json::Map::new();
+        args.insert("account".into(), serde_json::json!("main"));
+        args.insert("target_chat".into(), serde_json::json!("@demo"));
+        let with_ctx =
+            get_prompt(&GetPromptRequestParams::new("bot-clone").with_arguments(args)).unwrap();
+        match with_ctx {
+            GetPromptResponse::Complete(res) => {
+                let text = format!("{:?}", res.messages);
+                assert!(text.contains("## Caller context"));
+                assert!(text.contains("account: main"));
+                assert!(text.contains("target_chat: @demo"));
+            }
+            _ => panic!("expected complete prompt response"),
+        }
         assert!(get_prompt(&GetPromptRequestParams::new("missing")).is_err());
     }
 }

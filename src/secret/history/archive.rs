@@ -444,3 +444,69 @@ pub(in crate::secret) fn mkdir(state: &State, directory: &Path) -> Result<PathBu
     );
     Ok(path)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn archives_finds_normalizes_and_deletes_saved_secret_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::at(dir.path().join("state"), vec![dir.path().to_owned()]).unwrap();
+        let archive_dir = dir.path().join("archive");
+        let hist = SecretHistory::open(dir.path(), "arch_test", &BTreeMap::new()).unwrap();
+        let mut settings = Map::new();
+        settings.insert("folder".into(), json!(archive_dir.to_string_lossy()));
+        save(&hist.settings, &settings).unwrap();
+
+        let mut r1 = row_with_kind(101, false, "hello", 0, Some("photo"));
+        apply_delivery_meta(&mut r1, Some(3), Some(9_007_199_254_740_993));
+        r1["reply_to_message_id"] = json!("55");
+        normalize_row_ids(&mut r1);
+        assert_eq!(r1["message_id_str"], "101");
+        assert_eq!(r1["reply_to_message_id_str"], "55");
+        assert_eq!(r1["grouped_id_str"], "9007199254740993");
+        assert_eq!(r1["seq_no"], 3);
+
+        let folder = hist.archive_row(&state, 42, &r1).unwrap().unwrap();
+        let media_path = folder.join("secret-42-101.bin");
+        std::fs::write(&media_path, b"payload").unwrap();
+        let found = find_archived_media(&folder, 42, 101, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.1, "secret-42-101.bin");
+        let found_named = find_archived_media(&folder, 42, 101, Some("secret-42-101.bin"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(found_named.1, "secret-42-101.bin");
+        assert!(
+            find_archived_media(&dir.path().join("missing"), 42, 101, None)
+                .unwrap()
+                .is_none()
+        );
+
+        let timed = row_with_kind(102, false, "ephemeral", 10, None);
+        assert!(hist.archive_row(&state, 42, &timed).unwrap().is_none());
+
+        let rows = hist.archive_rows(&state, 42).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(message_id(&rows[0].0), Some(101));
+
+        let (removed, failed) = hist.delete_saved_files(&state, 42, Some(&[101])).unwrap();
+        assert_eq!(removed, 2);
+        assert!(failed.is_empty());
+        assert!(hist.archive_rows(&state, 42).unwrap().is_empty());
+
+        assert!(!forgotten(&settings, "42"));
+        assert!(
+            hist.record_service(Event::ServiceActionReceived {
+                chat_id: 42,
+                action_name: "flush_history".into(),
+                action: DecryptedMessageAction::FlushHistory,
+                applied: true,
+            })
+            .is_ok()
+        );
+    }
+}

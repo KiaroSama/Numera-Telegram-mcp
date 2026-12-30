@@ -278,4 +278,109 @@ mod terminal_cli_tests {
         assert_eq!(g["folder_grants"], 1);
         assert_eq!(g["once_grants"], 1);
     }
+
+    #[test]
+    fn accepts_once_and_always_grants_and_rejects_expired_or_disallowed_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::at(dir.path().to_owned(), vec![]).unwrap();
+        let now = unix_seconds();
+
+        let args1 = json!({"account": "main", "chat_id": 42, "text": "hi"});
+        let fp1 = request_fingerprint("send_message", &args1).unwrap();
+        state
+            .write_json(
+                "approval-pending.json",
+                &json!({
+                    &fp1: {
+                        "tool": "send_message",
+                        "arguments": args1,
+                        "expires": now + 120,
+                        "reasons": []
+                    }
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            outcome(&state, &fp1, "send_message", &args1, true).unwrap(),
+            super::super::channels::ChannelOutcome::Unsupported
+        );
+        accept_bot(&state, &fp1, false).unwrap();
+        assert!(has_grant(&state, &fp1, "send_message", &args1, true).unwrap());
+        assert_eq!(
+            outcome(&state, &fp1, "send_message", &args1, true).unwrap(),
+            super::super::channels::ChannelOutcome::ApprovedOnce
+        );
+
+        let args2 = json!({"account": "main", "chat_id": 99, "text": "ok"});
+        let fp2 = request_fingerprint("send_message", &args2).unwrap();
+        state
+            .write_json(
+                "approval-pending.json",
+                &json!({
+                    &fp2: {
+                        "tool": "send_message",
+                        "arguments": args2,
+                        "expires": now + 120,
+                        "reasons": []
+                    }
+                }),
+            )
+            .unwrap();
+        accept_bot(&state, &fp2, true).unwrap();
+        assert!(has_grant(&state, &fp2, "send_message", &args2, true).unwrap());
+
+        for blocked_reason in ["paid_stars_spend", "outside_project_folder"] {
+            let args_b = json!({"account": "main", "chat_id": 77, "reason": blocked_reason});
+            let fp_b = request_fingerprint("buy_paid_media", &args_b).unwrap();
+            state
+                .write_json(
+                    "approval-pending.json",
+                    &json!({
+                        &fp_b: {
+                            "tool": "buy_paid_media",
+                            "arguments": args_b,
+                            "expires": now + 120,
+                            "reasons": [blocked_reason]
+                        }
+                    }),
+                )
+                .unwrap();
+            assert!(accept_bot(&state, &fp_b, true).is_err());
+            remove_pending(&state, &fp_b).unwrap();
+        }
+
+        let args_exp = json!({"account": "main", "chat_id": 12});
+        let fp_exp = request_fingerprint("send_message", &args_exp).unwrap();
+        state
+            .write_json(
+                "approval-pending.json",
+                &json!({
+                    &fp_exp: {
+                        "tool": "send_message",
+                        "arguments": args_exp,
+                        "expires": now.saturating_sub(10),
+                        "reasons": []
+                    }
+                }),
+            )
+            .unwrap();
+        assert!(accept_bot(&state, &fp_exp, false).is_err());
+
+        let args_bad = json!({"account": "main", "chat_id": 13});
+        let fp_bad = request_fingerprint("send_message", &args_bad).unwrap();
+        state
+            .write_json(
+                "approval-pending.json",
+                &json!({
+                    &fp_bad: {
+                        "tool": "send_message",
+                        "arguments": {"account": "main", "chat_id": 14},
+                        "expires": now + 120,
+                        "reasons": []
+                    }
+                }),
+            )
+            .unwrap();
+        assert!(accept_bot(&state, &fp_bad, false).is_err());
+    }
 }

@@ -131,3 +131,42 @@ async fn video_decodes_one_silent_download_and_removes_private_work_files() {
                 .starts_with(".telegram-video-"))
     );
 }
+
+#[test]
+fn selects_scene_timestamps_and_validates_video_dimensions_and_limits() {
+    let log = "\
+[Parsed_showinfo_2 @ 0x0] n:0 pts:1 pts_time:0.5 pos:1\n\
+[Parsed_showinfo_2 @ 0x0] n:1 pts:2 pts_time:1.5 pos:2\n\
+[Parsed_showinfo_2 @ 0x0] n:2 pts:3 pts_time:2.5 pos:3\n\
+[Parsed_showinfo_2 @ 0x0] n:3 pts:4 pts_time:12.0 pos:4\n\
+noise line\n";
+    let picked = select_scenes(log, 1.0, 6.0, 3);
+    assert_eq!(picked, vec![1.0, 1.5, 2.5]);
+    assert!(select_scenes("no scenes", 0.0, 5.0, 3).is_empty());
+
+    let ok_probe = VideoProbe {
+        width: 1920,
+        height: 1080,
+        duration: Some(10.0),
+        rate: None,
+        audio: true,
+    };
+    assert!(validate_dimensions(&ok_probe).is_ok());
+    let huge_probe = VideoProbe {
+        width: 10000,
+        height: 10000,
+        duration: Some(1.0),
+        rate: None,
+        audio: false,
+    };
+    assert!(validate_dimensions(&huge_probe).is_err());
+    let zero_probe = VideoProbe {
+        width: 0,
+        height: 480,
+        duration: None,
+        rate: None,
+        audio: false,
+    };
+    assert!(validate_dimensions(&zero_probe).is_err());
+    assert!(byte_limit().unwrap() >= MIB);
+}
