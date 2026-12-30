@@ -117,8 +117,8 @@ pub async fn serve(address: Option<std::net::SocketAddr>) -> Result<()> {
         Mcp::new().inspect_err(|_| tracing::error!("Native service startup was refused"))?;
     let transport = if address.is_some() { "http" } else { "stdio" };
     let tls_enabled = address.is_some()
-        && std::env::var_os("MCP_HTTP_TLS_CERT").is_some()
-        && std::env::var_os("MCP_HTTP_TLS_KEY").is_some();
+        && std::env::var_os("TELEGRAM_HTTP_TLS_CERT").is_some()
+        && std::env::var_os("TELEGRAM_HTTP_TLS_KEY").is_some();
     let account_count = crate::account_manager::current_config()
         .map(|cfg| cfg.values.iter().filter(|(_, v)| !v.is_empty()).count())
         .unwrap_or(0);

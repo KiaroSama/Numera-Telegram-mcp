@@ -116,6 +116,7 @@ jobs:
             -addext "subjectAltName=IP:127.0.0.1" \
             -keyout "$tls_dir/server-key.pem" \
             -out "$tls_dir/server.pem" >/dev/null 2>&1
+          chmod 755 "$tls_dir"
           chmod 644 "$tls_dir/server.pem" "$tls_dir/server-key.pem"
           token=$(openssl rand -hex 24)
           echo "add-mask::$token" | sed 's/^/::/'

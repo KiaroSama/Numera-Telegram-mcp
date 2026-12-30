@@ -106,7 +106,7 @@ async fn disconnected_native_refuses_recovery_after_an_indeterminate_session_com
             secret: secret_isolation::SecretSlot::disabled(),
             closed: Arc::new(AtomicBool::new(true)),
         }));
-        let result = backend::Telegram::close_connection(&native).await;
+        let result = crate::backend::Telegram::close_connection(&native).await;
         assert_eq!(
             result.is_err(),
             indeterminate,
