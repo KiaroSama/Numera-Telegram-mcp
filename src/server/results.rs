@@ -195,7 +195,7 @@ pub fn roots_status_payload(state: &State, client_roots: Option<Vec<PathBuf>>) -
         "always_allowed_folders": always,
         "client_roots": client_roots,
         "client_roots_status": client_roots_status,
-        "rule": "File operations stay within configured roots. The private state directory and installation outside files/ are protected."
+        "rule": "Configured roots are allowed immediately. Passing an existing absolute file path outside configured roots requests owner approval via Safeguard (once or always). The private state directory and installation paths outside files/ are always protected."
     })
 }
 

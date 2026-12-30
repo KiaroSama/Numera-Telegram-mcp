@@ -235,6 +235,161 @@ pub(crate) fn probe_media_duration_seconds(path: &Path) -> Option<i32> {
     }
 }
 
+pub(crate) struct AudioProbeMetadata {
+    pub duration: Option<i32>,
+    pub title: Option<String>,
+    pub performer: Option<String>,
+}
+
+/// Sniff audio metadata (`duration`, `title`, `performer`, `cover_art`) using
+/// the crate's pure-Rust bounded ID3v2/MP3/FLAC/MP4 reader.
+pub(crate) fn sniff_audio_file_metadata(
+    path: &Path,
+) -> Option<numera_grammers_secret_chat::media::AudioMetadata> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size == 0 {
+        return None;
+    }
+    let _ = file.seek(SeekFrom::Start(0)).ok()?;
+    numera_grammers_secret_chat::media::sniff_audio_metadata_reader(&mut file, size)
+}
+
+fn json_positive_duration(value: &serde_json::Value) -> Option<i32> {
+    let secs = value
+        .as_str()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .or_else(|| value.as_f64())?;
+    if secs.is_finite() && secs > 0.0 {
+        Some((secs.round().max(1.0)).min(i32::MAX as f64) as i32)
+    } else {
+        None
+    }
+}
+
+fn json_tag_value(
+    tags: Option<&serde_json::Map<String, serde_json::Value>>,
+    keys: &[&str],
+) -> Option<String> {
+    let map = tags?;
+    for target in keys {
+        for (k, v) in map {
+            if k.eq_ignore_ascii_case(target)
+                && let Some(text) = v.as_str().map(str::trim).filter(|s| !s.is_empty())
+            {
+                return Some(text.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Bounded `ffprobe` JSON fallback for audio codecs outside ID3v2/FLAC (e.g. `.m4a`, `.opus`, `.wma`).
+pub(crate) fn probe_audio_metadata(path: &Path) -> Option<AudioProbeMetadata> {
+    let canon = std::fs::canonicalize(path).ok()?;
+    let mut cmd = Command::new(FFPROBE_BIN);
+    super::scrub_subprocess_env(&mut cmd);
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration:format_tags=title,artist,performer:stream=duration:stream_tags=title,artist,performer",
+        "-of",
+        "json",
+    ])
+    .arg(canon)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let reader = std::thread::spawn(move || -> Vec<u8> {
+        let mut out = Vec::new();
+        let _ = stdout.take(64 * 1024).read_to_end(&mut out);
+        out
+    });
+    let bytes = loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            let out = reader.join().unwrap_or_default();
+            if !status.success() {
+                return None;
+            }
+            break out;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    let parsed: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let format = parsed.get("format");
+    let format_tags = format
+        .and_then(|f| f.get("tags"))
+        .and_then(|t| t.as_object());
+    let streams = parsed.get("streams").and_then(|s| s.as_array());
+
+    let mut duration = format
+        .and_then(|f| f.get("duration"))
+        .and_then(json_positive_duration);
+    let mut title = json_tag_value(format_tags, &["title"]);
+    let mut performer = json_tag_value(format_tags, &["artist", "performer"]);
+
+    if let Some(list) = streams {
+        for stream in list {
+            if duration.is_none() {
+                duration = stream.get("duration").and_then(json_positive_duration);
+            }
+            let stags = stream.get("tags").and_then(|t| t.as_object());
+            if title.is_none() {
+                title = json_tag_value(stags, &["title"]);
+            }
+            if performer.is_none() {
+                performer = json_tag_value(stags, &["artist", "performer"]);
+            }
+        }
+    }
+
+    if duration.is_none() && title.is_none() && performer.is_none() {
+        return None;
+    }
+    Some(AudioProbeMetadata {
+        duration,
+        title,
+        performer,
+    })
+}
+
+/// Extract embedded cover art (`attached_pic` / first video stream) as a decoded image via bounded `ffmpeg`.
+pub(crate) fn extract_audio_cover_art(path: &Path) -> Option<image::DynamicImage> {
+    let canon = std::fs::canonicalize(path).ok()?;
+    let args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-i".into(),
+        canon.display().to_string(),
+        "-map".into(),
+        "0:v:0".into(),
+        "-frames:v".into(),
+        "1".into(),
+        "-f".into(),
+        "image2pipe".into(),
+        "-vcodec".into(),
+        "png".into(),
+        "pipe:1".into(),
+    ];
+    let bytes =
+        run_bounded_ffmpeg(&args, Duration::from_secs(5), super::MAX_FRAME_PNG_BYTES).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    image::load_from_memory(&bytes).ok()
+}
+
 /// Clear baked outer-corner watermark pixels on a square video note by applying
 /// a circular black mask (`yuv420p` `lum=16, cb=128, cr=128` outside
 /// `hypot(X-W/2, Y-H/2) <= min(W,H)/2 - 1`) without cropping the circular center.
@@ -479,5 +634,73 @@ mod tests {
         assert!(sniffed.duration.is_some_and(|d| d >= 1));
         assert_eq!(sniffed.dimensions, Some((64, 64)));
         assert!(probe_media_duration_seconds(&mp4).is_some_and(|d| d >= 1));
+    }
+
+    #[test]
+    fn probes_audio_metadata_and_cover_art_with_ffmpeg() {
+        let has_ffmpeg = Command::new(FFMPEG_BIN)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        let has_ffprobe = Command::new(FFPROBE_BIN)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !has_ffmpeg || !has_ffprobe {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let cover = dir.path().join("cover.png");
+        let img = image::ImageBuffer::from_fn(96, 96, |x, y| {
+            image::Rgb([(x * 2) as u8, (y * 2) as u8, 128u8])
+        });
+        image::DynamicImage::ImageRgb8(img).save(&cover).unwrap();
+
+        let m4a = dir.path().join("track.m4a");
+        run_bounded_ffmpeg(
+            &[
+                "-hide_banner".into(),
+                "-loglevel".into(),
+                "error".into(),
+                "-y".into(),
+                "-f".into(),
+                "lavfi".into(),
+                "-i".into(),
+                "sine=frequency=440:duration=2".into(),
+                "-i".into(),
+                cover.display().to_string(),
+                "-map".into(),
+                "0:a".into(),
+                "-map".into(),
+                "1:v".into(),
+                "-c:a".into(),
+                "aac".into(),
+                "-c:v".into(),
+                "png".into(),
+                "-disposition:v".into(),
+                "attached_pic".into(),
+                "-metadata".into(),
+                "title=Track".into(),
+                "-metadata".into(),
+                "artist=Band".into(),
+                m4a.display().to_string(),
+            ],
+            Duration::from_secs(15),
+            4096,
+        )
+        .unwrap();
+
+        let probed = probe_audio_metadata(&m4a).unwrap();
+        assert!(probed.duration.is_some_and(|d| d >= 1));
+        assert_eq!(probed.title.as_deref(), Some("Track"));
+        assert_eq!(probed.performer.as_deref(), Some("Band"));
+
+        let extracted = extract_audio_cover_art(&m4a).unwrap();
+        assert_eq!(extracted.width(), 96);
+        assert_eq!(extracted.height(), 96);
     }
 }

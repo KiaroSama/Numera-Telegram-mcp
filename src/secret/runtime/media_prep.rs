@@ -3,8 +3,9 @@
 use crate::media_prep::MAX_RASTER_INPUT_BYTES;
 pub(super) use crate::media_prep::{
     MEDIA_THUMB_MAX_BYTES, MEDIA_THUMB_MAX_DIM, PHOTO_THUMB_MAX_BYTES, PHOTO_THUMB_MAX_DIM,
-    encode_jpeg_under_limit, extract_video_frame, is_ogg_opus, ogg_opus_has_music_tags,
-    probe_media_duration_seconds, read_prefix, sniff_mp4_file_metadata, sniff_voice_file_metadata,
+    encode_jpeg_under_limit, extract_audio_cover_art, extract_video_frame, is_ogg_opus,
+    ogg_opus_has_music_tags, probe_audio_metadata, probe_media_duration_seconds, read_prefix,
+    sniff_audio_file_metadata, sniff_mp4_file_metadata, sniff_voice_file_metadata,
     strip_ogg_opus_metadata, transcode_to_ogg_opus, transcode_to_video_note,
 };
 use anyhow::Result;
@@ -15,9 +16,14 @@ use numera_grammers_secret_chat::{
 use std::path::{Path, PathBuf};
 use tempfile::TempPath;
 
+fn is_blank_meta(value: &Option<String>) -> bool {
+    value.as_deref().is_none_or(|s| s.trim().is_empty())
+}
+
 /// Prepare outgoing secret-chat media:
 /// - Ensures `VoiceNote` carries Ogg Opus (transcoding via `ffmpeg` when needed) and drops `title`/`performer`.
 /// - Transcodes ordinary videos into square 1:1 H.264 MP4 when `MediaKind::VideoNote` is requested.
+/// - Fills missing `duration`/`title`/`performer` and cover-art JPEG thumbnails on `MediaKind::Audio`.
 /// - Auto-generates Android-safe JPEG thumbnails when the caller did not supply one.
 ///
 /// Returns `Ok((upload_path, Some(temp_file)))` when a transcoded file should be uploaded instead of `file_path`.
@@ -38,6 +44,7 @@ pub(super) fn prepare_outgoing_media(
 
     let mut temp_file: Option<TempPath> = None;
     let mut upload_path = file_path.to_path_buf();
+    let mut audio_cover_art: Option<Vec<u8>> = None;
 
     if effective_kind == MediaKind::VoiceNote {
         options.kind = Some(MediaKind::VoiceNote);
@@ -94,6 +101,43 @@ pub(super) fn prepare_outgoing_media(
         {
             options.metadata.duration = Some(duration.max(1));
         }
+    } else if effective_kind == MediaKind::Audio {
+        if options.metadata.duration == Some(0) {
+            options.metadata.duration = None;
+        }
+        if let Some(meta) = sniff_audio_file_metadata(file_path) {
+            if options.metadata.duration.is_none() {
+                options.metadata.duration = meta.duration.filter(|&d| d > 0);
+            }
+            if is_blank_meta(&options.metadata.title) {
+                options.metadata.title = meta
+                    .title
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+            if is_blank_meta(&options.metadata.performer) {
+                options.metadata.performer = meta
+                    .performer
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+            audio_cover_art = meta.cover_art;
+        }
+        if (options.metadata.duration.is_none()
+            || is_blank_meta(&options.metadata.title)
+            || is_blank_meta(&options.metadata.performer))
+            && let Some(probed) = probe_audio_metadata(file_path)
+        {
+            if options.metadata.duration.is_none() {
+                options.metadata.duration = probed.duration.filter(|&d| d > 0);
+            }
+            if is_blank_meta(&options.metadata.title) {
+                options.metadata.title = probed.title;
+            }
+            if is_blank_meta(&options.metadata.performer) {
+                options.metadata.performer = probed.performer;
+            }
+        }
     }
 
     if options.metadata.thumbnail.is_none() {
@@ -138,6 +182,19 @@ pub(super) fn prepare_outgoing_media(
                         options.metadata.thumbnail = Some(thumb);
                         options.metadata.thumbnail_size = Some((tw, th));
                     }
+                }
+            }
+            MediaKind::Audio => {
+                let art = audio_cover_art
+                    .filter(|b| !b.is_empty() && (b.len() as u64) <= MAX_RASTER_INPUT_BYTES)
+                    .and_then(|b| image::load_from_memory(&b).ok())
+                    .or_else(|| extract_audio_cover_art(thumb_source));
+                if let Some(img) = art
+                    && let Some((thumb, tw, th)) =
+                        encode_jpeg_under_limit(&img, MEDIA_THUMB_MAX_DIM, MEDIA_THUMB_MAX_BYTES)
+                {
+                    options.metadata.thumbnail = Some(thumb);
+                    options.metadata.thumbnail_size = Some((tw, th));
                 }
             }
             MediaKind::Document if file_len > 0 && file_len <= MAX_RASTER_INPUT_BYTES => {
@@ -203,5 +260,120 @@ mod tests {
             Some(explicit.as_slice())
         );
         assert!(!is_ogg_opus(b"not-ogg"));
+    }
+
+    fn build_id3v23_frame(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut frame = Vec::with_capacity(10 + payload.len());
+        frame.extend_from_slice(id);
+        frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frame.extend_from_slice(&[0, 0]);
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    fn encode_synchsafe(n: u32) -> [u8; 4] {
+        [
+            ((n >> 21) & 0x7f) as u8,
+            ((n >> 14) & 0x7f) as u8,
+            ((n >> 7) & 0x7f) as u8,
+            (n & 0x7f) as u8,
+        ]
+    }
+
+    fn build_sample_id3v23_mp3(title: &str, artist: &str, cover_png: &[u8]) -> Vec<u8> {
+        let mut tit2 = vec![0x00];
+        tit2.extend_from_slice(title.as_bytes());
+        let mut tpe1 = vec![0x00];
+        tpe1.extend_from_slice(artist.as_bytes());
+        let mut apic = vec![0x00];
+        apic.extend_from_slice(b"image/png\0");
+        apic.push(0x03);
+        apic.push(0x00);
+        apic.extend_from_slice(cover_png);
+
+        let mut body = Vec::new();
+        body.extend_from_slice(&build_id3v23_frame(b"TIT2", &tit2));
+        body.extend_from_slice(&build_id3v23_frame(b"TPE1", &tpe1));
+        body.extend_from_slice(&build_id3v23_frame(b"APIC", &apic));
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"ID3");
+        out.extend_from_slice(&[3, 0, 0]);
+        out.extend_from_slice(&encode_synchsafe(body.len() as u32));
+        out.extend_from_slice(&body);
+
+        // 80 MPEG-1 Layer III CBR frames (128 kbps, 44.1 kHz, 417 bytes each -> ~2.09s).
+        for _ in 0..80 {
+            let mut frame = vec![0u8; 417];
+            frame[0] = 0xFF;
+            frame[1] = 0xFB;
+            frame[2] = 0x90;
+            frame[3] = 0x00;
+            out.extend_from_slice(&frame);
+        }
+        out
+    }
+
+    #[test]
+    fn populates_audio_metadata_and_cover_art_thumbnail_from_id3v2_mp3() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cover_png = std::io::Cursor::new(Vec::new());
+        sample_image(640, 480)
+            .write_to(&mut cover_png, image::ImageFormat::Png)
+            .unwrap();
+        let mp3_bytes = build_sample_id3v23_mp3("Be To Madyoonam", "Moein", cover_png.get_ref());
+        let path = dir.path().join("sample.mp3");
+        std::fs::write(&path, mp3_bytes).unwrap();
+
+        let mut opts = SendFileOptions {
+            kind: Some(MediaKind::Audio),
+            ..Default::default()
+        };
+        opts.metadata.duration = Some(0);
+        let (_, temp) = prepare_outgoing_media(&path, &mut opts).unwrap();
+        assert!(temp.is_none());
+        assert_eq!(opts.metadata.title.as_deref(), Some("Be To Madyoonam"));
+        assert_eq!(opts.metadata.performer.as_deref(), Some("Moein"));
+        assert!(opts.metadata.duration.is_some_and(|d| d >= 1));
+        let thumb = opts.metadata.thumbnail.as_ref().expect("cover thumbnail");
+        assert!(thumb.starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(thumb.len() <= MEDIA_THUMB_MAX_BYTES);
+        let (tw, th) = opts.metadata.thumbnail_size.expect("thumbnail size");
+        assert!(tw <= MEDIA_THUMB_MAX_DIM as i32 && th <= MEDIA_THUMB_MAX_DIM as i32);
+    }
+
+    #[test]
+    fn preserves_explicit_caller_audio_metadata_and_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cover_png = std::io::Cursor::new(Vec::new());
+        sample_image(640, 480)
+            .write_to(&mut cover_png, image::ImageFormat::Png)
+            .unwrap();
+        let mp3_bytes =
+            build_sample_id3v23_mp3("Embedded Title", "Embedded Artist", cover_png.get_ref());
+        let path = dir.path().join("sample.mp3");
+        std::fs::write(&path, mp3_bytes).unwrap();
+
+        let explicit_thumb = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        let mut opts = SendFileOptions {
+            kind: Some(MediaKind::Audio),
+            ..Default::default()
+        };
+        opts.metadata.duration = Some(42);
+        opts.metadata.title = Some("Custom Title".into());
+        opts.metadata.performer = Some("Custom Artist".into());
+        opts.metadata.thumbnail = Some(explicit_thumb.clone());
+        opts.metadata.thumbnail_size = Some((12, 12));
+
+        let (_, temp) = prepare_outgoing_media(&path, &mut opts).unwrap();
+        assert!(temp.is_none());
+        assert_eq!(opts.metadata.duration, Some(42));
+        assert_eq!(opts.metadata.title.as_deref(), Some("Custom Title"));
+        assert_eq!(opts.metadata.performer.as_deref(), Some("Custom Artist"));
+        assert_eq!(
+            opts.metadata.thumbnail.as_deref(),
+            Some(explicit_thumb.as_slice())
+        );
+        assert_eq!(opts.metadata.thumbnail_size, Some((12, 12)));
     }
 }

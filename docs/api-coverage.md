@@ -86,6 +86,13 @@ claim those checks ran.
 
 ## Upstream sync
 
+### Release notes (2026-12-30, v3.15.2)
+
+- Upgrade `numera-grammers-secret-chat` v1.0.3 and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.3`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.3) (`225bf8566cd36388343ef087ac6898e06dd1fad9`), adopting shared `TransferLimiters` activity tracking with a `60s` `WorkKind::File` `stall_window` (`V103-01`) and pure-Rust bounded audio metadata sniffing (`V103-02`). `tracing-core 0.1.36` remains locked so `once_cell/std` stays active on Windows MSVC.
+- Add a `MediaKind::Audio` preparation branch in `src/secret/runtime/media_prep.rs` (shared by `send_secret_media` and `send_secret_batch`) that fills omitted or zero `duration`, `title`, `performer`, and embedded cover-art JPEG thumbnails (`<= 320px`, `<= 20,000 B`) via `sniff_audio_metadata_reader` with bounded `ffprobe`/`ffmpeg` fallback, while preserving all caller-supplied values (`MCP-v3152-01`).
+- Clarify `get_file_roots_status` `rule` text so callers know existing absolute non-protected file paths outside configured roots trigger a Safeguard owner-approval prompt (once or always).
+- Sync `integrations/gemini/numera-telegram-mcp/gemini-extension.json` (`2.0.0` -> `3.15.2`) and all plugin/package manifests to `3.15.2`.
+
 ### Release notes (2026-12-29, v3.15.1)
 
 - Upgrade `numera-grammers-secret-chat` v1.0.2 and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.0.2`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.0.2) (`829b9b47eaaa39d3da6816ee392b9d7f1f1b1858`), fixing multi-part `TransferScope` propagation (`V102-01`) and `DurableIngress` `WARN` rate limiting (`V102-02`), while enabling pipelined read-ahead upload encryption and batched download writes. `tracing-core 0.1.36` remains locked so `once_cell/std` stays active on Windows MSVC.

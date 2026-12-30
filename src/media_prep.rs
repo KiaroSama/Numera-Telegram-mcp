@@ -7,7 +7,8 @@
 mod extras;
 use anyhow::{Context, Result, bail};
 pub(crate) use extras::{
-    ogg_opus_has_music_tags, probe_media_duration_seconds, sniff_mp4_file_metadata,
+    extract_audio_cover_art, ogg_opus_has_music_tags, probe_audio_metadata,
+    probe_media_duration_seconds, sniff_audio_file_metadata, sniff_mp4_file_metadata,
     sniff_voice_file_metadata, strip_ogg_opus_metadata, strip_video_note_corner_watermark,
 };
 use image::{DynamicImage, imageops::FilterType};
@@ -26,7 +27,7 @@ pub(crate) const PHOTO_THUMB_MAX_BYTES: usize = 6000;
 pub(crate) const MEDIA_THUMB_MAX_DIM: u32 = 320;
 pub(crate) const MEDIA_THUMB_MAX_BYTES: usize = 20000;
 pub(crate) const MAX_RASTER_INPUT_BYTES: u64 = 15 * 1024 * 1024;
-const MAX_FRAME_PNG_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_FRAME_PNG_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) const FFMPEG_BIN: &str = if cfg!(windows) {
     "ffmpeg.exe"
