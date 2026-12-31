@@ -144,6 +144,7 @@ pub fn publish(phase: &str, workflow: &str) -> Result<()> {
             "CI status pending / Commit status publisher"
                 | "CI status final / Commit status publisher"
                 | "Publish live coverage badge"
+                | "Miri UB check (pure core parsers)"
         ) {
             continue;
         }
