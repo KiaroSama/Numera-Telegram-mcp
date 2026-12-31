@@ -156,3 +156,80 @@ pub(super) async fn run(api: &dyn Telegram, a: &Value) -> Result<Value> {
     clear.api = None;
     result.map_err(|_| anyhow::anyhow!("Timed out clearing typing indicator"))?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+
+    #[derive(Default)]
+    struct MockTyping {
+        calls: Mutex<Vec<(String, Value)>>,
+    }
+
+    #[async_trait]
+    impl Telegram for MockTyping {
+        async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
+            self.calls.lock().unwrap().push((method.to_owned(), params));
+            match method {
+                "messages.setTyping" => Ok(json!(true)),
+                "messages.sendMessage" => Ok(json!({"_":"updates","updates":[]})),
+                other => anyhow::bail!("unexpected method {other}"),
+            }
+        }
+
+        async fn resolve_peer(&self, input: &Value) -> Result<Value> {
+            Ok(json!({"_":"inputPeerUser","user_id":input.clone(),"access_hash":"1"}))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn typing_action_show_status_and_send_like_human() {
+        for (input, expected) in [
+            ("typing", "sendMessageTypingAction"),
+            ("record_audio", "sendMessageRecordAudioAction"),
+            ("recording_voice", "sendMessageRecordAudioAction"),
+            ("record_video", "sendMessageRecordVideoAction"),
+            ("recording_round", "sendMessageRecordRoundAction"),
+            ("upload_photo", "sendMessageUploadPhotoAction"),
+            ("uploading_video", "sendMessageUploadVideoAction"),
+            ("upload_audio", "sendMessageUploadAudioAction"),
+            ("uploading_document", "sendMessageUploadDocumentAction"),
+            ("choose_sticker", "sendMessageChooseStickerAction"),
+            ("cancel", "sendMessageCancelAction"),
+        ] {
+            assert_eq!(typing_action_tl(input).unwrap()["_"], expected);
+        }
+        assert!(typing_action_tl("unknown_action").is_err());
+
+        let mock = MockTyping::default();
+        let shown = show_chat_status(
+            &mock,
+            &json!({"chat_id": 7, "action": "upload_photo", "topic_id": 3}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(shown["shown"], "upload_photo");
+        assert_eq!(shown["ok"], true);
+        let calls = mock.calls.lock().unwrap().clone();
+        assert_eq!(calls[0].0, "messages.setTyping");
+        assert_eq!(calls[0].1["top_msg_id"], 3);
+
+        assert!(
+            send_like_human(
+                &mock,
+                &json!({"chat_id": 7, "message": "hi", "typing_seconds": 15.0}),
+            )
+            .await
+            .is_err()
+        );
+
+        let sent = send_like_human(
+            &mock,
+            &json!({"chat_id": 7, "message": "hi", "typing_seconds": 0.5}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sent["_"], "updates");
+    }
+}

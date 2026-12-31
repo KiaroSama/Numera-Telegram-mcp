@@ -684,4 +684,13 @@ mod tests {
         assert_eq!(end, cap.metadata.content_utf16_len);
         assert!(cap.metadata.content_utf16_len < cap.metadata.output_utf16_len);
     }
+
+    #[test]
+    fn extracts_hidden_unicode_tag_runs_and_skips_valid_flag() {
+        let hidden = "hello \u{E0053}\u{E0045}\u{E0043}\u{E0052}\u{E0045}\u{E0054} world";
+        assert_eq!(extract_hidden_tag_runs(hidden), vec!["SECRET".to_owned()]);
+        let england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+        assert!(extract_hidden_tag_runs(england).is_empty());
+        assert!(extract_hidden_tag_runs("plain text").is_empty());
+    }
 }

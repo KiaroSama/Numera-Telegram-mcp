@@ -104,3 +104,33 @@ pub(in crate::secret::runtime) fn ingress_diagnostics_json(
         "oldest_batch_age_ms": diag.oldest_batch_age_ms,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn thumbnail_provider_and_progress_bridge_basics() {
+        let provider = FfmpegThumbnailProvider;
+        assert!(
+            provider
+                .generate(MediaKind::Photo, None, "image/jpeg")
+                .is_none()
+        );
+        assert!(
+            provider
+                .generate(MediaKind::Video, None, "video/mp4")
+                .is_none()
+        );
+        assert!(
+            provider
+                .generate(
+                    MediaKind::Video,
+                    Some(Path::new("nonexistent-numera-thumb-fixture.mp4")),
+                    "video/mp4",
+                )
+                .is_none()
+        );
+        assert_eq!(scope_secret_progress(Some(100), async { 42 }).await, 42);
+    }
+}

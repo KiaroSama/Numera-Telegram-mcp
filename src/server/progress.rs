@@ -112,3 +112,20 @@ pub async fn report_progress(progress: f64, total: Option<f64>, stage: &'static 
         reporter.emit(progress, total, stage, force).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn progress_task_local_and_noop_report() {
+        assert!(current_progress_reporter().is_none());
+        let out = with_progress_reporter(None, async {
+            assert!(current_progress_reporter().is_none());
+            report_progress(1.0, Some(2.0), "uploading", false).await;
+            7
+        })
+        .await;
+        assert_eq!(out, 7);
+    }
+}

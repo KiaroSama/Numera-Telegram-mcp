@@ -116,3 +116,83 @@ pub async fn get_dialogs_snapshot(
         "dialogs": page,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct MockDialogs {
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Telegram for MockDialogs {
+        async fn invoke(&self, method: &str, _params: Value) -> Result<Value> {
+            assert_eq!(method, "messages.getDialogs");
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(json!({
+                "dialogs": [
+                    {"peer": {"_": "inputPeerUser", "user_id": 1, "access_hash": 1}, "top_message": 11},
+                    {"peer": {"_": "inputPeerUser", "user_id": 2, "access_hash": 2}, "top_message": 12},
+                    {"peer": {"_": "inputPeerUser", "user_id": 3, "access_hash": 3}, "top_message": 13}
+                ],
+                "messages": [
+                    {"id": 13, "date": 1700000000}
+                ]
+            }))
+        }
+
+        async fn resolve_peer(&self, input: &Value) -> Result<Value> {
+            Ok(input.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_caches_paginates_and_refreshes() {
+        let mock = MockDialogs {
+            calls: AtomicUsize::new(0),
+        };
+        let first = get_dialogs_snapshot(
+            &mock,
+            "test_acct_snap",
+            "fp1",
+            &json!({"offset": 0, "limit": 2}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(first["total"], 3);
+        assert_eq!(first["returned"], 2);
+        assert_eq!(first["has_more"], true);
+        assert_eq!(first["next_offset"], 2);
+        assert_eq!(first["cached"], false);
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+
+        let second = get_dialogs_snapshot(
+            &mock,
+            "test_acct_snap",
+            "fp1",
+            &json!({"offset": 2, "limit": 2}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(second["cached"], true);
+        assert_eq!(second["returned"], 1);
+        assert_eq!(second["has_more"], false);
+        assert_eq!(second["next_offset"], Value::Null);
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+
+        let refreshed = get_dialogs_snapshot(
+            &mock,
+            "test_acct_snap",
+            "fp1",
+            &json!({"refresh": true, "offset": 0, "limit": 5}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refreshed["cached"], false);
+        assert_eq!(refreshed["returned"], 3);
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 2);
+    }
+}
