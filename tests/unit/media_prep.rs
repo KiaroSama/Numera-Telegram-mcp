@@ -43,7 +43,12 @@ fn ogg_opus_and_mp4_sniffers_handle_malformed_containers_safely() {
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        let _ = extras::sniff_mp4_file_metadata(&path);
+        let meta = extras::sniff_mp4_file_metadata(&path);
+        assert!(
+            meta.as_ref()
+                .is_none_or(|m| m.duration.is_none() && m.dimensions.is_none()),
+            "unexpected metadata for malformed {name}"
+        );
     }
 }
 

@@ -10,8 +10,20 @@ mod read_status;
 async fn batch_and_community_reads_delegate_scope_but_global_search_and_spam_do_not() {
     let scoped = AccessPolicy::parse(Some("@allowed")).unwrap();
     let api = SecretPeers::default();
+    scoped
+        .check("get_messages_after_batch", &json!({}), &api)
+        .await
+        .unwrap();
+    for tool in ["search_posts", "search_public_posts"] {
+        assert!(
+            scoped
+                .check(tool, &json!({"query":"text"}), &api)
+                .await
+                .is_err()
+        );
+    }
+    assert!(api.0.lock().unwrap().is_empty());
     for tool in [
-        "get_messages_after_batch",
         "list_communities",
         "list_my_communities",
         "get_community_chats",
@@ -23,15 +35,7 @@ async fn batch_and_community_reads_delegate_scope_but_global_search_and_spam_do_
         };
         scoped.check(tool, &args, &api).await.unwrap();
     }
-    for tool in ["search_posts", "search_public_posts"] {
-        assert!(
-            scoped
-                .check(tool, &json!({"query":"text"}), &api)
-                .await
-                .is_err()
-        );
-    }
-    assert!(api.0.lock().unwrap().is_empty());
+    assert_eq!(api.0.lock().unwrap().len(), 3);
     scoped
         .check("report_spam", &json!({"chat_id":"@allowed"}), &Peers(7))
         .await

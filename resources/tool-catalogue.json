@@ -1638,6 +1638,7 @@
         "refresh": { "type": "boolean", "default": false },
         "account": { "type": ["string", "null"], "default": null }
       },
+      "required": [],
       "additionalProperties": false
     },
     "annotations": {

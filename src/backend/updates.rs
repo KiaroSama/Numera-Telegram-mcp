@@ -620,7 +620,6 @@ pub(super) async fn run_with_secret(
                             {
                                 tracing::info!(
                                     operation = "secret_ingress_compacted",
-                                    compacted_batches = compacted,
                                     "Compacted applied secret-chat ingress batches"
                                 );
                             }

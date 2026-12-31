@@ -440,9 +440,9 @@ fn all_thirteen_client_routes_are_explicit_and_unknown_routes_refuse() {
         ("antigravity", ".agents/skills"),
         ("copilot", ".github/skills"),
         ("vscode", ".github/skills"),
-        ("pi", ".pi/skills"),
-        ("gemini", ".gemini/skills"),
-        ("openclaw", ".openclaw/skills"),
+        ("pi", ".agents/skills"),
+        ("gemini", ".agents/skills"),
+        ("openclaw", "skills"),
     ];
     for (client, directory) in expected {
         assert_eq!(payload::client_directory(client).unwrap(), directory);

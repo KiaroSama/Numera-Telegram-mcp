@@ -342,7 +342,10 @@ fn restore_inherited_dacl(path: &Path) {
         )
     };
     if status != 0 {
-        tracing::debug!(status, "Could not restore inherited DACL on published file");
+        tracing::debug!(
+            operation = "restore_inherited_dacl_failed",
+            "Could not restore inherited DACL on published file"
+        );
     }
 }
 #[cfg(unix)]

@@ -178,7 +178,9 @@ mod tests {
                 })
             )
             .ok(),
-            Some(json!({"chat_id":7,"message":"test","seconds":604800,"parse_mode":null}))
+            Some(
+                json!({"chat_id":7,"message":"test","seconds":604800,"parse_mode":null,"reply_to_message_id":null,"silent":false,"no_webpage":false}),
+            )
         );
     }
 }

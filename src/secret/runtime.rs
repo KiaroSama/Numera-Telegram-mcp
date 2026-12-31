@@ -719,13 +719,15 @@ impl Prepared {
             Ok(compacted) if compacted > 0 => {
                 tracing::info!(
                     operation = "secret_ingress_compacted",
-                    compacted_batches = compacted,
                     "Compacted applied secret-chat ingress batches on startup"
                 );
             }
             Ok(_) => {}
-            Err(error) => {
-                tracing::debug!(%error, "Startup secret-chat ingress compaction skipped");
+            Err(_) => {
+                tracing::debug!(
+                    operation = "secret_ingress_compaction_skipped",
+                    "Startup secret-chat ingress compaction skipped"
+                );
             }
         }
         Ok(runtime)

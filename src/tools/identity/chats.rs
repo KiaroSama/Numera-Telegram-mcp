@@ -249,17 +249,8 @@ pub async fn dialog_list_with_policy(
     let mut consumed = 0_i64;
     let mut rows = Vec::new();
     let mut has_more = false;
-    let filtering = name != "get_chats"
-        && (!string(a, "chat_type", "")?.is_empty()
-            || boolean(a, "unread_only", false)?
-            || boolean(a, "unmuted_only", false)?
-            || archived.is_some());
     for _ in 0..1002 {
-        let req_limit = if filtering {
-            100
-        } else {
-            (offset + size - consumed).min(100)
-        };
+        let req_limit = (offset + size - consumed).min(100);
         request["limit"] = json!(req_limit);
         let result = api.invoke("messages.getDialogs", request.clone()).await?;
         let ds = result

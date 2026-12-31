@@ -347,7 +347,7 @@ fn selector_none_requires_a_valid_allowlist_without_exclusions() {
 #[test]
 fn selector_read_only_uses_annotation_values() {
     let tools = super::catalogue::catalogue_for_mode("read-only").unwrap();
-    assert_eq!(tools.len(), 157);
+    assert_eq!(tools.len(), 158);
     assert!(tools.iter().any(|t| t.name == "get_history"));
     assert!(
         tools

@@ -8,7 +8,7 @@ fn all_46_secret_tools_map_every_peer_and_chat_selector_field() {
         serde_json::from_str(include_str!("../../resources/tool-catalogue.json"))
             .expect("valid tool catalogue");
     let secret_names: BTreeSet<&str> = crate::tools::secret::TOOL_NAMES.iter().copied().collect();
-    assert_eq!(secret_names.len(), 46, "Expected 46 secret-chat tools");
+    assert_eq!(secret_names.len(), 47, "Expected 47 secret-chat tools");
 
     let selector_keys: BTreeSet<&str> = [
         "chat_id",

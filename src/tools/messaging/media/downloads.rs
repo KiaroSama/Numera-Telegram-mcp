@@ -38,6 +38,7 @@ pub fn download_location(media: &Value) -> Result<Value> {
                         matches!(s["_"].as_str(), Some("photoSize" | "photoSizeProgressive"))
                     })
                     .max_by_key(|s| s["w"].as_u64().unwrap_or(0) * s["h"].as_u64().unwrap_or(0))
+                    .or_else(|| list.iter().rfind(|s| s["type"].is_string()))
                     .and_then(|s| s["type"].as_str())
             })
             .unwrap_or("w")
