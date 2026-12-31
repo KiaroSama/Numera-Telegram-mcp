@@ -51,7 +51,7 @@ fn all_46_secret_tools_map_every_peer_and_chat_selector_field() {
             }
         }
     }
-    assert_eq!(matched, 46, "All 46 secret tools must appear in catalogue");
+    assert_eq!(matched, 47, "All 47 secret tools must appear in catalogue");
 }
 
 #[test]
