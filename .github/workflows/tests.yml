@@ -334,7 +334,7 @@ jobs:
       - name: Run all native tests with coverage instrumentation
         shell: pwsh
         run: |
-          $coverageArguments = @('llvm-cov', 'nextest', '--locked', '--all-features', '--profile', 'ci', '--no-report')
+          $coverageArguments = @('llvm-cov', 'nextest', '--locked', '--workspace', '--all-features', '--profile', 'ci', '--no-report')
           if ($IsWindows) {
             # llvm-cov0.9.1's wrapper does not expand Cargo1.100 @argfiles.
             # Official fix: https://github.com/taiki-e/cargo-llvm-cov/pull/533
@@ -554,7 +554,7 @@ jobs:
       - name: Run the whole native suite with rendering required
         shell: pwsh
         run: |
-          $coverageArguments = @('llvm-cov', 'nextest', '--locked', '--all-features', '--profile', 'ci', '--no-report')
+          $coverageArguments = @('llvm-cov', 'nextest', '--locked', '--workspace', '--all-features', '--profile', 'ci', '--no-report')
           if ($IsWindows) {
             # llvm-cov0.9.1's wrapper does not expand Cargo1.100 @argfiles.
             # Official fix: https://github.com/taiki-e/cargo-llvm-cov/pull/533
