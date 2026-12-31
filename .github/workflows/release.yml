@@ -219,7 +219,7 @@ jobs:
             }
             $untrustedRoot = [ComponentModel.Win32Exception]::new([int]0x800B0109).Message
             $binary = 'release-package/bin/Numera-Telegram-mcp.exe'
-            & $signtool sign /fd SHA256 /s My /sha1 $cert.Thumbprint /tr https://timestamp.digicert.com /td SHA256 $binary *> $null
+            & $signtool sign /fd SHA256 /s My /sha1 $cert.Thumbprint /tr http://timestamp.digicert.com /td SHA256 $binary *> $null
             if ($LASTEXITCODE -ne 0) { throw "Authenticode signing or timestamping failed: Numera-Telegram-mcp." }
             $signature = Get-AuthenticodeSignature -LiteralPath $binary
             $valid = $signature.Status -eq 'Valid' -or
