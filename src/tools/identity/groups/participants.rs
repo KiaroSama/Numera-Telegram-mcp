@@ -111,7 +111,10 @@ pub(super) async fn list(api: &dyn Telegram, name: &str, a: &Value) -> Result<Va
             let user = r
                 .get("users")
                 .and_then(Value::as_array)
-                .and_then(|xs| xs.iter().find(|u| u["id"] == participant["user_id"]))
+                .and_then(|xs| {
+                    xs.iter()
+                        .find(|u| crate::args::same_id(&u["id"], &participant["user_id"]))
+                })
                 .context("Participant page is missing a required user")?;
             records.push(described(user, participant)?);
         }
@@ -146,19 +149,24 @@ pub(super) async fn list(api: &dyn Telegram, name: &str, a: &Value) -> Result<Va
                 let user = response
                     .get("users")
                     .and_then(Value::as_array)
-                    .and_then(|xs| xs.iter().find(|u| u["id"] == participant["user_id"]))
+                    .and_then(|xs| {
+                        xs.iter()
+                            .find(|u| crate::args::same_id(&u["id"], &participant["user_id"]))
+                    })
                     .context("Admin page is missing a required user")?;
                 all.push(described(user, &participant)?);
             }
         }
-        if count < size as usize {
+        let offset_now = int(&request, "offset", 0)? as usize;
+        let total = response["count"].as_i64().unwrap_or(0) as usize;
+        if count == 0 || (total > 0 && (offset_now + count) >= total) {
             complete = true;
             break;
         }
         if all.len() == before {
             break;
         }
-        request["offset"] = json!(int(&request, "offset", 0)? + size);
+        request["offset"] = json!(offset_now + count);
     }
     Ok(json!({"results":all,"complete":complete,"untrusted_content":true}))
 }

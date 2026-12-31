@@ -132,23 +132,25 @@ pub(super) fn prepare_outgoing_media(
         if options.metadata.duration == Some(0) {
             options.metadata.duration = None;
         }
-        if let Some(meta) = sniff_audio_file_metadata(file_path) {
+        if let Some(mut meta) = sniff_audio_file_metadata(file_path) {
             if options.metadata.duration.is_none() {
                 options.metadata.duration = meta.duration.filter(|&d| d > 0);
             }
             if is_blank_meta(&options.metadata.title) {
                 options.metadata.title = meta
                     .title
+                    .take()
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
             }
             if is_blank_meta(&options.metadata.performer) {
                 options.metadata.performer = meta
                     .performer
+                    .take()
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
             }
-            audio_cover_art = meta.cover_art;
+            audio_cover_art = meta.cover_art.take();
         }
         if (options.metadata.duration.is_none()
             || is_blank_meta(&options.metadata.title)

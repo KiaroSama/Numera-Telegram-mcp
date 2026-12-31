@@ -164,13 +164,7 @@ impl AccessPolicy {
             return Ok(self.clone());
         }
         // These handlers authorize each resolved checkpoint or joined community.
-        if matches!(
-            name,
-            "get_messages_after_batch"
-                | "get_community_chats"
-                | "list_communities"
-                | "list_my_communities"
-        ) {
+        if name == "get_messages_after_batch" {
             return Ok(self.clone());
         }
         if name == "report_spam" {
@@ -202,6 +196,20 @@ impl AccessPolicy {
                     scoped.blocked.insert(id);
                 }
             }
+        }
+        if matches!(
+            name,
+            "list_communities" | "list_my_communities" | "get_community_chats"
+        ) {
+            for (alias, entry) in &self.chats {
+                if alias.parse::<i64>().is_ok() {
+                    continue;
+                }
+                if let Ok(peer) = api.resolve_peer(&json!(format!("@{alias}"))).await {
+                    scoped.bind(marked_peer(&peer), entry);
+                }
+            }
+            return Ok(scoped);
         }
         let whole_chat_lookup = matches!(
             name,
@@ -552,9 +560,12 @@ impl AccessPolicy {
             "list_contacts"
                 | "export_contacts"
                 | "search_contacts"
+                | "list_contact_aliases"
                 | "list_chats"
                 | "get_chats"
                 | "search_chats"
+                | "search_my_chats"
+                | "search_public_chats"
                 | "get_direct_chat_by_contact"
         ) {
             for (alias, entry) in &self.chats {

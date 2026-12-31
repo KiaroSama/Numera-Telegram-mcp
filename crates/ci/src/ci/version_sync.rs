@@ -102,7 +102,10 @@ fn update_cargo_version(raw: &str, target: &str) -> (String, bool) {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             in_package = trimmed == "[package]";
-        } else if in_package && trimmed.starts_with("version =") {
+        } else if in_package
+            && let Some(rest) = trimmed.strip_prefix("version")
+            && rest.trim_start().starts_with('=')
+        {
             let desired = format!("version = \"{target}\"");
             if trimmed != desired {
                 changed = true;
@@ -115,6 +118,116 @@ fn update_cargo_version(raw: &str, target: &str) -> (String, bool) {
         out.push('\n');
     }
     (out, changed)
+}
+
+fn lock_package_version(lock: &str, name: &str) -> Result<String> {
+    let needle = format!("name = \"{name}\"");
+    for block in lock.split("[[package]]") {
+        if block.lines().any(|line| line.trim() == needle)
+            && let Some(ver) = block.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("version = \"")
+                    .and_then(|rest| rest.strip_suffix('"'))
+            })
+        {
+            return Ok(ver.to_owned());
+        }
+    }
+    bail!("Package {name} not found in Cargo.lock")
+}
+
+fn replace_markdown_badge(raw: &str, marker: &str, replacement: &str) -> (String, bool) {
+    let mut changed = false;
+    let mut out = String::with_capacity(raw.len() + 32);
+    for line in raw.lines() {
+        if line.contains(marker) && line.trim_start().starts_with("[![") {
+            if line != replacement {
+                changed = true;
+                out.push_str(replacement);
+            } else {
+                out.push_str(line);
+            }
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    (out, changed)
+}
+
+fn sync_readme_badges(
+    root: &Path,
+    check_only: bool,
+    drifted: &mut Vec<&'static str>,
+) -> Result<()> {
+    let readme_path = root.join("README.md");
+    let lock_path = root.join("Cargo.lock");
+    let tl_path = root.join("resources/tl-schema.json");
+    let cat_path = root.join("resources/tool-catalogue.json");
+    if !(readme_path.exists() && lock_path.exists() && tl_path.exists() && cat_path.exists()) {
+        return Ok(());
+    }
+    let lock = fs::read_to_string(&lock_path).context("Cannot read Cargo.lock")?;
+    let grammers_ver = lock_package_version(&lock, "grammers-tl-types")?;
+    let secret_ver = lock_package_version(&lock, "numera-grammers-secret-chat")?;
+    let tl: Value = serde_json::from_str(&fs::read_to_string(&tl_path)?)
+        .context("Invalid JSON in resources/tl-schema.json")?;
+    let layer = tl
+        .get("layer")
+        .and_then(Value::as_u64)
+        .context("Missing numeric layer in resources/tl-schema.json")?;
+    let cat: Value = serde_json::from_str(&fs::read_to_string(&cat_path)?)
+        .context("Invalid JSON in resources/tool-catalogue.json")?;
+    let tool_count = cat
+        .as_array()
+        .or_else(|| cat.get("tools").and_then(Value::as_array))
+        .context("Invalid tool list in resources/tool-catalogue.json")?
+        .len();
+
+    let mut readme = fs::read_to_string(&readme_path).context("Cannot read README.md")?;
+    let mut changed = false;
+    let specs = [
+        (
+            "https://img.shields.io/badge/tools-",
+            format!(
+                "[![{tool_count} native MCP tools](https://img.shields.io/badge/tools-{tool_count}%20native-7c3aed?style=flat-square)](docs/api-coverage.md)"
+            ),
+        ),
+        (
+            "https://img.shields.io/badge/grammers-",
+            format!(
+                "[![grammers {grammers_ver} layer {layer}](https://img.shields.io/badge/grammers-{grammers_ver}%20%7C%20layer%20{layer}-059669?style=flat-square)](https://codeberg.org/Lonami/grammers)"
+            ),
+        ),
+        (
+            "https://img.shields.io/badge/secret--chat-",
+            format!(
+                "[![Numera Grammers Secret Chat v{secret_ver}](https://img.shields.io/badge/secret--chat-v{secret_ver}-d97706?style=flat-square)](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v{secret_ver})"
+            ),
+        ),
+    ];
+    for (marker, replacement) in specs {
+        ensure!(
+            readme.contains(marker),
+            "README.md missing required badge marker: {marker}"
+        );
+        let (updated, c) = replace_markdown_badge(&readme, marker, &replacement);
+        if c {
+            readme = updated;
+            changed = true;
+        }
+    }
+    if changed {
+        if check_only {
+            drifted.push("README.md");
+        } else {
+            fs::write(&readme_path, readme.as_bytes()).context("Failed writing README.md")?;
+            println!(
+                "synced README.md badges -> tools={tool_count}, grammers={grammers_ver}/L{layer}, secret-chat=v{secret_ver}"
+            );
+        }
+    }
+    Ok(())
 }
 
 pub fn run(check_only: bool) -> Result<()> {
@@ -159,6 +272,7 @@ pub fn run_in(root: &Path, check_only: bool) -> Result<()> {
             }
         }
     }
+    sync_readme_badges(root, check_only, &mut drifted)?;
     if check_only && !drifted.is_empty() {
         bail!(
             "Manifest version drift detected (expected {version}): {}",
@@ -166,7 +280,10 @@ pub fn run_in(root: &Path, check_only: bool) -> Result<()> {
         );
     }
     if check_only {
-        println!("All {} manifests match version {version}.", MANIFESTS.len());
+        println!(
+            "All {} manifests (and README badges) match version {version}.",
+            MANIFESTS.len()
+        );
     }
     Ok(())
 }
@@ -191,9 +308,30 @@ mod tests {
             } else if rel.ends_with(".yaml") {
                 fs::write(&p, "name: x\nversion: 1.0.0\n").unwrap();
             } else {
-                fs::write(&p, "[package]\nname = \"ci\"\nversion = \"1.0.0\"\n").unwrap();
+                fs::write(&p, "[package]\nname = \"ci\"\nversion=\"1.0.0\"\n").unwrap();
             }
         }
+        fs::create_dir_all(tmp.path().join("resources")).unwrap();
+        fs::write(
+            tmp.path().join("Cargo.lock"),
+            "[[package]]\nname = \"grammers-tl-types\"\nversion = \"0.12.0\"\n[[package]]\nname = \"numera-grammers-secret-chat\"\nversion = \"1.2.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.path().join("resources/tl-schema.json"),
+            "{\"layer\":237}\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.path().join("resources/tool-catalogue.json"),
+            "[{\"name\":\"a\"},{\"name\":\"b\"}]\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.path().join("README.md"),
+            "[![1 native MCP tools](https://img.shields.io/badge/tools-1%20native-7c3aed?style=flat-square)](docs/api-coverage.md)\n[![old](https://img.shields.io/badge/grammers-0.1.0-059669?style=flat-square)](https://example.com)\n[![old](https://img.shields.io/badge/secret--chat-v0.1.0-d97706?style=flat-square)](https://example.com)\n",
+        )
+        .unwrap();
         assert!(run_in(tmp.path(), true).is_err());
         run_in(tmp.path(), false).unwrap();
         run_in(tmp.path(), true).unwrap();
@@ -202,5 +340,9 @@ mod tests {
             assert!(!text.contains("\r\n"), "{rel} must use LF");
             assert!(text.contains("3.20.0"), "{rel} missing synced version");
         }
+        let readme = fs::read_to_string(tmp.path().join("README.md")).unwrap();
+        assert!(readme.contains("tools-2%20native-7c3aed"));
+        assert!(readme.contains("grammers-0.12.0%20%7C%20layer%20237-059669"));
+        assert!(readme.contains("secret--chat-v1.2.0-d97706"));
     }
 }

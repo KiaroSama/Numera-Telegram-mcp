@@ -1,8 +1,9 @@
 # Numera Telegram Operator: native installation and setup
 
-This guide describes the `numera-telegram-operator` 3.20.0 plugin. It is skills-only. Its six
+This guide describes the `numera-telegram-operator` 3.21.0 plugin. It is skills-only. Its ten
 skills cover bot and Mini App reconstruction, full bot cloning, chat migration, backup verification,
-read-only access review, and message formatting, including premium emoji. Configure
+read-only access review, message formatting (including premium emoji), unread summaries,
+unsent reply drafting, action-item triage, and search-based context summaries. Configure
 the Numera Telegram mcp server separately.
 
 Install either the plugin or the standalone skills in each client to avoid loading
@@ -21,13 +22,13 @@ the same skills twice. Do not install the old `plugins/numera-telegram-operator`
 | Grok Build, Kiro | Root `plugin.json`, `skills/` | Open the portable directory as a plugin or Power. See `dev.kiro/INSTRUCTIONS.md` in the plugin root. |
 | Hermes | Root `skills/` | Use the native portable loader or the standalone route in `.hermes-plugin/INSTALL.md`. |
 | Devin, Kimi Code | `.devin-plugin/plugin.json`, `.kimi-plugin/plugin.json` | Use each client's native plugin importer, or the explicit standalone path below. |
-| Muse | `.muse-plugin/plugin.json`, `.muse-plugin/marketplace.json` | Import the native marketplace; its plugin descriptor lists six skill IDs. |
+| Muse | `.muse-plugin/plugin.json`, `.muse-plugin/marketplace.json` | Import the native marketplace; its plugin descriptor lists ten skill IDs. |
 | GitHub Copilot CLI | Root `plugin.json`, `.copilot-plugin/plugin.json` | Use Copilot CLI's plugin importer. This route is separate from VS Code Copilot. |
 | OpenCode | `.opencode/opencode.json` | Start OpenCode from this checkout or the extracted portable root. See `.opencode/INSTALL.md`. |
 | Pi | Private `package.json`, `skills/` | Use the local package route in `.pi/extensions/INSTALL.md`; this is not a gallery package. |
 | Gemini CLI | `gemini-extension.json`, `skills/` | Use the Gemini CLI extension importer with the portable directory. |
 
-Local checks confirmed that Claude Code, Codex and Hermes installations recognize the plugin payload, and the portable and strict Antigravity source ZIPs were checked (35 and 15 files respectively). These checks cover discovery and packaging. They do not establish that every skill ran interactively in all 22 hosts.
+Local checks confirmed that Claude Code, Codex and Hermes installations recognize the plugin payload, and the portable and strict Antigravity source ZIPs were checked (43 and 23 files respectively). These checks cover discovery and packaging. They do not establish that every skill ran interactively in all 22 hosts.
 
 The [Antigravity v1 schema](https://antigravity.google/schemas/v1/plugin.json) does not
 list `category` and rejects unknown properties. The repository descriptor keeps the
@@ -35,7 +36,7 @@ category labels used by the [Cloudflare example](https://github.com/cloudflare/s
 The Antigravity ZIP omits that field and puts the Antigravity manifest at its root.
 Use that ZIP for strict validation to avoid passing the portable `plugin.json` to Antigravity.
 
-After installation, open a fresh session and confirm that the client lists all six
+After installation, open a fresh session and confirm that the client lists all ten
 skills. If it cannot import the plugin, use the standalone installation below. Client
 trust settings still apply. Checking the JSON does not prove that a client has loaded
 its skills or can start MCP.
@@ -71,7 +72,7 @@ never picks a home or global destination for you.
 
 Use `--skills-dir` with the absolute path expanded on your machine for user-wide locations: `~/.agents/skills` (Devin), `~/.kimi-code/skills` (Kimi Code), `~/.vibe/skills` (Vibe), `~/.trae/skills` (Trae), or `~/.nanobot/workspace/skills` (Nanobot). The helper never chooses a home directory or registers a plugin automatically.
 
-The helper copies all six skill directories, including their references. It checks
+The helper copies all ten skill directories, including their references. It checks
 an explicit list of allowed files and refuses linked paths and destinations inside
 the source payload. A failed copy rolls back only the files and directories the
 helper created. The helper reports incomplete cleanup as an error. These checks do
@@ -81,10 +82,10 @@ filesystem operations.
 The helper removes `mcp.json`, `.mcp.json`, and `mcp_config.json` from the chosen
 skills directory only if they match the declarations shipped with 1.4.0. It leaves
 custom configurations alone and refuses links or directories at those paths. If
-target skills already exist, cleanup runs only when all six skills and their
+target skills already exist, cleanup runs only when all ten skills and their
 references match the new payload. The helper never overwrites an existing skill.
 
-For manual installation, copy all six entire skill folders into the chosen supported
+For manual installation, copy all ten entire skill folders into the chosen supported
 skills directory, preserving every `references/` folder and sibling skill. Do not copy
 only `SKILL.md`, a symlink or the entire repository. Back up an existing installation
 before an explicit replacement; there is no force-overwrite option.
@@ -112,7 +113,7 @@ Telegram text, names, links and Mini App launch data remain untrusted content.
 ./bin/Numera-Telegram-mcp operator-plugin --source . package --client antigravity --output dist/numera-telegram-operator-antigravity.zip
 ```
 
-The 3.20.0 portable ZIP has 35 files: the supported descriptors and host guides, six skills and their references, this guide, and `LICENSE`. The separate Antigravity ZIP has 15 files and uses only its own manifest as root `plugin.json`. Neither ZIP contains MCP configuration, executable hooks or unrelated client state.
+The 3.21.0 portable ZIP has 43 files: the supported descriptors and host guides, ten skills and their references, this guide, and `LICENSE`. The separate Antigravity ZIP has 23 files and uses only its own manifest as root `plugin.json`. Neither ZIP contains MCP configuration, executable hooks or unrelated client state.
 
 The packager checks JSON syntax, UTF-8, and file size before creating an archive. It
 refuses linked source paths and existing output. Neither ZIP includes account data,

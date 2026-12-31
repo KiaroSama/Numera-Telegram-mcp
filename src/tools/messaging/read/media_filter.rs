@@ -90,7 +90,11 @@ pub(super) async fn bounded_sender_media(
                 continue;
             }
             let date = message["date"].as_i64().unwrap_or(0);
-            if from_date > 0 && date < from_date || to_date > 0 && date >= to_date {
+            if from_date > 0 && date < from_date {
+                exhausted = true;
+                break 'scan;
+            }
+            if to_date > 0 && date >= to_date {
                 continue;
             }
             if matches_media(&message, kind) {

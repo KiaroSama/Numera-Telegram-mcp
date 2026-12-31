@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "numera-telegram-operator",
   "displayName": "Numera Telegram Operator",
-  "version": "3.20.0",
+  "version": "3.21.0",
   "description": "Authorized Telegram reconstruction, bot cloning, migration, backup, access review and formatting workflows.",
   "compat": {
     "source": "native",
@@ -33,6 +33,22 @@
       {
         "id": "bot-clone",
         "path": "skills/bot-clone/SKILL.md"
+      },
+      {
+        "id": "summarize-latest-unread",
+        "path": "skills/summarize-latest-unread/SKILL.md"
+      },
+      {
+        "id": "draft-replies-without-sending",
+        "path": "skills/draft-replies-without-sending/SKILL.md"
+      },
+      {
+        "id": "triage-and-action-items",
+        "path": "skills/triage-and-action-items/SKILL.md"
+      },
+      {
+        "id": "search-chat-and-summarize-context",
+        "path": "skills/search-chat-and-summarize-context/SKILL.md"
       }
     ]
   }

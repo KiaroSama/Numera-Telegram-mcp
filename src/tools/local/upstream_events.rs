@@ -185,8 +185,15 @@ async fn history_page(
         })
         .collect::<Vec<_>>();
     messages.sort_by_key(|message| integer_id(&message["id"]).unwrap_or(0));
-    let mut payload = json!({"chat_id":chat_id,"chat_type":chat_kind(peer,&result),"messages":messages,"has_more":fetched.len() as i64>=limit,"next_after_id":next,"topic_id":topic,"untrusted_content":true});
-    if include_titles && is_forum(peer, &result) {
+    let is_forum_chat = is_forum(peer, &result);
+    if topic == Some(1) {
+        ensure!(
+            is_forum_chat,
+            "topic_id=1 is only valid for forum supergroups"
+        );
+    }
+    let mut payload = json!({"chat_id":chat_id,"chat_type":chat_kind(peer,&result),"messages":messages,"has_more":after.is_some() && fetched.len() as i64>=limit,"next_after_id":next,"topic_id":topic,"untrusted_content":true});
+    if include_titles && is_forum_chat {
         let topics = messages
             .iter()
             .filter_map(|record| record["topic"].as_i64())
@@ -269,14 +276,17 @@ fn checkpoints(input: &Value) -> Result<Vec<Checkpoint<'_>>> {
         let key = crate::state::normalize_key(&selector);
         ensure!(!key.is_empty(), "chat_id cannot be blank");
         let key = key.parse::<i64>().map_or(key, |id| id.to_string());
-        ensure!(seen.insert(key), "Checkpoints must have unique chats");
         for field in ["after_id", "topic_id"] {
             ensure!(
-                item.get(field).is_none_or(Value::is_i64),
+                item.get(field).is_none_or(|v| v.is_null() || v.is_i64()),
                 "{field} must be an integer"
             );
         }
         let (after, topic) = history_ids(item)?;
+        ensure!(
+            seen.insert(format!("{key}:{}", topic.unwrap_or(0))),
+            "Checkpoints must have unique (chat, topic) pairs"
+        );
         checkpoints.push(Checkpoint {
             input: item,
             selector,
@@ -430,28 +440,47 @@ fn chat_kind(peer: &Value, result: &Value) -> &'static str {
 
 pub(crate) fn message_record(message: &Value, result: &Value, peer: &Value, media: bool) -> Value {
     let sender_id = marked_peer(&message["from_id"]);
-    let sender = result["users"]
-        .as_array()
-        .and_then(|users| {
-            users.iter().find(|user| {
-                sender_id
-                    .as_ref()
-                    .is_some_and(|id| crate::state::normalize_key(&user["id"]) == *id)
+    let sender = if matches!(
+        message["from_id"]["_"].as_str(),
+        Some("peerChannel" | "peerChat")
+    ) {
+        let raw_id = message["from_id"]
+            .get("channel_id")
+            .or_else(|| message["from_id"].get("chat_id"));
+        result["chats"]
+            .as_array()
+            .and_then(|chats| {
+                chats
+                    .iter()
+                    .find(|chat| raw_id.is_some_and(|id| crate::args::same_id(&chat["id"], id)))
             })
-        })
-        .map(|user| {
-            let name = [user["first_name"].as_str(), user["last_name"].as_str()]
-                .into_iter()
-                .flatten()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if name.is_empty() {
-                "Deleted Account".to_owned()
-            } else {
-                name
-            }
-        });
+            .and_then(|chat| chat["title"].as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        result["users"]
+            .as_array()
+            .and_then(|users| {
+                users.iter().find(|user| {
+                    sender_id
+                        .as_ref()
+                        .is_some_and(|id| crate::state::normalize_key(&user["id"]) == *id)
+                })
+            })
+            .map(|user| {
+                let name = [user["first_name"].as_str(), user["last_name"].as_str()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if name.is_empty() {
+                    "Deleted Account".to_owned()
+                } else {
+                    name
+                }
+            })
+    };
     let mut record = message.clone();
     if !record.is_object() {
         return json!({"error":"invalid_message_record"});

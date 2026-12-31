@@ -42,6 +42,14 @@ pub fn limit(args: &Value, key: &str, default: i64, max: i64) -> Result<i64> {
 pub async fn peer(api: &dyn Telegram, args: &Value, key: &str) -> Result<Value> {
     api.resolve_peer(required(args, key)?).await
 }
+pub fn json_i64(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+}
+pub fn same_id(a: &Value, b: &Value) -> bool {
+    a == b || json_i64(a).zip(json_i64(b)).is_some_and(|(x, y)| x == y)
+}
 pub fn random_id() -> Value {
     json!(rand::random::<i64>().to_string())
 }

@@ -40,6 +40,9 @@ async fn list(api: &dyn Telegram, p: &Value, source: &str, limit: i64) -> Result
                 .get("photo")
                 .or_else(|| message["action"].get("photo"))?
                 .clone();
+            if photo["_"] == "photoEmpty" {
+                return None;
+            }
             if source == "messages" {
                 photo["message_id"] = message["id"].clone();
                 photo["caption"] = message["message"].clone();
@@ -72,15 +75,18 @@ fn photo_key(photo: &Value) -> &Value {
 fn location(photo: &Value, thumbnail: bool) -> Result<Value> {
     let mut location = downloads::download_location(photo)?;
     if thumbnail {
-        let size = photo["sizes"]
+        let sizes: Vec<_> = photo["sizes"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|s| {
-                matches!(s["_"].as_str(), Some("photoSize" | "photoSizeProgressive"))
-                    && s["w"].as_u64().is_some_and(|w| (1..=320).contains(&w))
-            })
+            .filter(|s| matches!(s["_"].as_str(), Some("photoSize" | "photoSizeProgressive")))
+            .collect();
+        let size = sizes
+            .iter()
+            .copied()
+            .filter(|s| s["w"].as_u64().is_some_and(|w| (1..=320).contains(&w)))
             .max_by_key(|s| s["w"].as_u64())
+            .or_else(|| sizes.into_iter().min_by_key(|s| s["w"].as_u64()))
             .context("No bounded photo thumbnail is available")?;
         location["thumb_size"] = size["type"].clone();
     }

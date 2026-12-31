@@ -513,6 +513,9 @@ impl Safeguard {
                 .wait_detailed(tool, args, fingerprint, reasons, &lines, allow_always)
                 .await?;
             if !outcome.may_fall_through() {
+                if outcome == ChannelOutcome::TimedOut {
+                    crate::metrics::inc_approval_timeouts();
+                }
                 return Ok(outcome);
             }
         }

@@ -50,9 +50,9 @@ async fn view_in(api: &dyn Telegram, state: &State, a: &Value) -> Result<Value> 
         let chat = details["chats"]
             .as_array()
             .and_then(|chats| {
-                chats
-                    .iter()
-                    .find(|chat| chat["_"] == "channel" && chat["id"] == peer["channel_id"])
+                chats.iter().find(|chat| {
+                    chat["_"] == "channel" && args::same_id(&chat["id"], &peer["channel_id"])
+                })
             })
             .context("Cannot verify the video's channel protection settings")?;
         ensure!(

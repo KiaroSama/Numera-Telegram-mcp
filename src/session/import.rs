@@ -113,7 +113,7 @@ fn validate_unchanged(path: &Path, source_metadata: &std::fs::Metadata) -> Resul
     let current_metadata =
         std::fs::symlink_metadata(path).context("Legacy session path changed during import")?;
     ensure!(
-        !current_metadata.file_type().is_symlink()
+        !crate::fs_private::is_reparse_or_symlink(&current_metadata)
             && current_metadata.len() == source_metadata.len()
             && current_metadata.modified().ok() == source_metadata.modified().ok(),
         "Legacy session changed during import; stop the legacy server and retry"
@@ -177,7 +177,7 @@ fn validate_source(path: &Path) -> Result<std::fs::File> {
         match std::fs::symlink_metadata(Path::new(&sidecar)) {
             Ok(meta) => {
                 ensure!(
-                    meta.is_file() && !meta.file_type().is_symlink(),
+                    meta.is_file() && !crate::fs_private::is_reparse_or_symlink(&meta),
                     "Legacy session sidecar is not a regular file"
                 );
                 ensure!(

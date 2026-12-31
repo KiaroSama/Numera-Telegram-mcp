@@ -68,7 +68,7 @@ pub(super) fn recover_unlocked(state: &State, config: Option<&ConfigWriteGuard>)
             .path
             .symlink_metadata()
             .context("Account configuration is missing; retain its journal")?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
+        if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
             bail!("Account configuration is not a regular file");
         }
         let key = plan["key"]

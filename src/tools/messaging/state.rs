@@ -19,6 +19,8 @@ pub async fn call(api: &dyn Telegram, name: &str, a: &Value) -> Option<Result<Va
         | "set_default_send_as"
         | "list_calls" => Some(run(api, name, a).await),
         "send_typing" => Some(typing::run(api, a).await),
+        "show_chat_status" => Some(typing::show_chat_status(api, a).await),
+        "send_like_human" => Some(typing::send_like_human(api, a).await),
         "set_chat_ai_style" => Some(set_ai_style(api, a).await),
         _ => None,
     }
@@ -115,6 +117,7 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                         if offset==0{return Ok(json!({"completed":true,"passes":pass,"result":last}))}
                         ensure!(offset>0,"Unpin response has an invalid continuation offset");
                     },
+                    Ok(Err(err)) if last.is_null() => return Err(err),
                     _=>return Ok(json!({"completed":false,"passes":pass,"result":last,"outcome":"Unpin continuation failed or timed out; the current batch may have completed. Inspect pins before retrying."})),
                 }
             }
@@ -199,7 +202,11 @@ async fn calls(api: &dyn Telegram, a: &Value) -> Result<Value> {
             let identity = message["peer_id"]["user_id"].clone();
             let user = response["users"]
                 .as_array()
-                .and_then(|users| users.iter().find(|user| user["id"] == identity))
+                .and_then(|users| {
+                    users
+                        .iter()
+                        .find(|user| args::same_id(&user["id"], &identity))
+                })
                 .cloned()
                 .unwrap_or(json!({"id":identity}));
             let name = [

@@ -52,8 +52,38 @@ pub(super) async fn read(
         let Ok(page) = timeout_at(deadline, api.invoke(method, request.clone())).await else {
             break;
         };
-        answer = super::projection::link_page(page?);
-        let page = answer["messages"]
+        let next_answer = super::projection::link_page(page?);
+        if answer.get("chats").is_none() && next_answer.get("chats").is_some() {
+            answer["chats"] = next_answer["chats"].clone();
+        } else if let (Some(dst), Some(src)) = (
+            answer.get_mut("chats").and_then(Value::as_array_mut),
+            next_answer.get("chats").and_then(Value::as_array),
+        ) {
+            for item in src {
+                if !dst
+                    .iter()
+                    .any(|existing| crate::args::same_id(&existing["id"], &item["id"]))
+                {
+                    dst.push(item.clone());
+                }
+            }
+        }
+        if answer.get("users").is_none() && next_answer.get("users").is_some() {
+            answer["users"] = next_answer["users"].clone();
+        } else if let (Some(dst), Some(src)) = (
+            answer.get_mut("users").and_then(Value::as_array_mut),
+            next_answer.get("users").and_then(Value::as_array),
+        ) {
+            for item in src {
+                if !dst
+                    .iter()
+                    .any(|existing| crate::args::same_id(&existing["id"], &item["id"]))
+                {
+                    dst.push(item.clone());
+                }
+            }
+        }
+        let page = next_answer["messages"]
             .as_array()
             .context("Telegram returned no message page")?;
         if page.is_empty() {

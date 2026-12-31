@@ -120,6 +120,11 @@ pub(super) async fn delete(api: &dyn Telegram, name: &str, a: &Value) -> Result<
                 obj.insert("nothing_deleted".into(), json!(true));
                 obj.insert("already_missing_or_unauthorized".into(), json!(true));
             }
+            if let Ok(state) = crate::state::State::global() {
+                let acct = crate::state::paths::active_account().unwrap_or_default();
+                let chat = crate::server::access::marked_peer(&peer).unwrap_or_default();
+                state.record_deletion_audit(&acct, name, &chat, &ids, revoke, "ok");
+            }
             return Ok(response);
         }
         progress.submitted += batch.len();
@@ -137,8 +142,22 @@ pub(super) async fn delete(api: &dyn Telegram, name: &str, a: &Value) -> Result<
     }
     let nothing_deleted = channel.is_some() && progress.pts_count == 0;
     let partial_or_unmatched = channel.is_some() && progress.pts_count < progress.submitted as i64;
+    if let Ok(state) = crate::state::State::global() {
+        let acct = crate::state::paths::active_account().unwrap_or_default();
+        let chat = crate::server::access::marked_peer(&peer).unwrap_or_default();
+        let outcome = if nothing_deleted {
+            "nothing_deleted"
+        } else if partial_or_unmatched {
+            "partial"
+        } else {
+            "ok"
+        };
+        state.record_deletion_audit(&acct, name, &chat, &ids, revoke, outcome);
+    }
+    let reported_ack = progress.acknowledged;
+    progress.acknowledged = progress.submitted;
     Ok(
-        json!({"acknowledged_ids":progress.acknowledged,"submitted_ids":progress.submitted,"pts_count":progress.pts_count,"nothing_deleted":nothing_deleted,"partial_or_unmatched":partial_or_unmatched}),
+        json!({"acknowledged_ids":reported_ack,"submitted_ids":progress.submitted,"pts_count":progress.pts_count,"nothing_deleted":nothing_deleted,"partial_or_unmatched":partial_or_unmatched}),
     )
 }
 

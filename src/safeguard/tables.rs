@@ -50,6 +50,7 @@ pub const GATED: &[&str] = &[
     "promote_admin_group",
     "promote_admin",
     "reject_community_link_request",
+    "resolve_join_requests",
     "remove_chat_from_community",
     "remove_member_exception",
     "remove_saved_sound",
@@ -87,6 +88,7 @@ pub const GATED: &[&str] = &[
     "acknowledge_secret_delivery",
     "check_secret_custody",
     "clear_secret_history",
+    "retire_paused_secret_chat_ingress",
     "close_secret_chat",
     "configure_secret_backend",
     "delete_saved_secret_messages",
@@ -114,6 +116,7 @@ pub const SEEN_SIGNAL: &[&str] = &[
     "send_secret_screenshot_notification",
     "send_secret_typing",
     "send_typing",
+    "show_chat_status",
 ];
 
 pub const SEND: &[&str] = &[
@@ -133,6 +136,7 @@ pub const SEND: &[&str] = &[
     "send_file",
     "send_gif",
     "send_inline_result",
+    "send_like_human",
     "send_message",
     "send_quick_reply",
     "send_scheduled_message",

@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 use std::{
     collections::HashSet,
     sync::{Arc, LazyLock, Mutex},
@@ -41,6 +42,71 @@ impl Drop for Clear {
         }
     }
 }
+/// Map a human-readable status action name to its Telegram `SendMessageAction` TL object (Chigwell #728).
+pub(super) fn typing_action_tl(name: &str) -> Result<Value> {
+    let kind = match name.trim().to_ascii_lowercase().as_str() {
+        "typing" => "sendMessageTypingAction",
+        "record_audio" | "recording_voice" => "sendMessageRecordAudioAction",
+        "record_video" | "recording_video" => "sendMessageRecordVideoAction",
+        "record_round" | "recording_round" => "sendMessageRecordRoundAction",
+        "upload_photo" | "uploading_photo" => "sendMessageUploadPhotoAction",
+        "upload_video" | "uploading_video" => "sendMessageUploadVideoAction",
+        "upload_audio" | "uploading_audio" => "sendMessageUploadAudioAction",
+        "upload_document" | "uploading_document" => "sendMessageUploadDocumentAction",
+        "choose_sticker" => "sendMessageChooseStickerAction",
+        "cancel" => "sendMessageCancelAction",
+        other => anyhow::bail!("Unsupported chat status action: {other}"),
+    };
+    Ok(json!({"_": kind}))
+}
+
+/// Sends a message after a bounded typing indicator delay (`1..=10s`, Chigwell #728).
+pub(super) async fn send_like_human(api: &dyn Telegram, a: &Value) -> Result<Value> {
+    let text = args::text(a, "message")?;
+    let seconds = a
+        .get("typing_seconds")
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| (text.chars().count() as f64 / 12.0).clamp(1.0, 5.0));
+    ensure!(
+        seconds.is_finite() && (0.5..=10.0).contains(&seconds),
+        "typing_seconds must be between 0.5 and 10"
+    );
+    let mut typing_args = json!({
+        "chat_id": a["chat_id"],
+        "seconds": seconds,
+    });
+    if let Some(topic) = a.get("topic_id").filter(|v| !v.is_null()) {
+        typing_args["topic_id"] = topic.clone();
+    }
+    if let Some(acc) = a.get("account").filter(|v| !v.is_null()) {
+        typing_args["account"] = acc.clone();
+    }
+    let _ = run(api, &typing_args).await?;
+    super::super::write::call(api, "send_message", a)
+        .await
+        .context("send_message handler unavailable")?
+}
+
+pub(super) async fn show_chat_status(api: &dyn Telegram, a: &Value) -> Result<Value> {
+    let action_name = a.get("action").and_then(Value::as_str).unwrap_or("typing");
+    let action_tl = typing_action_tl(action_name)?;
+    let peer = args::peer(api, a, "chat_id").await?;
+    let topic = a
+        .get("topic_id")
+        .filter(|v| !v.is_null())
+        .map(|_| args::integer(a, "topic_id", 0))
+        .transpose()?;
+    let mut req = json!({"peer": peer, "action": action_tl});
+    if let Some(t) = topic.filter(|&t| t > 0) {
+        req["top_msg_id"] = json!(t);
+    }
+    let ok = api.invoke("messages.setTyping", req).await?;
+    Ok(json!({
+        "shown": action_name.trim().to_ascii_lowercase(),
+        "ok": ok == true,
+    }))
+}
+
 pub(super) async fn run(api: &dyn Telegram, a: &Value) -> Result<Value> {
     let (seconds, topic) = validate_typing(a)?;
     let peer = args::peer(api, a, "chat_id").await?;

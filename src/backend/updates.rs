@@ -100,7 +100,16 @@ fn context_parts(
             .to_string(),
         chat_type,
         forum,
-        username: peer.and_then(Peer::username).map(str::to_owned),
+        username: peer.and_then(|p| {
+            p.username().map(str::to_owned).or_else(|| {
+                let extra = match p {
+                    Peer::User(u) => u.usernames(),
+                    Peer::Channel(c) => c.usernames(),
+                    Peer::Group(_) | Peer::Community(_) => Vec::new(),
+                };
+                extra.first().map(|u| (*u).to_owned())
+            })
+        }),
         name: peer.map(peer_name).unwrap_or_default(),
         bot: matches!(peer, Some(Peer::User(user)) if user.is_bot()),
         // An outgoing private message may have only InputPeerSelf's sentinel.
@@ -550,6 +559,7 @@ pub(super) async fn run_with_secret(
         return;
     };
     let mut deferral_log = ReplayDeferralLogGate::default();
+    let mut last_compaction: Option<std::time::Instant> = None;
     let mut cached_policy = policy::CachedUpdatePolicy::new();
     loop {
         let (batch, users, chats) = match read_batch(&mut stream, &session).await {
@@ -594,7 +604,28 @@ pub(super) async fn run_with_secret(
             .await?;
             if let Some(active) = secret.active_runtime() {
                 match active.manager().drain_ingress().await {
-                    Ok(()) => deferral_log.clear_account(&account),
+                    Ok(()) => {
+                        deferral_log.clear_account(&account);
+                        let should_check = last_compaction
+                            .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(300));
+                        if should_check
+                            && active
+                                .manager()
+                                .ingress_diagnostics()
+                                .is_ok_and(|d| d.total_bytes >= 1_000_000)
+                        {
+                            last_compaction = Some(std::time::Instant::now());
+                            if let Ok(compacted) = active.ingress().compact_applied_batches()
+                                && compacted > 0
+                            {
+                                tracing::info!(
+                                    operation = "secret_ingress_compacted",
+                                    compacted_batches = compacted,
+                                    "Compacted applied secret-chat ingress batches"
+                                );
+                            }
+                        }
+                    }
                     Err(error) => {
                         use numera_grammers_secret_chat::error::Error;
                         let cause = match &error {

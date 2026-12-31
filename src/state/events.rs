@@ -34,6 +34,7 @@ pub struct IncomingEvent {
 struct Burst {
     event: IncomingEvent,
     first_id: String,
+    first_unflushed_id: Option<String>,
     count: u64,
     first: Instant,
     last: Instant,
@@ -198,11 +199,15 @@ impl State {
             .entry(key)
             .and_modify(|burst| {
                 burst.count = burst.count.saturating_add(1);
+                if burst.first_unflushed_id.is_none() {
+                    burst.first_unflushed_id = Some(event.message_id.clone());
+                }
                 burst.last = now;
                 burst.event = event.clone();
             })
             .or_insert_with(|| Burst {
                 first_id: event.message_id.clone(),
+                first_unflushed_id: None,
                 event,
                 count: 1,
                 first: now,
@@ -507,10 +512,22 @@ impl State {
                         .lock()
                         .map_err(|_| anyhow::anyhow!("Event journal lock is unavailable"))?;
                     for (key, msg_id, count) in committed {
-                        let matches_flushed = journal.bursts.get(&key).is_some_and(|burst| {
-                            burst.event.message_id == msg_id && burst.count == count
-                        });
-                        if matches_flushed {
+                        let remove = if let Some(burst) = journal.bursts.get_mut(&key) {
+                            if burst.event.message_id == msg_id && burst.count == count {
+                                true
+                            } else if burst.count > count {
+                                burst.count -= count;
+                                if let Some(next_first) = burst.first_unflushed_id.take() {
+                                    burst.first_id = next_first;
+                                }
+                                false
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if remove {
                             journal.bursts.remove(&key);
                         }
                         if journal.generation == generation {

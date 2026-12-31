@@ -4,8 +4,11 @@ mod batch;
 mod calls;
 mod checkpoint;
 mod external;
+mod external_save;
 mod lifecycle;
 mod media_prep;
+mod v120_bridge;
+use v120_bridge::{ingress_diagnostics_json, scope_secret_progress};
 
 use super::{
     ExportFormat, MAX_BYTES, export,
@@ -34,7 +37,7 @@ use numera_grammers_secret_chat::{
     error::Error as SecretError,
     grammers_crypto::aes::ige_encrypt,
     ingress::DurableIngress,
-    manager::{Event, SendFileOptions, StrongSecretChatManager},
+    manager::{Event, Options, SendFileOptions, StrongSecretChatManager},
     media::{FileSource, MediaReference},
     storage::Storage,
     transport::GrammersTransport,
@@ -60,6 +63,8 @@ pub struct SecretRuntime {
     acceptance: Arc<accept::Acceptance>,
     mutations: Arc<tokio::sync::Mutex<()>>,
     auto_save_lock: Arc<tokio::sync::Mutex<()>>,
+    peer_read: Arc<std::sync::Mutex<std::collections::HashMap<i32, (i32, i32)>>>,
+    peer_typing: Arc<std::sync::Mutex<std::collections::HashMap<i32, std::time::Instant>>>,
 }
 
 pub(crate) struct Prepared {
@@ -218,6 +223,9 @@ impl SecretRuntime {
     pub fn manager(&self) -> &StrongSecretChatManager {
         &self.manager
     }
+    pub fn ingress(&self) -> &Arc<DurableIngress> {
+        &self.ingress
+    }
     pub fn history(&self) -> &SecretHistory {
         &self.history
     }
@@ -268,10 +276,12 @@ impl SecretRuntime {
         file_name_override: Option<&str>,
     ) -> Result<(PathBuf, bool)> {
         let bytes = Zeroizing::new(
-            self.manager
-                .receive_file_with_limit(reference, MAX_BYTES)
-                .await
-                .map_err(|error| external::map_media_error(error, MAX_BYTES, true))?,
+            scope_secret_progress(
+                None,
+                self.manager.receive_file_with_limit(reference, MAX_BYTES),
+            )
+            .await
+            .map_err(|error| external::map_media_error(error, MAX_BYTES, true))?,
         );
         let media = {
             use grammers_tl_types::Deserializable;
@@ -568,10 +578,14 @@ impl Prepared {
             .await
             .map_err(|_| initialize(SecretError::IngressUnavailable))?
             .map_err(initialize)?;
-        let manager = StrongSecretChatManager::with_transport(
+        let manager = StrongSecretChatManager::with_transport_and_options(
             transport.clone(),
             Arc::clone(&self.ingress),
             limits,
+            Options {
+                thumbnail_provider: Some(Arc::new(v120_bridge::FfmpegThumbnailProvider)),
+                ..Default::default()
+            },
         )
         .await
         .map_err(initialize)?;
@@ -593,6 +607,8 @@ impl Prepared {
             acceptance: Arc::default(),
             mutations: Arc::new(tokio::sync::Mutex::new(())),
             auto_save_lock: Arc::new(tokio::sync::Mutex::new(())),
+            peer_read: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            peer_typing: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
         let weak = Arc::downgrade(&runtime);
         runtime
@@ -659,6 +675,35 @@ impl Prepared {
             .manager
             .on("DecryptFailed", label, calls::on_decrypt_failed)
             .map_err(register)?;
+        let peer_read = Arc::clone(&runtime.peer_read);
+        runtime
+            .manager
+            .on("MessagesRead", label, move |event| {
+                if let Event::MessagesRead {
+                    chat_id,
+                    max_date,
+                    date,
+                } = event
+                    && let Ok(mut map) = peer_read.lock()
+                {
+                    map.insert(chat_id, (max_date, date));
+                }
+                Ok(())
+            })
+            .map_err(register)?;
+        let peer_typing = Arc::clone(&runtime.peer_typing);
+        runtime
+            .manager
+            .on("PeerTyping", label, move |event| {
+                if let Event::PeerTyping { chat_id } = event
+                    && let Ok(mut map) = peer_typing.lock()
+                {
+                    map.insert(chat_id, std::time::Instant::now());
+                    tracing::debug!(chat_id, "Secret-chat peer typing");
+                }
+                Ok(())
+            })
+            .map_err(register)?;
         let pending = ingress
             .pending_batches()
             .map_err(|error| startup_error("read pending ingress batches", error))?;
@@ -669,6 +714,19 @@ impl Prepared {
         if let Err(error) = runtime.manager.start().await {
             let _ = runtime.stop().await;
             return Err(startup_error("recover durable work", error));
+        }
+        match runtime.ingress.compact_applied_batches() {
+            Ok(compacted) if compacted > 0 => {
+                tracing::info!(
+                    operation = "secret_ingress_compacted",
+                    compacted_batches = compacted,
+                    "Compacted applied secret-chat ingress batches on startup"
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::debug!(%error, "Startup secret-chat ingress compaction skipped");
+            }
         }
         Ok(runtime)
     }

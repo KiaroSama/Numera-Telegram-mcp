@@ -269,7 +269,7 @@ pub async fn download_media(
         )
     );
     let filename = crate::state::sanitize_download_filename(&filename)?;
-    let state = crate::state::State::from_environment()?;
+    let state = crate::state::State::global()?;
     let root = state.resolve_file(directory, crate::state::FileAccess::Write)?;
     let relative = super::files::prepare_relative_path(&root, &format!("{folder}/{filename}"))?;
     let destination = state.resolve_file(&root.join(&relative), crate::state::FileAccess::Write)?;

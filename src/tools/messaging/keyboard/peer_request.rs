@@ -48,7 +48,10 @@ pub(super) async fn validate(
             .await?;
         r["chats"]
             .as_array()
-            .and_then(|xs| xs.iter().find(|e| e["id"] == p["channel_id"]))
+            .and_then(|xs| {
+                xs.iter()
+                    .find(|e| args::same_id(&e["id"], &p["channel_id"]))
+            })
             .cloned()
     } else {
         ensure!(
@@ -60,7 +63,7 @@ pub(super) async fn validate(
             .await?;
         r["chats"]
             .as_array()
-            .and_then(|xs| xs.iter().find(|e| e["id"] == p["chat_id"]))
+            .and_then(|xs| xs.iter().find(|e| args::same_id(&e["id"], &p["chat_id"])))
             .cloned()
     }
     .context("Requested group or channel could not be verified")?;

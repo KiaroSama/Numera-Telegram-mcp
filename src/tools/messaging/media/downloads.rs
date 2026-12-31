@@ -32,7 +32,14 @@ pub fn download_location(media: &Value) -> Result<Value> {
         .and_then(Value::as_array);
     let thumb = if photo {
         sizes
-            .and_then(|list| list.iter().rev().find_map(|size| size["type"].as_str()))
+            .and_then(|list| {
+                list.iter()
+                    .filter(|s| {
+                        matches!(s["_"].as_str(), Some("photoSize" | "photoSizeProgressive"))
+                    })
+                    .max_by_key(|s| s["w"].as_u64().unwrap_or(0) * s["h"].as_u64().unwrap_or(0))
+                    .and_then(|s| s["type"].as_str())
+            })
             .unwrap_or("w")
     } else {
         ""
@@ -114,7 +121,7 @@ fn filename(media: &Value, mid: i64) -> String {
     let supplied = document["attributes"]
         .as_array()
         .and_then(|list| list.iter().find_map(|item| item["file_name"].as_str()));
-    let ext = if media.get("photo").is_some() {
+    let ext = if media["_"].as_str() == Some("photo") || media.get("photo").is_some() {
         "jpg"
     } else {
         crate::media_prep::mime_to_extension(
@@ -137,14 +144,23 @@ fn filename(media: &Value, mid: i64) -> String {
                 c
             }
         })
-        .take(180)
         .collect();
     let clean = clean.trim_matches('.').trim();
-    if clean.is_empty() {
-        fallback
+    let clean = if clean.chars().count() > 180 {
+        if let Some((stem, extension)) = clean.rsplit_once('.')
+            && !extension.is_empty()
+            && extension.chars().count() <= 16
+        {
+            let keep = 180usize.saturating_sub(extension.chars().count() + 1);
+            let prefix: String = stem.chars().take(keep).collect();
+            format!("{}.{extension}", prefix.trim_end_matches(['.', ' ']))
+        } else {
+            clean.chars().take(180).collect()
+        }
     } else {
         clean.to_owned()
-    }
+    };
+    if clean.is_empty() { fallback } else { clean }
 }
 pub fn destination(raw: Option<&str>, media: &Value, mid: i64) -> Result<PathBuf> {
     let state = State::global()?;
@@ -184,10 +200,13 @@ pub fn destination_in(
             .file_stem()
             .and_then(|v| v.to_str())
             .context("Invalid filename")?;
-        let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("bin");
+        let ext = path.extension().and_then(|v| v.to_str());
         for i in 1..=10000 {
-            let p =
-                state.resolve_download_file(&path.with_file_name(format!("{stem}_{i}.{ext}")))?;
+            let candidate = match ext {
+                Some(ext) if !ext.is_empty() => format!("{stem}_{i}.{ext}"),
+                _ => format!("{stem}_{i}"),
+            };
+            let p = state.resolve_download_file(&path.with_file_name(candidate))?;
             if !p.exists() {
                 return Ok(p);
             }
@@ -239,21 +258,39 @@ pub async fn run_with_state(
             .first()
             .and_then(|message| message.get("rich_message"))
             .context("This message has no rich body")?;
-        let blocks = rich["blocks"]
+        let top_blocks = rich["blocks"]
             .as_array()
             .context("The rich message contains no blocks")?;
+        let mut blocks = Vec::new();
+        fn collect_blocks<'a>(items: &'a [Value], out: &mut Vec<&'a Value>, depth: usize) {
+            if depth > 8 {
+                return;
+            }
+            for b in items {
+                out.push(b);
+                if let Some(nested) = b.get("blocks").and_then(Value::as_array) {
+                    collect_blocks(nested, out, depth + 1);
+                }
+                if let Some(nested) = b.get("items").and_then(Value::as_array) {
+                    collect_blocks(nested, out, depth + 1);
+                }
+            }
+        }
+        collect_blocks(top_blocks, &mut blocks, 0);
         let selected = if a.get("block_index").is_some_and(|v| !v.is_null()) {
             let index = args::integer(a, "block_index", -1)?;
             ensure!(index >= 0, "block_index must be nonnegative");
-            blocks
+            *blocks
                 .get(index as usize)
                 .context("block_index is outside the rich body")?
         } else {
             let media_blocks: Vec<_> = blocks
                 .iter()
+                .copied()
                 .filter(|block| {
                     block.get("photo_id").is_some_and(|v| !v.is_null())
-                        || block.get("document_id").is_some_and(|v| !v.is_null())
+                        || (block["_"].as_str() == Some("pageBlockDocument")
+                            && block.get("document_id").is_some_and(|v| !v.is_null()))
                         || block.get("video_id").is_some_and(|v| !v.is_null())
                         || block.get("audio_id").is_some_and(|v| !v.is_null())
                 })

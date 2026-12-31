@@ -1,22 +1,21 @@
 //! Per-request trusted MCP context, tool timeout budget, ordinary-choice
 //! elicitation seam, client roots query, and safe refusal wording overrides.
+#[cfg(test)]
+use super::progress::PROGRESS_MIN_INTERVAL;
+pub use super::progress::{
+    ProgressReporter, current_progress_reporter, report_progress, with_progress_reporter,
+};
 use anyhow::{Context, Result, bail};
 use rmcp::{
     Peer, RoleServer,
     model::{
-        ElicitRequestParams, ElicitationAction, ElicitationSchema, EnumSchema,
-        ProgressNotificationParam, ProgressToken, ProtocolVersion,
+        ElicitRequestParams, ElicitationAction, ElicitationSchema, EnumSchema, ProgressToken,
+        ProtocolVersion,
     },
     service::{ElicitationMode, RequestContext},
 };
 use serde_json::{Map, Value, json};
-use std::{
-    collections::BTreeMap,
-    future::Future,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 pub const DEFAULT_TOOL_TIMEOUT_SECONDS: f64 = 55.0;
 pub const DEFAULT_EXPORT_TIMEOUT_SECONDS: f64 = 120.0;
@@ -326,77 +325,6 @@ fn contains_error_token(haystack: &str, needle: &str) -> bool {
     false
 }
 
-const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(500);
-
-/// Throttled (`<= 2/s`) MCP `notifications/progress` emitter.
-/// Carries only numeric progress/total and a static stage label — never user text, IDs, or paths.
-#[derive(Clone)]
-pub struct ProgressReporter {
-    peer: Peer<RoleServer>,
-    token: ProgressToken,
-    last_sent: Arc<Mutex<Option<Instant>>>,
-}
-
-impl ProgressReporter {
-    pub fn new(peer: Peer<RoleServer>, token: ProgressToken) -> Self {
-        Self {
-            peer,
-            token,
-            last_sent: Arc::new(Mutex::new(None)),
-        }
-    }
-
-    /// Returns `true` if the throttle window allows sending a notification now.
-    fn claim_slot(&self, now: Instant, force: bool) -> bool {
-        let Ok(mut last) = self.last_sent.lock() else {
-            return false;
-        };
-        if !force
-            && let Some(prev) = *last
-            && now.duration_since(prev) < PROGRESS_MIN_INTERVAL
-        {
-            return false;
-        }
-        *last = Some(now);
-        true
-    }
-
-    pub async fn emit(&self, progress: f64, total: Option<f64>, stage: &'static str, force: bool) {
-        if !progress.is_finite() || total.is_some_and(|t| !t.is_finite() || t <= 0.0) {
-            return;
-        }
-        if !self.claim_slot(Instant::now(), force) {
-            return;
-        }
-        let mut param =
-            ProgressNotificationParam::new(self.token.clone(), progress).with_message(stage);
-        if let Some(t) = total {
-            param = param.with_total(t);
-        }
-        let _ = self.peer.notify_progress(param).await;
-    }
-}
-
-tokio::task_local! {
-    static CURRENT_PROGRESS: Option<ProgressReporter>;
-}
-
-/// Runs `future` with an optional task-local `ProgressReporter` bound.
-pub async fn with_progress_reporter<F: Future>(
-    reporter: Option<ProgressReporter>,
-    future: F,
-) -> F::Output {
-    CURRENT_PROGRESS.scope(reporter, future).await
-}
-
-/// Emits a throttled, non-sensitive numeric progress update when the caller supplied a token.
-pub async fn report_progress(progress: f64, total: Option<f64>, stage: &'static str, force: bool) {
-    let reporter = CURRENT_PROGRESS.try_with(Clone::clone).ok().flatten();
-    if let Some(reporter) = reporter {
-        reporter.emit(progress, total, stage, force).await;
-    }
-}
-
 /// Trusted per-request MCP context. Never accepts caller-supplied approval tokens
 /// or treats an ordinary-choice elicitation response as human mutation approval.
 pub struct TrustedRequestContext {
@@ -698,9 +626,9 @@ mod tests {
 
     #[test]
     fn progress_throttle_enforces_interval_and_force_bypass() {
-        let last_sent = Arc::new(Mutex::new(None));
-        let now = Instant::now();
-        let can_send = |t: Instant, force: bool| {
+        let last_sent = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let now = std::time::Instant::now();
+        let can_send = |t: std::time::Instant, force: bool| {
             let mut last = last_sent.lock().unwrap();
             if !force
                 && let Some(prev) = *last

@@ -10,7 +10,7 @@
 | `src/server/` | MCP server built on `rmcp`, sorted catalogue dispatch (`catalogue.rs`), unified `chat_id`/`secret_chat_id` alias normalization (`recipient.rs`), throttled `notifications/progress` (`request_context.rs`), embedded operator skill `prompts` (`prompts.rs`), HTTP/TLS service (`http.rs`), and stdio bridge (`bridge.rs`). |
 | `src/backend/` | Authenticated MTProto transport over `grammers` (Layer 237), split `Telegram` trait (`TelegramRpc`, `TelegramTransfer`, `TelegramIdentity`, `TelegramLifecycle`), DC-aware multi-part file uploads/downloads (`files.rs`), update loop & deferral gate (`updates.rs`), and HTML/custom-emoji parsing (`login.rs`). |
 | `src/tl/` & `src/tl_peers.rs` | Schema-validated raw TL encoding/decoding and pure peer/account-label helpers. |
-| `src/secret/` | Native MTProto 2.0 secret chats via pinned `numera-grammers-secret-chat v1.0.3`: migration backups, durable ingress, persistent encryption keys, concurrent batch sends (`batch.rs`), mixed encrypted + external-document saves (`external.rs`), and history formatting. |
+| `src/secret/` | Native MTProto 2.0 secret chats via pinned `numera-grammers-secret-chat v1.2.0`: migration backups, durable ingress, persistent encryption keys, concurrent batch sends (`batch.rs`), mixed encrypted + external-document saves (`external.rs`, `external_save.rs`), `v120_bridge.rs`, and history formatting. |
 | `src/safeguard.rs` & `src/safeguard/` | Protected owner-approval kernel (ADR 0007): untrusted-data taint tracking, approval bot, Saved Messages fallback, terminal `/pending`/`/grants`/`/folders`/`/bypass` CLI, and hard refusals. |
 | `src/tools/` | Cloud tool handlers (`advanced`, `documents`, `identity`, `local`, `messaging`, `visual`), including pure-Rust audio metadata/cover-art preparation in `messaging/media/uploads.rs`. |
 | `src/media_prep.rs` & `src/media_prep/` | Shared bounded `ffmpeg`/`ffprobe` execution, Ogg Opus voice transcoding, metadata stripping, round video notes, and Android-safe JPEG thumbnails. |
@@ -35,7 +35,7 @@
 ## Related references
 
 - [CONTEXT.md](../CONTEXT.md) — glossary and invariants
-- [docs/COMMANDS.md](COMMANDS.md) — complete 418-tool and CLI catalogue
+- [docs/COMMANDS.md](COMMANDS.md) — complete 423-tool and CLI catalogue
 - [docs/INSTALL.md](INSTALL.md) — deployment, state paths, Docker, and transcription setup
 - [docs/MIGRATION.md](MIGRATION.md) — Rust migration scope and store upgrade rules
 - [docs/adr/](adr/) — architecture decision records (0001–0007)

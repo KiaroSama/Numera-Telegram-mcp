@@ -9,11 +9,11 @@ use std::{
 
 pub fn run(directory: &Path) -> Result<()> {
     let mut lines: BTreeMap<(String, u64), bool> = BTreeMap::new();
-    let scope: CoverageScope = serde_json::from_slice(&fs::read(
-        super::evidence::workspace_root().join(".github/coverage-scope.json"),
-    )?)?;
+    let root = super::evidence::workspace_root();
+    let scope: CoverageScope =
+        serde_json::from_slice(&fs::read(root.join(".github/coverage-scope.json"))?)?;
     scope.validate()?;
-    scope.validate_source_tree(Path::new("."))?;
+    scope.validate_source_tree(&root)?;
     let expected = native_legs()?;
     let mut report_labels = BTreeSet::new();
     let mut source_lines = BTreeMap::new();
@@ -44,7 +44,7 @@ pub fn run(directory: &Path) -> Result<()> {
             "A coverage leg contains no executable project source lines"
         );
         for (key, hit) in report {
-            scope.validate_source_line(Path::new("."), &key.0, key.1, &mut source_lines)?;
+            scope.validate_source_line(&root, &key.0, key.1, &mut source_lines)?;
             *lines.entry(key).or_default() |= hit;
         }
     }
@@ -69,16 +69,6 @@ pub fn run(directory: &Path) -> Result<()> {
         lines.len(),
         measured.len()
     ))?;
-    ensure!(
-        passes_coverage_floor(hits, measured.len()),
-        "Combined reviewed application-core source-line coverage must exceed 85% (<= 85% fails)"
-    );
-    if let Some(floor) = scope.all_production_floor {
-        ensure!(
-            all_percent >= floor,
-            "All-production source-line coverage ({all_percent:.2}%) fell below ratchet floor ({floor:.2}%)"
-        );
-    }
     if let Ok(output) = env::var("COVERAGE_BADGE_OUT")
         && !output.trim().is_empty()
     {
@@ -89,6 +79,16 @@ pub fn run(directory: &Path) -> Result<()> {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, serde_json::to_vec_pretty(&badge_payload(percent))?)?;
+    }
+    ensure!(
+        passes_coverage_floor(hits, measured.len()),
+        "Combined reviewed application-core source-line coverage must exceed 85% (<= 85% fails)"
+    );
+    if let Some(floor) = scope.all_production_floor {
+        ensure!(
+            all_percent >= floor,
+            "All-production source-line coverage ({all_percent:.2}%) fell below ratchet floor ({floor:.2}%)"
+        );
     }
     Ok(())
 }

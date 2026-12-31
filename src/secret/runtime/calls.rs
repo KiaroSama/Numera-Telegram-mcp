@@ -133,6 +133,22 @@ fn select_read_messages(
     Ok((selected, cutoff.map(PersistedDate::format_utc)))
 }
 
+fn is_read_only_secret_method(method: &str, args: &Value) -> bool {
+    matches!(
+        method,
+        "list_secret_chats"
+            | "secret_chat_status"
+            | "get_secret_backend_status"
+            | "read_secret_messages"
+            | "search_secret_messages"
+            | "list_secret_deliveries"
+            | "get_secret_pause_status"
+            | "inspect_secret_media"
+            | "save_secret_media"
+            | "transcribe_secret_voice"
+    ) || (method == "check_secret_custody" && args["compact"] != true)
+}
+
 impl SecretRuntime {
     /// Dispatch a public secret-chat method using its tool parameter names.
     pub async fn call(&self, api: &dyn Telegram, method: &str, args: Value) -> Result<Value> {
@@ -150,7 +166,11 @@ impl SecretRuntime {
             }
             return Ok(self.accept_incoming(id, None).await);
         }
-        let mutations = Arc::clone(&self.mutations).lock_owned().await;
+        let mutations = if is_read_only_secret_method(method, &args) {
+            None
+        } else {
+            Some(Arc::clone(&self.mutations).lock_owned().await)
+        };
         let id = || alias_chat(&args, "chat_id", "secret_chat_id");
         let close_id = || alias_chat(&args, "secret_chat_id", "chat_id");
         let limit = || {
@@ -211,7 +231,11 @@ impl SecretRuntime {
                 self.list_chats_json(args["include_closed"].as_bool().unwrap_or(false))
             }
             "create_secret_chat" => {
-                let peer = api.resolve_peer(&args["user_id"]).await?;
+                let peer = if args["user_id"]["_"].as_str() == Some("inputPeerUser") {
+                    args["user_id"].clone()
+                } else {
+                    api.resolve_peer(&args["user_id"]).await?
+                };
                 ensure!(
                     peer["_"].as_str() == Some("inputPeerUser"),
                     "Secret chat requires another Telegram user"
@@ -294,7 +318,14 @@ impl SecretRuntime {
             "forward_secret_media" => self.forward_media(&args).await,
             "copy_into_secret_chat" => {
                 let target = alias_chat(&args, "to_chat_id", "to_secret_chat_id")?;
-                let peer = api.resolve_peer(&args["from_chat_id"]).await?;
+                let peer = if args["from_chat_id"]["_"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("inputPeer"))
+                {
+                    args["from_chat_id"].clone()
+                } else {
+                    api.resolve_peer(&args["from_chat_id"]).await?
+                };
                 let source_id_raw = required_int(&args, "message_id")?;
                 ensure!(
                     (1..=i64::from(i32::MAX)).contains(&source_id_raw),
@@ -346,9 +377,16 @@ impl SecretRuntime {
                     "Copying cloud media into a secret chat is not supported by the pinned backend"
                 );
                 let text = string(source, "message")?;
+                let entities = source
+                    .get("entities")
+                    .filter(|v| !v.is_null())
+                    .and_then(|v| arguments::format_message(text, None, Some(v)).ok())
+                    .and_then(|(_, e)| e)
+                    .unwrap_or_default();
+                let negotiated_layer = self.status(target)?.capability_layer;
                 let sent = self
                     .manager
-                    .send_message(target, text, Some(Vec::new()), None)
+                    .send_message(target, text, Some(entities.clone()), None)
                     .await?;
                 Ok(self.sent_result(send::SentMessageRecord {
                     id: target,
@@ -356,8 +394,9 @@ impl SecretRuntime {
                     text,
                     media_kind: None,
                     reply_to: None,
-                    entities: None,
+                    entities: (!entities.is_empty()).then_some(entities.as_slice()),
                     grouped_id: None,
+                    negotiated_layer,
                 }))
             }
             "delete_secret_message" => {
@@ -408,7 +447,24 @@ impl SecretRuntime {
                 if marked > 0 {
                     self.manager.mark_read(id, ids).await?;
                 }
-                Ok(json!({"chat_id":id,"marked":marked,"read_up_to_date":cutoff}))
+                let max_date = if let Some(explicit) = integer(&args, "max_date")? {
+                    i32::try_from(explicit.max(0)).context("Invalid max_date")?
+                } else if let Some(time) = args["max_date_or_ids"].as_i64() {
+                    i32::try_from(time.max(0)).context("Invalid max_date_or_ids timestamp")?
+                } else if let Some(parsed) = cutoff
+                    .as_deref()
+                    .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+                {
+                    i32::try_from(parsed.as_second().max(0)).unwrap_or(0)
+                } else {
+                    i32::try_from(jiff::Timestamp::now().as_second().max(0)).unwrap_or(0)
+                };
+                if max_date > 0 {
+                    self.manager.read_history_up_to(id, max_date).await?;
+                }
+                Ok(
+                    json!({"chat_id":id,"marked":marked,"read_up_to_date":cutoff,"max_date":max_date}),
+                )
             }
             "send_secret_screenshot_notification" => {
                 let id = id()?;
@@ -435,6 +491,9 @@ impl SecretRuntime {
                     "cancel" => SendMessageCancelAction {}.into(),
                     _ => bail!("Unsupported secret-chat typing action"),
                 };
+                self.manager
+                    .set_encrypted_typing(id, name != "cancel")
+                    .await?;
                 self.manager.set_typing(id, Some(action)).await?;
                 Ok(json!({"chat_id":lifted(id),"secret_chat_id":id,"shown":name}))
             }
@@ -471,9 +530,38 @@ impl SecretRuntime {
                 self.manager.set_accepting_requests(enabled)?;
                 Ok(json!({"account":self.label,"accepting_requests":enabled}))
             }
-            "check_secret_custody" => Ok(
-                json!({"paused_chats":self.manager.check_custody()?,"mode":"ingress","custody_upgrade":self.upgrade.json()}),
-            ),
+            "check_secret_custody" => {
+                let compacted = if args["compact"].as_bool().unwrap_or(false) {
+                    Some(self.ingress.compact_applied_batches()?)
+                } else {
+                    None
+                };
+                let mut out = json!({"paused_chats":self.manager.check_custody()?,"mode":"ingress","custody_upgrade":self.upgrade.json()});
+                if let Some(count) = compacted {
+                    out["compacted_batches"] = json!(count);
+                }
+                if let Some(diag) = super::ingress_diagnostics_json(&self.manager) {
+                    out["ingress_diagnostics"] = diag;
+                }
+                Ok(out)
+            }
+            "retire_paused_secret_chat_ingress" => {
+                let id = id()?;
+                ensure!(
+                    chat_id(&args, "confirm_chat_id")? == id,
+                    "Secret chat confirmation does not match"
+                );
+                let retired = self.manager.retire_paused_chat_ingress(id)?;
+                let mut out = json!({
+                    "chat_id": lifted(id),
+                    "secret_chat_id": id,
+                    "retired_rows": retired,
+                });
+                if let Some(diag) = super::ingress_diagnostics_json(&self.manager) {
+                    out["ingress_diagnostics"] = diag;
+                }
+                Ok(out)
+            }
             "list_secret_deliveries" => {
                 let id = id()?;
                 let offset = integer(&args, "offset")?.unwrap_or_default().clamp(0, 4096) as usize;
@@ -515,6 +603,9 @@ impl SecretRuntime {
     fn backend_status_live(&self) -> Result<Value> {
         let mut status = Self::backend_status(&self.label, &self.history, self.upgrade)?;
         status["transfer_config"] = lifecycle::transfer_config_json(self.manager.transfer_config());
+        if let Some(diag) = super::ingress_diagnostics_json(&self.manager) {
+            status["ingress_diagnostics"] = diag;
+        }
         Ok(status)
     }
 

@@ -11,6 +11,7 @@ mod catalogue;
 mod dispatch;
 mod event_wait;
 mod http;
+pub mod progress;
 mod prompts;
 mod recipient;
 pub mod request_context;
@@ -280,7 +281,7 @@ impl Mcp {
         } else {
             None
         };
-        let local_only = dispatch::is_local_only(name, &args);
+        let local_only = dispatch::is_local_only(name, &args, self.runtime.policy.enabled());
         let slot = if local_only {
             None
         } else {
@@ -563,7 +564,10 @@ impl Mcp {
         .await?;
         let mut value = outcome?;
         if crate::server::dispatch::attaches_download(name) {
-            crate::transfer::attach_download(&mut value);
+            crate::state::paths::with_active_account(account.clone(), async {
+                crate::transfer::attach_download(&mut value);
+            })
+            .await;
         }
         if name == "set_ghost_mode" && value["effective"] == true {
             self.restore_offline_presence((!global_ghost).then_some(account.as_str()), &mut value)

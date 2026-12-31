@@ -50,10 +50,10 @@ fn native_installer_cli_uses_explicit_source_and_preserves_collision() {
     assert!(
         String::from_utf8(run.stdout)
             .unwrap()
-            .contains("Installed six complete skills")
+            .contains("Installed ten complete skills")
     );
     assert!(!stale.exists());
-    assert_eq!(fs::read_dir(&skills).unwrap().count(), 6);
+    assert_eq!(fs::read_dir(&skills).unwrap().count(), 10);
     let again = command(root.path())
         .args(["install", "--client", "opencode", "--project"])
         .arg(&project)
@@ -69,7 +69,7 @@ fn native_installer_cli_uses_explicit_source_and_preserves_collision() {
         fs::read_dir(project.join(".opencode/skills"))
             .unwrap()
             .count(),
-        6
+        10
     );
     let log = fs::read_to_string(root.path().join("private-state/mcp.log")).unwrap();
     assert!(log.contains("Operator guidance operation completed"));
@@ -92,7 +92,7 @@ fn native_packager_cli_creates_a_real_archive_without_runtime_state() {
         String::from_utf8_lossy(&run.stderr)
     );
     let mut archive = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
-    assert_eq!(archive.len(), 35);
+    assert_eq!(archive.len(), 43);
     for name in [
         ".agents/plugins/marketplace.json",
         ".cursor-plugin/marketplace.json",
@@ -151,7 +151,7 @@ fn native_installer_cli_routes_new_project_clients_without_registering_plugins()
             String::from_utf8_lossy(&run.stderr)
         );
         let skills = project.join(target);
-        assert_eq!(fs::read_dir(&skills).unwrap().count(), 6, "{client}");
+        assert_eq!(fs::read_dir(&skills).unwrap().count(), 10, "{client}");
         assert!(skills.join("bot-clone/SKILL.md").is_file(), "{client}");
         assert!(!project.join("plugin.json").exists(), "{client}");
     }

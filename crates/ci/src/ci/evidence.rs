@@ -157,7 +157,9 @@ pub fn record(label: &str, junit: &Path, destination: &Path) -> Result<()> {
         cases,
         executed,
     };
-    if let Some(parent) = destination.parent() {
+    if let Some(parent) = destination.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
     fs::write(destination, serde_json::to_vec_pretty(&record)?)?;

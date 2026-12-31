@@ -35,19 +35,30 @@ pub(in crate::secret::runtime) fn resolve_media_upload_name(
     Ok(None)
 }
 
-/// Record entities dropped either by the negotiated secret-chat layer or because
-/// secret-chat media captions carry plain text on the wire without entity lists.
+/// Record entities dropped by the negotiated secret-chat layer (or because a
+/// captionless media kind like `Sticker` or `VideoNote` cannot carry entities).
 pub(in crate::secret::runtime) fn media_caption_dropped_formatting(
     entities: Option<&[tl::enums::MessageEntity]>,
     negotiated_layer: i32,
+    kind: Option<MediaKind>,
+    caption: &str,
 ) -> Vec<Value> {
     let Some(list) = entities.filter(|l| !l.is_empty()) else {
         return Vec::new();
     };
-    let mut dropped = entities_dropped_for_layer(list, negotiated_layer);
-    if dropped.len() < list.len() {
-        for entity in list {
-            let (kind, offset, length) = match entity {
+    let captionless =
+        caption.is_empty() || matches!(kind, Some(MediaKind::Sticker | MediaKind::VideoNote));
+    if !captionless && negotiated_layer >= 45 {
+        return entities_dropped_for_layer(list, negotiated_layer);
+    }
+    let reason = if captionless {
+        "media_kind_has_no_caption"
+    } else {
+        "layer_below_45"
+    };
+    list.iter()
+        .map(|entity| {
+            let (kind_name, offset, length) = match entity {
                 tl::enums::MessageEntity::Bold(e) => ("bold", e.offset, e.length),
                 tl::enums::MessageEntity::Italic(e) => ("italic", e.offset, e.length),
                 tl::enums::MessageEntity::Underline(e) => ("underline", e.offset, e.length),
@@ -65,22 +76,14 @@ pub(in crate::secret::runtime) fn media_caption_dropped_formatting(
                 tl::enums::MessageEntity::Email(e) => ("email", e.offset, e.length),
                 _ => ("entity", 0, 0),
             };
-            let already = dropped.iter().any(|entry| {
-                entry["type"].as_str() == Some(kind)
-                    && entry["offset"].as_i64() == Some(i64::from(offset))
-                    && entry["length"].as_i64() == Some(i64::from(length))
-            });
-            if !already {
-                dropped.push(json!({
-                    "type": kind,
-                    "offset": offset,
-                    "length": length,
-                    "reason": "secret_media_caption_plain_only",
-                }));
-            }
-        }
-    }
-    dropped
+            json!({
+                "type": kind_name,
+                "offset": offset,
+                "length": length,
+                "reason": reason,
+            })
+        })
+        .collect()
 }
 
 pub(in crate::secret::runtime) struct SentMessageRecord<'a> {
@@ -91,6 +94,7 @@ pub(in crate::secret::runtime) struct SentMessageRecord<'a> {
     pub(in crate::secret::runtime) reply_to: Option<i64>,
     pub(in crate::secret::runtime) entities: Option<&'a [tl::enums::MessageEntity]>,
     pub(in crate::secret::runtime) grouped_id: Option<i64>,
+    pub(in crate::secret::runtime) negotiated_layer: i32,
 }
 
 impl SecretRuntime {
@@ -124,114 +128,148 @@ impl SecretRuntime {
         };
         let (formatted, entities) =
             format_message(text, args["parse_mode"].as_str(), caption_entities)?;
-        let options = if media {
-            Some(self.file_options(args, &formatted, reply)?)
+        let silent = args["silent"].as_bool().unwrap_or(false);
+        let no_webpage = args["no_webpage"].as_bool().unwrap_or(false);
+        let timed = method.starts_with("send_timed_");
+        let explicit_ttl = if timed {
+            let ttl = i32::try_from(if !args["seconds"].is_null() {
+                required_int(args, "seconds")?
+            } else if !args["ttl_seconds"].is_null() {
+                required_int(args, "ttl_seconds")?
+            } else {
+                required_int(args, "self_destruct_seconds")?
+            })?;
+            ensure!((1..=604800).contains(&ttl), "Invalid timed secret-chat TTL");
+            Some(ttl)
+        } else {
+            let raw = integer(args, "self_destruct_seconds")?
+                .or(integer(args, "ttl")?)
+                .unwrap_or(0);
+            ensure!(
+                (0..=604800).contains(&raw),
+                "Invalid self_destruct_seconds TTL"
+            );
+            (raw > 0).then_some(i32::try_from(raw)?)
+        };
+        let options = if let Some(ref resolved) = source {
+            Some(self.file_options(
+                args,
+                resolved,
+                &formatted,
+                reply,
+                entities.clone(),
+                explicit_ttl,
+                silent,
+                no_webpage,
+            )?)
         } else {
             None
         };
         let status = self.status(id)?;
         let previous = status.ttl;
         let negotiated_layer = status.capability_layer;
+        let effective_ttl = explicit_ttl.unwrap_or(previous);
+        // Run all local fallible preparation (transcode, thumbnail, filename check) off async workers.
+        let explicit_name = args["file_name"].as_str().map(str::to_owned);
+        let prepared = if let Some((path, mut options)) = source.zip(options) {
+            let file_size = std::fs::metadata(&path).ok().map(|m| m.len());
+            let (upload_path, temp_file, options) = tokio::task::spawn_blocking(move || {
+                let (upload_path, temp_file) =
+                    media_prep::prepare_outgoing_media(&path, &mut options)?;
+                Ok::<_, anyhow::Error>((upload_path, temp_file, (path, options)))
+            })
+            .await
+            .context("Media preparation task failed")??;
+            let (path, mut options) = options;
+            let orig_name = resolve_media_upload_name(
+                &path,
+                options.kind,
+                explicit_name.as_deref(),
+                temp_file.is_some(),
+            )?;
+            let outgoing_kind =
+                external::resolve_outgoing_media_kind(&path, &options).unwrap_or("document");
+            if matches!(outgoing_kind, "sticker" | "video_note")
+                || formatted.is_empty()
+                || negotiated_layer < 45
+            {
+                options.entities = None;
+            }
+            Some((
+                upload_path,
+                temp_file,
+                orig_name,
+                options,
+                outgoing_kind,
+                file_size,
+            ))
+        } else {
+            None
+        };
+        let (outgoing_kind, grouped_id, file_size) = match &prepared {
+            Some((_, _, _, opts, kind, size)) => (Some(*kind), opts.grouped_id, *size),
+            None => (None, None, None),
+        };
         let dropped = if media {
-            media_caption_dropped_formatting(entities.as_deref(), negotiated_layer)
+            let kind_opt = outgoing_kind.and_then(|k| MediaKind::parse(k).ok());
+            media_caption_dropped_formatting(
+                entities.as_deref(),
+                negotiated_layer,
+                kind_opt,
+                &formatted,
+            )
         } else {
             entities
                 .as_deref()
                 .map(|list| entities_dropped_for_layer(list, negotiated_layer))
                 .unwrap_or_default()
         };
-        let timed = method.starts_with("send_timed_");
-        let ttl = if timed {
-            let ttl = i32::try_from(if args["seconds"].is_null() {
-                required_int(args, "ttl_seconds")?
-            } else {
-                required_int(args, "seconds")?
-            })?;
-            ensure!((1..=604800).contains(&ttl), "Invalid timed secret-chat TTL");
-            ttl
-        } else {
-            previous
-        };
-        // Run all local fallible preparation (transcode, thumbnail, filename check)
-        // BEFORE mutating the live secret-chat TTL.
-        let explicit_name = args["file_name"].as_str();
-        let prepared = if let Some((path, mut options)) = source.zip(options) {
-            let (upload_path, temp_file) = media_prep::prepare_outgoing_media(&path, &mut options)?;
-            let orig_name =
-                resolve_media_upload_name(&path, options.kind, explicit_name, temp_file.is_some())?;
-            let outgoing_kind =
-                external::resolve_outgoing_media_kind(&path, &options).unwrap_or("document");
-            Some((upload_path, temp_file, orig_name, options, outgoing_kind))
-        } else {
-            None
-        };
-        let (outgoing_kind, grouped_id) = match &prepared {
-            Some((_, _, _, opts, kind)) => (Some(*kind), opts.grouped_id),
-            None => (None, None),
-        };
-        if timed
-            && ttl != previous
-            && let Err(error) = self.manager.set_ttl(id, ttl).await
-        {
-            let outcome = match self.manager.status(id) {
-                Ok(chat) if chat.ttl == previous => "the local timer is unchanged",
-                Ok(_) if self.manager.set_ttl(id, previous).await.is_ok() => {
-                    "the prior timer was restored"
-                }
-                _ => "restoration of the prior timer could not be confirmed",
-            };
-            return Err(anyhow::Error::new(error)
-                .context(format!("Timed secret-chat message was not sent; {outcome}")));
-        }
-        if timed {
-            let live_ttl = self.manager.status(id)?.ttl;
-            if live_ttl != ttl {
-                if live_ttl != previous {
-                    let _ = self.manager.set_ttl(id, previous).await;
-                }
-                bail!(
-                    "Secret-chat timer changed concurrently from {ttl}s to {live_ttl}s before sending; message was not sent"
-                );
-            }
-        }
-        let sent = if let Some((upload_path, _temp_file, orig_name, options, _)) = prepared {
-            self.manager
-                .send_file(
+        let sent = if let Some((upload_path, _temp_file, orig_name, options, _, _)) = prepared {
+            super::super::scope_secret_progress(
+                file_size,
+                self.manager.send_file(
                     id,
                     FileSource::Path {
                         path: upload_path,
                         name: orig_name,
                     },
                     options,
-                )
-                .await
+                ),
+            )
+            .await
         } else {
             self.manager
-                .send_message(id, &formatted, entities.clone(), reply)
+                .send_message_with_options(
+                    id,
+                    &formatted,
+                    numera_grammers_secret_chat::manager::SendMessageOptions {
+                        entities: entities.clone(),
+                        reply_to_random_id: reply,
+                        ttl: explicit_ttl,
+                        silent,
+                        no_webpage,
+                    },
+                )
                 .await
-        };
-        let observed_ttl = self.manager.status(id).map(|chat| chat.ttl).unwrap_or(ttl);
-        let restoration = if timed && observed_ttl != previous {
-            self.manager.set_ttl(id, previous).await
-        } else {
-            Ok(())
         };
         let msg = match sent {
             Ok(id) => id,
             Err(error) => {
                 let detail = secret_error_detail(&error);
-                let message = if restoration.is_ok() {
-                    format!("Secret-chat send did not confirm ({detail})")
-                } else {
-                    format!(
-                        "Secret-chat send did not confirm and the prior timer could not be restored ({detail})"
-                    )
-                };
-                return Err(anyhow::Error::new(error).context(message));
+                return Err(anyhow::Error::new(error)
+                    .context(format!("Secret-chat send did not confirm ({detail})")));
             }
         };
-        let recorded_entities = if media { None } else { entities.as_deref() };
-        let mut result = if observed_ttl == 0 {
+        let recorded_entities = if media
+            && (negotiated_layer < 45 || matches!(outgoing_kind, Some("sticker" | "video_note")))
+        {
+            None
+        } else {
+            entities.as_deref()
+        };
+        // CRITICAL: guard against `effective_ttl` (NOT `status.ttl`) so per-message timed sends
+        // never leak into local plaintext history.
+        let mut result = if effective_ttl == 0 {
             self.sent_result(SentMessageRecord {
                 id,
                 random_id: msg,
@@ -240,6 +278,7 @@ impl SecretRuntime {
                 reply_to: reply,
                 entities: recorded_entities,
                 grouped_id,
+                negotiated_layer,
             })
         } else {
             let mut out = json!({"chat_id":id,"message_id":msg,"message_id_str":msg.to_string()});
@@ -259,33 +298,31 @@ impl SecretRuntime {
             if media {
                 result["dropped_formatting"] = json!(dropped);
                 result["formatting_warning"] = json!(
-                    "Secret-chat media captions carry plain text on the wire; formatting entities were omitted"
+                    "Some caption formatting entities were omitted for the negotiated layer or media kind"
                 );
             } else {
                 result["entities_warning"] =
                     json!("Some entities require a higher secret-chat layer and were omitted");
             }
         }
-        result["ttl_seconds"] = json!(observed_ttl);
-        if timed && observed_ttl != ttl {
-            result["requested_ttl_seconds"] = json!(ttl);
-            result["ttl_changed_concurrently"] = json!(true);
-        }
+        result["ttl_seconds"] = json!(effective_ttl);
         result["previous_timer"] = json!(previous);
-        result["timer_restored"] = json!(restoration.is_ok());
+        result["timer_restored"] = json!(true);
         Ok(result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::secret::runtime) fn file_options(
         &self,
         args: &Value,
+        resolved_path: &Path,
         text: &str,
         reply_to: Option<i64>,
+        entities: Option<Vec<tl::enums::MessageEntity>>,
+        ttl: Option<i32>,
+        silent: bool,
+        no_webpage: bool,
     ) -> Result<SendFileOptions> {
-        ensure!(
-            integer(args, "self_destruct_seconds")?.unwrap_or(0) == 0,
-            "Per-message media TTL is unsupported; use the timed media tool"
-        );
         let kind = if args["as_voice"] == true {
             Some(MediaKind::VoiceNote)
         } else if args["as_video_note"] == true {
@@ -300,6 +337,7 @@ impl SecretRuntime {
                 .map_err(Into::into)
         };
         let text_field = |name: &str| args[name].as_str().map(str::to_owned);
+        let mime_type = text_field("mime_type").filter(|m| !m.trim().is_empty());
         let mut metadata = Metadata {
             duration: number("duration")?,
             width: number("width")?,
@@ -316,19 +354,14 @@ impl SecretRuntime {
                 &raw,
             ));
         }
-        if let Some(path) = path(args, "thumbnail_path") {
-            let thumb_path = self.state.resolve_file(path, FileAccess::Read)?;
-            let is_photo = match super::super::arguments::path(args, "file_path") {
-                Some(target) => {
-                    super::super::media_prep::effective_media_kind(
-                        target,
-                        kind,
-                        args["mime_type"].as_str(),
-                        text,
-                    ) == MediaKind::Photo
-                }
-                None => kind == Some(MediaKind::Photo),
-            };
+        if let Some(thumb) = path(args, "thumbnail_path") {
+            let thumb_path = self.state.resolve_file(thumb, FileAccess::Read)?;
+            let is_photo = super::super::media_prep::effective_media_kind(
+                resolved_path,
+                kind,
+                mime_type.as_deref(),
+                text,
+            ) == MediaKind::Photo;
             let (bytes, width, height) =
                 crate::media_prep::prepare_custom_thumbnail(&thumb_path, is_photo)?;
             metadata.thumbnail_size = Some((width, height));
@@ -336,11 +369,15 @@ impl SecretRuntime {
         }
         Ok(SendFileOptions {
             caption: text.into(),
+            mime_type,
             kind,
             reply_to,
             grouped_id: integer(args, "grouped_id")?,
             metadata,
-            ..Default::default()
+            ttl,
+            entities,
+            silent,
+            no_webpage,
         })
     }
 
@@ -373,6 +410,7 @@ impl SecretRuntime {
             reply_to,
             entities,
             grouped_id,
+            negotiated_layer,
         } = *record;
         if self.manager.status(id)?.ttl == 0 {
             let mut row = row_with_kind(random_id, true, text, 0, media_kind);
@@ -381,14 +419,8 @@ impl SecretRuntime {
                 row["reply_to_message_id_str"] = json!(reply_id.to_string());
             }
             if let Some(list) = entities.filter(|list| !list.is_empty()) {
-                use grammers_tl_types::{Deserializable, Serializable};
-                let converted: Vec<_> = list
-                    .iter()
-                    .filter_map(|e| {
-                        numera_grammers_secret_chat::enums::MessageEntity::from_bytes(&e.to_bytes())
-                            .ok()
-                    })
-                    .collect();
+                let converted =
+                    numera_grammers_secret_chat::entities::convert(list.to_vec(), negotiated_layer);
                 if !converted.is_empty() {
                     row["entities"] = json!(
                         super::super::super::history::format::serialize_entities(&converted)
@@ -454,13 +486,26 @@ mod tests {
             }
             .into(),
         ];
-        let dropped = media_caption_dropped_formatting(Some(&entities), 101);
-        assert_eq!(dropped.len(), 2);
-        assert!(
-            dropped
-                .iter()
-                .any(|e| e["type"] == "bold" && e["reason"] == "secret_media_caption_plain_only")
+        let dropped = media_caption_dropped_formatting(
+            Some(&entities),
+            101,
+            Some(MediaKind::Photo),
+            "hi world",
         );
+        assert_eq!(dropped.len(), 1);
         assert!(dropped.iter().any(|e| e["type"] == "custom_emoji"));
+
+        let dropped_vn = media_caption_dropped_formatting(
+            Some(&entities),
+            144,
+            Some(MediaKind::VideoNote),
+            "hi world",
+        );
+        assert_eq!(dropped_vn.len(), 2);
+        assert!(
+            dropped_vn
+                .iter()
+                .any(|e| e["type"] == "bold" && e["reason"] == "media_kind_has_no_caption")
+        );
     }
 }

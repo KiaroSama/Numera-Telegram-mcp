@@ -2,11 +2,22 @@ use anyhow::{Context, Result};
 use tokio::process::{Child, Command};
 
 #[cfg(windows)]
-pub(crate) struct Tree(std::os::windows::io::OwnedHandle);
+pub(crate) struct Tree(Option<std::os::windows::io::OwnedHandle>);
 #[cfg(windows)]
 impl Tree {
-    pub(crate) fn kill_and_disarm(&mut self) {}
-    pub(crate) fn disarm(&mut self) {}
+    pub(crate) fn kill_and_disarm(&mut self) {
+        if let Some(job) = self.0.take() {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+            // SAFETY: `job` is an owned Windows job object handle created by `spawn`.
+            unsafe {
+                TerminateJobObject(job.as_raw_handle(), 1);
+            }
+        }
+    }
+    pub(crate) fn disarm(&mut self) {
+        let _ = self.0.take();
+    }
 }
 #[cfg(unix)]
 pub(crate) struct Tree {
@@ -70,13 +81,13 @@ pub(crate) fn spawn(cmd: &mut Command) -> Result<(Child, Tree)> {
         std::io::Error::last_os_error()
     );
     // SAFETY: CreateJobObjectW returned a new, valid, uniquely owned handle.
-    let job = Tree(unsafe { OwnedHandle::from_raw_handle(handle) });
+    let raw_job = unsafe { OwnedHandle::from_raw_handle(handle) };
     let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: info is the correct fixed-size structure and lives through this call.
     let ok = unsafe {
         SetInformationJobObject(
-            job.0.as_raw_handle(),
+            raw_job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
             (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
             std::mem::size_of_val(&info) as u32,
@@ -95,7 +106,8 @@ pub(crate) fn spawn(cmd: &mut Command) -> Result<(Child, Tree)> {
         .raw_handle()
         .context("Missing worker process handle")?;
     // SAFETY: both handles remain live; the new worker has not run or spawned any descendants.
-    let assigned = unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), process) };
+    let assigned = unsafe { AssignProcessToJobObject(raw_job.as_raw_handle(), process) };
+    let job = Tree(Some(raw_job));
     anyhow::ensure!(
         assigned != 0,
         "Cannot contain worker process: {}",

@@ -43,10 +43,34 @@ async fn dispatch(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value>
 
 fn payload(name: &str, args: &Value) -> Result<Value> {
     let params = match name {
-        "delete_secret_message" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "message_id": required_integer(args, "message_id")?,
-        }),
+        "delete_secret_message" => {
+            let mut params = json!({"chat_id": chat_id(args, "chat_id")?});
+            if let Some(raw_ids) = args.get("message_ids").filter(|v| !v.is_null()) {
+                let items = raw_ids
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("message_ids must be an array of integers"))?;
+                ensure!(
+                    !items.is_empty() && items.len() <= 200,
+                    "message_ids must contain between 1 and 200 entries"
+                );
+                let mut ids = Vec::with_capacity(items.len());
+                for item in items {
+                    let id = item
+                        .as_i64()
+                        .or_else(|| item.as_str()?.trim().parse::<i64>().ok())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "message_ids entries must be integers or decimal strings"
+                            )
+                        })?;
+                    ids.push(id);
+                }
+                params["message_ids"] = json!(ids);
+            } else {
+                params["message_id"] = json!(required_integer(args, "message_id")?);
+            }
+            params
+        }
         "clear_secret_history" => {
             let chat_id = chat_id(args, "chat_id")?;
             let confirm_chat_id = required_integer(args, "confirm_chat_id")?;
@@ -56,10 +80,20 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             );
             json!({"chat_id": chat_id, "confirm_chat_id": confirm_chat_id})
         }
-        "mark_secret_read" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "message_id": optional_integer(args, "message_id")?,
-        }),
+        "mark_secret_read" => {
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "message_id": optional_integer(args, "message_id")?,
+            });
+            if let Some(max_date) = optional_integer(args, "max_date")? {
+                ensure!(max_date >= 0, "max_date must be non-negative");
+                params["max_date"] = json!(max_date);
+            }
+            if let Some(raw) = args.get("max_date_or_ids").filter(|v| !v.is_null()) {
+                params["max_date_or_ids"] = raw.clone();
+            }
+            params
+        }
         "send_secret_screenshot_notification" => {
             let mut ids = Vec::new();
             if let Some(raw) = args.get("message_ids").filter(|value| !value.is_null()) {
@@ -96,11 +130,16 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             );
             json!({"chat_id": chat_id(args, "chat_id")?, "action": action})
         }
-        "search_secret_messages" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "query": nonempty_text(args, "query")?,
-            "limit": history_limit(args)?,
-        }),
+        "search_secret_messages" => {
+            let mut params = json!({
+                "query": nonempty_text(args, "query")?,
+                "limit": history_limit(args)?,
+            });
+            if !args["chat_id"].is_null() {
+                params["chat_id"] = json!(chat_id(args, "chat_id")?);
+            }
+            params
+        }
         "copy_into_secret_chat" => {
             let message_id = required_integer(args, "message_id")?;
             ensure!(

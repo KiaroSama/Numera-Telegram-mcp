@@ -1,4 +1,4 @@
-//! Static read-only MCP prompts embedding the 6 canonical operator skills.
+//! Static read-only MCP prompts embedding the 10 canonical operator skills.
 
 use rmcp::ErrorData as McpError;
 use rmcp::model::{
@@ -17,6 +17,21 @@ const PROMPTS: &[EmbeddedPrompt] = &[
         name: "bot-clone",
         description: "Clone or audit a Telegram bot workflow safely using native MCP tools.",
         raw: include_str!("../../skills/bot-clone/SKILL.md"),
+    },
+    EmbeddedPrompt {
+        name: "draft-replies-without-sending",
+        description: "Prepare tone-matched Telegram reply drafts for review without sending.",
+        raw: include_str!("../../skills/draft-replies-without-sending/SKILL.md"),
+    },
+    EmbeddedPrompt {
+        name: "search-chat-and-summarize-context",
+        description: "Search Telegram history and summarize surrounding context with citations.",
+        raw: include_str!("../../skills/search-chat-and-summarize-context/SKILL.md"),
+    },
+    EmbeddedPrompt {
+        name: "summarize-latest-unread",
+        description: "Summarize unread Telegram chats and topics without marking them read.",
+        raw: include_str!("../../skills/summarize-latest-unread/SKILL.md"),
     },
     EmbeddedPrompt {
         name: "telegram-access-audit",
@@ -42,6 +57,11 @@ const PROMPTS: &[EmbeddedPrompt] = &[
         name: "telegram-format-reconstruction",
         description: "Reconstruct Telegram formatting and custom emoji with UTF-16 fidelity.",
         raw: include_str!("../../skills/telegram-format-reconstruction/SKILL.md"),
+    },
+    EmbeddedPrompt {
+        name: "triage-and-action-items",
+        description: "Extract prioritized tasks, owners, and deadlines without changing chat state.",
+        raw: include_str!("../../skills/triage-and-action-items/SKILL.md"),
     },
 ];
 
@@ -121,7 +141,7 @@ mod tests {
     #[test]
     fn lists_all_six_operator_skill_prompts_and_strips_frontmatter() {
         let listed = list_prompts();
-        assert_eq!(listed.prompts.len(), 6);
+        assert_eq!(listed.prompts.len(), 10);
         for prompt in &listed.prompts {
             let resp = get_prompt(&GetPromptRequestParams::new(prompt.name.clone())).unwrap();
             match resp {

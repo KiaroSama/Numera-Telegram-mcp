@@ -171,7 +171,7 @@ impl LoginTransaction {
         }
         if lease_path
             .symlink_metadata()
-            .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+            .is_ok_and(|m| !m.is_file() || crate::fs_private::is_reparse_or_symlink(&m))
         {
             bail!("The target account lease is not a regular file");
         }
@@ -341,7 +341,7 @@ impl Drop for LoginTransaction {
             .join(format!("{}.session.json", self.stage));
         if path
             .symlink_metadata()
-            .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
+            .is_ok_and(|meta| meta.is_file() && !crate::fs_private::is_reparse_or_symlink(&meta))
         {
             let _ = std::fs::remove_file(path);
         }
@@ -356,7 +356,7 @@ pub(super) fn lock_stage(state: &State, stage: &str) -> Result<std::fs::File> {
     let path = state.root().join(format!("{stage}.session.lock"));
     if path
         .symlink_metadata()
-        .is_ok_and(|meta| !meta.is_file() || meta.file_type().is_symlink())
+        .is_ok_and(|meta| !meta.is_file() || crate::fs_private::is_reparse_or_symlink(&meta))
     {
         bail!("Staged session lease is not a regular file");
     }

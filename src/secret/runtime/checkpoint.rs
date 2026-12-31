@@ -1,7 +1,8 @@
 //! Startup repair for pre-existing durable ingress checkpoints holding stale
 //! channels, zero-cursor non-empty entries, or stuck cloud-only staged inputs
 //! that trigger `PERSISTENT_TIMESTAMP_EMPTY`.
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use grammers_session::{
     types::UpdatesState,
     updates::{MessageBoxes, UpdatesLike, durable},
@@ -48,15 +49,56 @@ fn updates_like_has_secret(value: &UpdatesLike) -> bool {
     }
 }
 
+fn decode_hex_record(raw: &str) -> Result<Vec<u8>> {
+    if !raw.len().is_multiple_of(2) {
+        return Err(anyhow!("Invalid hex record length"));
+    }
+    let mut out = Vec::with_capacity(raw.len() / 2);
+    let bytes = raw.as_bytes();
+    for i in (0..bytes.len()).step_by(2) {
+        let hi = (bytes[i] as char)
+            .to_digit(16)
+            .ok_or_else(|| anyhow!("Invalid hex digit in ledger record"))?;
+        let lo = (bytes[i + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| anyhow!("Invalid hex digit in ledger record"))?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Ok(out)
+}
+
+pub(super) fn decode_ledger_record(value: &Value) -> Result<Vec<u8>> {
+    if let Some(s) = value.as_str() {
+        if let Some(encoded) = s.strip_prefix("b64:") {
+            return STANDARD
+                .decode(encoded)
+                .context("Cannot decode base64 secret-chat ingress record");
+        }
+        return decode_hex_record(s);
+    }
+    let record: SecretRecord = serde_json::from_value(value.clone())
+        .context("Cannot decode secret-chat ingress record")?;
+    Ok(record.as_bytes().to_vec())
+}
+
+fn encode_ledger_record(bytes: Vec<u8>, is_v2: bool) -> Result<Value> {
+    if is_v2 {
+        Ok(Value::String(format!("b64:{}", STANDARD.encode(bytes))))
+    } else {
+        serde_json::to_value(SecretRecord::new(bytes))
+            .context("Cannot serialize repaired secret-chat ingress checkpoint")
+    }
+}
+
 fn inputs_has_secret(inputs: &[Value]) -> bool {
     inputs.iter().any(|item| {
         let Some(envelope) = item.get("envelope") else {
             return true;
         };
-        let Ok(record) = serde_json::from_value::<SecretRecord>(envelope.clone()) else {
+        let Ok(bytes) = decode_ledger_record(envelope) else {
             return true;
         };
-        let Ok(live) = durable::decode_live(record.as_bytes()) else {
+        let Ok(live) = durable::decode_live(&bytes) else {
             return true;
         };
         updates_like_has_secret(&live)
@@ -94,9 +136,9 @@ pub(super) fn repair_ingress_checkpoint(
     let Some(checkpoint_value) = ledger.get("checkpoint").filter(|value| !value.is_null()) else {
         return Ok(());
     };
-    let checkpoint: SecretRecord = serde_json::from_value(checkpoint_value.clone())
+    let checkpoint = decode_ledger_record(checkpoint_value)
         .context("Cannot decode secret-chat ingress checkpoint record")?;
-    let machine = MessageBoxes::from_durable_checkpoint(checkpoint.as_bytes())
+    let machine = MessageBoxes::from_durable_checkpoint(&checkpoint)
         .context("Cannot decode secret-chat ingress checkpoint")?;
     let current = machine.session_state();
     let batches_slice = ledger.get("batches").and_then(Value::as_array);
@@ -138,8 +180,8 @@ pub(super) fn repair_ingress_checkpoint(
     let rebuilt = MessageBoxes::load(next)
         .durable_checkpoint()
         .context("Cannot encode repaired secret-chat ingress checkpoint")?;
-    ledger["checkpoint"] = serde_json::to_value(SecretRecord::new(rebuilt))
-        .context("Cannot serialize repaired secret-chat ingress checkpoint")?;
+    let is_v2 = ledger["version"].as_u64().unwrap_or(1) >= 2;
+    ledger["checkpoint"] = encode_ledger_record(rebuilt, is_v2)?;
     let encoded =
         serde_json::to_vec(&ledger).context("Cannot encode repaired secret-chat ingress ledger")?;
     state

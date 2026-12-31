@@ -326,7 +326,8 @@ impl ApprovalBot {
                     failure()
                 }
             })?;
-        let success = response.status().is_success();
+        let status = response.status();
+        let success = status.is_success();
         let value: Value = response.json().await.map_err(|_| failure())?;
         // Re-rendering an unchanged menu is a harmless no-op, not a failed edit.
         if method == "editMessageText"
@@ -343,6 +344,9 @@ impl ApprovalBot {
                 .is_some_and(|text| text.ends_with("message to edit not found"))
         {
             return Err(language::MissingMenu.into());
+        }
+        if status.is_client_error() && value["ok"] == false {
+            return Err(RejectedRequest.into());
         }
         ensure!(success, failure());
         if value["ok"] == false {
@@ -445,7 +449,7 @@ impl ApprovalBot {
                 .strip_prefix("ap:")
                 .and_then(|body| body.split_once(':'))
             {
-                match self.decide(code, action, owner, message_id) {
+                match self.decide(code, action, owner, message_id).await {
                     Ok(true) => lang
                         .pick("✅ Decision recorded", "✅ تصمیم ثبت شد")
                         .to_owned(),

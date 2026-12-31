@@ -138,8 +138,8 @@ fn assert_checkpoint_repair_cases() {
     };
     let load_checkpoint = |store: &EncryptedIngressStorage| -> MessageBoxes {
         let ledger = load_ledger(store);
-        let record: SecretRecord = serde_json::from_value(ledger["checkpoint"].clone()).unwrap();
-        MessageBoxes::from_durable_checkpoint(record.as_bytes()).unwrap()
+        let raw_bytes = checkpoint::decode_ledger_record(&ledger["checkpoint"]).unwrap();
+        MessageBoxes::from_durable_checkpoint(&raw_bytes).unwrap()
     };
     let make_limits = || {
         let mut limits = IngressLimits::new(4096, MAX_BYTES, 30.0 * 86400.0).unwrap();

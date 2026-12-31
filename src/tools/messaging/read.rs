@@ -34,10 +34,14 @@ pub async fn call(api: &dyn Telegram, name: &str, a: &Value) -> Option<Result<Va
             if name == "get_messages" && a.get("message_ids").is_some_and(|v| !v.is_null()) {
                 return r;
             }
-            if let Some(returned) = r["messages"].as_array().map(Vec::len) {
+            if name != "get_message_context"
+                && let Some(returned) = r["messages"].as_array().map(Vec::len)
+            {
                 let (key, default, max) = match name {
                     "search_global" => ("page_size", 20, 100),
-                    "search_public_posts" => ("limit", 20, 100),
+                    "search_public_posts" | "search_posts" | "get_post_comments" => {
+                        ("limit", 20, 100)
+                    }
                     "get_messages" => ("page_size", 20, 200),
                     "get_history" => ("limit", 100, 200),
                     "inspect_messages" => ("limit", 10, 100),
@@ -73,7 +77,7 @@ fn with_formatting(mut result: Value) -> Value {
     if let Some(message) = result.get_mut("message").filter(|value| value.is_object()) {
         describe_formatting(message);
     }
-    for key in ["messages", "fetched_messages"] {
+    for key in ["messages", "fetched_messages", "comments"] {
         if let Some(messages) = result.get_mut(key).and_then(Value::as_array_mut) {
             for message in messages {
                 describe_formatting(message);
@@ -373,6 +377,32 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     if let Some((mid, context)) = context {
         req = history_request(p.clone(), context * 2 + 1, mid, -context - 1);
     }
+    if name == "get_messages" {
+        if let Some(before) = a.get("before_id").filter(|v| !v.is_null()) {
+            let before_id = args::integer(&json!({"b": before}), "b", 0)?;
+            ensure!(
+                (0..=i64::from(i32::MAX)).contains(&before_id),
+                "before_id must be 0..=i32::MAX"
+            );
+            req["offset_id"] = json!(before_id);
+        }
+        if let Some(after) = a.get("after_id").filter(|v| !v.is_null()) {
+            let after_id = args::integer(&json!({"a": after}), "a", 0)?;
+            ensure!(
+                (0..=i64::from(i32::MAX)).contains(&after_id),
+                "after_id must be 0..=i32::MAX"
+            );
+            req["min_id"] = json!(after_id);
+        }
+        if let Some(top) = a.get("top_message_id").filter(|v| !v.is_null()) {
+            let top_id = args::integer(&json!({"t": top}), "t", 0)?;
+            ensure!(
+                (0..=i64::from(i32::MAX)).contains(&top_id),
+                "top_message_id must be 0..=i32::MAX"
+            );
+            req["max_id"] = json!(top_id);
+        }
+    }
     if name == "inspect_messages" {
         let off = args::integer(a, "offset_id", 0)?;
         ensure!(
@@ -490,6 +520,7 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     if name == "list_messages" && (date_from > 0 || date_to > 0) {
         let mut collected = Vec::new();
         let mut previous_offset = 0;
+        let mut page_limit = req["limit"].as_i64().unwrap_or(bound).clamp(1, 100);
         for page_index in 0..20 {
             let batch = result_messages(&response);
             let mut oldest = 0;
@@ -503,8 +534,9 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                     }
                 }
             }
+            let page_limit_check = page_limit;
             if collected.len() >= bound as usize
-                || batch.len() < bound as usize
+                || batch.len() < page_limit_check as usize
                 || (date_from > 0 && oldest < date_from)
             {
                 break;
@@ -519,12 +551,21 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             previous_offset = next;
             req["offset_id"] = json!(next);
             req["add_offset"] = json!(0);
-            req["limit"] = json!((bound - collected.len() as i64).max(1));
+            page_limit = (bound - collected.len() as i64).clamp(1, 100);
+            req["limit"] = json!(page_limit);
             if page_index == 19 {
                 response["scan_limit_reached"] = json!(true);
                 break;
             }
-            response = projection::link_page(api.invoke(method, req.clone()).await?);
+            let next_page = projection::link_page(api.invoke(method, req.clone()).await?);
+            for key in ["chats", "users"] {
+                if let (Some(dst), Some(src)) =
+                    (response[key].as_array_mut(), next_page[key].as_array())
+                {
+                    dst.extend(src.iter().cloned());
+                }
+            }
+            response["messages"] = next_page["messages"].clone();
         }
         collected.truncate(bound as usize);
         response["messages"] = json!(collected);
@@ -536,8 +577,9 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     }
     if name == "get_messages" {
         let messages = result_messages(&response);
+        let next_before_id = messages.last().and_then(|m| m["id"].as_i64());
         return Ok(
-            json!({"page":page,"offset":offset,"requested_limit":a.get("page_size").cloned().unwrap_or(json!(20)),"effective_limit":bound,"returned":messages.len(),"has_more":messages.len()==bound as usize,"messages":messages}),
+            json!({"page":page,"offset":offset,"requested_limit":a.get("page_size").cloned().unwrap_or(json!(20)),"effective_limit":bound,"returned":messages.len(),"has_more":messages.len()==bound as usize,"next_before_id":next_before_id,"messages":messages}),
         );
     }
     Ok(response)

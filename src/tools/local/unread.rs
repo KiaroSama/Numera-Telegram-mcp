@@ -78,10 +78,9 @@ fn output_lease(state: &State, output: &std::path::Path) -> Result<std::fs::File
         "unread-export-{}.lock",
         crate::lowercase_hex(&digest)
     ));
-    if path
-        .symlink_metadata()
-        .is_ok_and(|metadata| !metadata.is_file() || metadata.file_type().is_symlink())
-    {
+    if path.symlink_metadata().is_ok_and(|metadata| {
+        !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata)
+    }) {
         bail!("Unread export lease is not a regular file");
     }
     let mut options = std::fs::OpenOptions::new();

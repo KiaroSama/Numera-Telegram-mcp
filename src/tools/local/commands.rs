@@ -55,7 +55,7 @@ pub async fn list_chat_commands(api: &dyn Telegram, args: &Value) -> Result<Valu
     for info in infos {
         let username = users
             .iter()
-            .find(|user| user["id"] == info["user_id"])
+            .find(|user| crate::args::same_id(&user["id"], &info["user_id"]))
             .and_then(|user| user["username"].as_str());
         let handle = username.map(|name| format!("@{name}"));
         let commands = info["commands"].as_array().cloned().unwrap_or_default();

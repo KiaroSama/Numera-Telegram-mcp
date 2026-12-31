@@ -57,13 +57,7 @@ impl FolderPaths {
                 FileAccess::Write
             };
             if access == FileAccess::Write && !allow_descendants && attaches_download(name) {
-                let mut sanitized = crate::state::sanitize_download_path(&path)?;
-                if sanitized
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("msp"))
-                {
-                    sanitized.set_extension("bin");
-                }
+                let sanitized = crate::state::sanitize_download_path(&path)?;
                 let sanitized = store.resolve_for_call(&sanitized).map_err(|_| {
                     anyhow::anyhow!("The requested path is protected or unavailable")
                 })?;
@@ -200,7 +194,7 @@ impl Telegram for LocalApi {
     }
 }
 
-pub(super) fn is_local_only(name: &str, args: &Value) -> bool {
+pub(super) fn is_local_only(name: &str, args: &Value, policy_enabled: bool) -> bool {
     matches!(
         name,
         "list_accounts"
@@ -225,6 +219,7 @@ pub(super) fn is_local_only(name: &str, args: &Value) -> bool {
             | "get_invite_link_qr"
             | "transcribe_audio"
     ) && !(name == "add_proxies" && args.get("source").is_some_and(|v| !v.is_null()))
+        && !(name == "list_contact_aliases" && policy_enabled)
         && !(matches!(name, "get_ghost_mode" | "set_ghost_mode")
             && args.get("chat_id").is_some_and(|chat| !chat.is_null()))
 }
@@ -272,7 +267,10 @@ pub(super) async fn invoke_operation(
             api, args, policy,
         )
         .await
-    } else if matches!(name, "list_communities" | "get_community_chats") {
+    } else if matches!(
+        name,
+        "list_communities" | "list_my_communities" | "get_community_chats"
+    ) {
         crate::tools::identity::community_read_with_policy(api, name, args, policy).await
     } else if matches!(name, "get_chats" | "list_chats") {
         crate::tools::identity::dialog_list_with_policy(api, name, args, policy).await

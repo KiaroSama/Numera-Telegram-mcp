@@ -122,7 +122,9 @@ async fn resolve_username_to_marked_id(
     let marked = match peer.peer {
         tl::enums::Peer::User(u) => Some(u.user_id.to_string()),
         tl::enums::Peer::Chat(c) => Some((-c.chat_id).to_string()),
-        tl::enums::Peer::Channel(c) => Some(format!("-100{}", c.channel_id)),
+        tl::enums::Peer::Channel(c) => (-1_000_000_000_000i64)
+            .checked_sub(c.channel_id)
+            .map(|id| id.to_string()),
     };
     Ok(marked)
 }
@@ -140,17 +142,47 @@ async fn resolve_allowed_folder_ids(
         .collect();
     let mut ids = BTreeSet::new();
     for filter in filters.filters {
-        let tl::enums::DialogFilter::Filter(f) = filter else {
-            continue;
+        let (f_id, title_obj, include_peers, pinned_peers, exclude_peers) = match filter {
+            tl::enums::DialogFilter::Filter(f) => (
+                f.id,
+                f.title,
+                f.include_peers,
+                f.pinned_peers,
+                f.exclude_peers,
+            ),
+            tl::enums::DialogFilter::Chatlist(c) => {
+                (c.id, c.title, c.include_peers, c.pinned_peers, Vec::new())
+            }
+            tl::enums::DialogFilter::Default => continue,
         };
-        let tl::enums::TextWithEntities::Entities(title_obj) = f.title;
+        let tl::enums::TextWithEntities::Entities(title_obj) = title_obj;
         let title = title_obj.text.trim().to_ascii_lowercase();
-        let id_str = f.id.to_string();
+        let id_str = f_id.to_string();
         if !wanted.contains(&title) && !wanted.contains(&id_str) {
             continue;
         }
-        for input_peer in f.include_peers.into_iter().chain(f.pinned_peers) {
-            if let Some(marked) = input_peer_to_marked_id(&input_peer) {
+        let excluded: BTreeSet<String> = exclude_peers
+            .iter()
+            .filter_map(input_peer_to_marked_id)
+            .collect();
+        let mut self_id: Option<String> = None;
+        for input_peer in include_peers.into_iter().chain(pinned_peers) {
+            if matches!(input_peer, tl::enums::InputPeer::PeerSelf) {
+                if self_id.is_none()
+                    && let Ok(me) = client.get_me().await
+                {
+                    self_id = Some(me.raw.id().to_string());
+                }
+                if let Some(ref id) = self_id
+                    && !excluded.contains(id)
+                {
+                    ids.insert(id.clone());
+                }
+                continue;
+            }
+            if let Some(marked) = input_peer_to_marked_id(&input_peer)
+                && !excluded.contains(&marked)
+            {
                 ids.insert(marked);
             }
         }
@@ -162,9 +194,13 @@ fn input_peer_to_marked_id(peer: &tl::enums::InputPeer) -> Option<String> {
     match peer {
         tl::enums::InputPeer::User(u) => Some(u.user_id.to_string()),
         tl::enums::InputPeer::Chat(c) => Some((-c.chat_id).to_string()),
-        tl::enums::InputPeer::Channel(c) => Some(format!("-100{}", c.channel_id)),
+        tl::enums::InputPeer::Channel(c) => (-1_000_000_000_000i64)
+            .checked_sub(c.channel_id)
+            .map(|id| id.to_string()),
         tl::enums::InputPeer::UserFromMessage(u) => Some(u.user_id.to_string()),
-        tl::enums::InputPeer::ChannelFromMessage(c) => Some(format!("-100{}", c.channel_id)),
+        tl::enums::InputPeer::ChannelFromMessage(c) => (-1_000_000_000_000i64)
+            .checked_sub(c.channel_id)
+            .map(|id| id.to_string()),
         _ => None,
     }
 }

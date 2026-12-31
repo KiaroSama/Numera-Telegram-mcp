@@ -171,19 +171,13 @@ fn with_media_filename(media: &Value, mid: i64, index: usize) -> Value {
     if has_name {
         return media.clone();
     }
-    let ext = match doc["mime_type"].as_str().unwrap_or("") {
-        "video/mp4" => ".mp4",
-        "image/jpeg" => ".jpg",
-        "image/png" => ".png",
-        "image/webp" => ".webp",
-        "audio/mpeg" => ".mp3",
-        _ => ".bin",
-    };
+    let ext =
+        crate::media_prep::mime_to_extension(doc["mime_type"].as_str().unwrap_or(""), false, false);
     let mut wrapped = media.clone();
     let mut attrs = doc["attributes"].as_array().cloned().unwrap_or_default();
     attrs.push(json!({
         "_": "documentAttributeFilename",
-        "file_name": format!("paid-media-{mid}-{index}{ext}")
+        "file_name": format!("paid-media-{mid}-{index}.{ext}")
     }));
     wrapped["document"]["attributes"] = json!(attrs);
     wrapped
@@ -375,15 +369,23 @@ pub async fn buy_with_state(api: &dyn Telegram, state: &State, a: &Value) -> Res
         "untrusted_content": true,
     });
     if download {
-        ensure!(
-            !unlocked.is_empty() && unlocked.iter().all(|e| kind(e) == "messageExtendedMedia"),
-            "Stars payment succeeded, but unlocked media could not be retrieved yet; re-run inspect_paid_media or download_media"
-        );
-        let files = download_unlocked_items(api, state, mid, &unlocked, a).await?;
-        if let Some(first_path) = files.first().and_then(|f| f.get("path")).cloned() {
-            out["path"] = first_path;
+        if unlocked.is_empty() || !unlocked.iter().all(|e| kind(e) == "messageExtendedMedia") {
+            out["download_error"] = json!(
+                "Stars payment succeeded, but unlocked media could not be retrieved yet; re-run inspect_paid_media or download_media"
+            );
+        } else {
+            match download_unlocked_items(api, state, mid, &unlocked, a).await {
+                Ok(files) => {
+                    if let Some(first_path) = files.first().and_then(|f| f.get("path")).cloned() {
+                        out["path"] = first_path;
+                    }
+                    out["downloaded"] = json!(files);
+                }
+                Err(error) => {
+                    out["download_error"] = json!(error.to_string());
+                }
+            }
         }
-        out["downloaded"] = json!(files);
     }
     Ok(out)
 }

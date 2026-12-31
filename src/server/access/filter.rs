@@ -23,6 +23,7 @@ impl AccessPolicy {
                 | "wait_for_settled_message"
                 | "get_messages_after_batch"
                 | "list_communities"
+                | "list_my_communities"
         ) || (name == "get_community_chats" && value.get("privacy_skipped").is_some())
         {
             if self.enabled {
@@ -177,6 +178,9 @@ impl AccessPolicy {
             Value::Array(values) => {
                 values.retain(|value| {
                     if secret {
+                        if !self.has_allowlist {
+                            return true;
+                        }
                         return ["chat_id", "secret_chat_id"]
                             .iter()
                             .filter_map(|field| value.get(field))
@@ -202,11 +206,13 @@ impl AccessPolicy {
                 }
             }
             Value::Object(object) => {
+                let has_messages = object.get("messages").is_some_and(Value::is_array);
                 for (name, values) in object.iter_mut() {
                     if !secret
-                        && matches!(name.as_str(), "chats" | "dialogs")
+                        && matches!(name.as_str(), "chats" | "dialogs" | "users")
                         && let Some(rows) = values.as_array_mut()
                     {
+                        let blocklist_only_users = name == "users" && has_messages;
                         rows.retain(|row| {
                             let id = row_identity(row).unwrap_or_else(|| {
                                 row["id"]
@@ -214,7 +220,11 @@ impl AccessPolicy {
                                     .map(key)
                                     .unwrap_or_else(|| row["id"].to_string())
                             });
-                            self.allows_listed_id(&id)
+                            if blocklist_only_users {
+                                !self.blocked.contains(&id)
+                            } else {
+                                self.allows_listed_id(&id)
+                            }
                         });
                     }
                     self.filter_value(values, depth + 1, secret);

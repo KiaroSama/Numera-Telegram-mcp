@@ -48,6 +48,7 @@ dependencies = [
  "ctr",
  "ctutils",
  "ghash",
+ "zeroize",
 ]
 
 [[package]]
@@ -632,6 +633,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crunchy"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
+
+[[package]]
 name = "crypto-bigint"
 version = "0.7.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -880,6 +887,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fax"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1081,6 +1094,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
+ "zeroize",
 ]
 
 [[package]]
@@ -1112,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "grammers-client"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=225bf8566cd36388343ef087ac6898e06dd1fad9#225bf8566cd36388343ef087ac6898e06dd1fad9"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=ee045d755283761e8cb29455276da901c1bf241b#ee045d755283761e8cb29455276da901c1bf241b"
 dependencies = [
  "futures-util",
  "grammers-crypto",
@@ -1165,7 +1179,7 @@ dependencies = [
 [[package]]
 name = "grammers-mtsender"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=225bf8566cd36388343ef087ac6898e06dd1fad9#225bf8566cd36388343ef087ac6898e06dd1fad9"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=ee045d755283761e8cb29455276da901c1bf241b#ee045d755283761e8cb29455276da901c1bf241b"
 dependencies = [
  "bytes",
  "grammers-mtproto",
@@ -1183,7 +1197,7 @@ dependencies = [
 [[package]]
 name = "grammers-session"
 version = "0.12.0"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=225bf8566cd36388343ef087ac6898e06dd1fad9#225bf8566cd36388343ef087ac6898e06dd1fad9"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=ee045d755283761e8cb29455276da901c1bf241b#ee045d755283761e8cb29455276da901c1bf241b"
 dependencies = [
  "grammers-tl-types",
  "tracing",
@@ -1234,6 +1248,17 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1586,6 +1611,7 @@ dependencies = [
  "moxcms",
  "num-traits",
  "png",
+ "tiff",
  "zune-core",
  "zune-jpeg",
 ]
@@ -2124,8 +2150,8 @@ dependencies = [
 
 [[package]]
 name = "numera-grammers-secret-chat"
-version = "1.0.3"
-source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=225bf8566cd36388343ef087ac6898e06dd1fad9#225bf8566cd36388343ef087ac6898e06dd1fad9"
+version = "1.2.0"
+source = "git+https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git?rev=ee045d755283761e8cb29455276da901c1bf241b#ee045d755283761e8cb29455276da901c1bf241b"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2141,6 +2167,7 @@ dependencies = [
  "grammers-tl-parser",
  "grammers-tl-types",
  "hex",
+ "image",
  "jiff",
  "libc",
  "md-5",
@@ -2162,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-ci"
-version = "3.20.0"
+version = "3.21.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -2175,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "numera-telegram-mcp"
-version = "3.20.0"
+version = "3.21.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2569,6 +2596,7 @@ dependencies = [
  "cpubits",
  "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -3654,6 +3682,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiff"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63feaf3343d35b6ca4d50483f94843803b0f51634937cc2ec519fc32232bc52"
+dependencies = [
+ "fax",
+ "flate2",
+ "half",
+ "quick-error",
+ "weezl 0.1.12",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4417,6 +4459,26 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure 0.14.0",
+]
+
+[[package]]
+name = "zerocopy"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
+dependencies = [
+ "zerocopy-derive",
+]
+
+[[package]]
+name = "zerocopy-derive"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

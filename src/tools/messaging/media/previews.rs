@@ -190,7 +190,11 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         ensure!(!sizes.is_empty(), "This media has no thumbnail");
         let index = args::integer(a, "thumb_index", -1)?;
         let index = if index < 0 {
-            sizes.len() as i64 + index
+            sizes
+                .iter()
+                .rposition(|s| !matches!(s["_"].as_str(), Some("photoPathSize" | "photoSizeEmpty")))
+                .map(|i| i as i64)
+                .unwrap_or_else(|| sizes.len() as i64 + index)
         } else {
             index
         };
@@ -199,7 +203,12 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             "thumb_index is outside the available thumbnails"
         );
         let selected = &sizes[index as usize];
-        if selected.get("bytes").is_some() {
+        if selected.get("bytes").is_some()
+            && matches!(
+                selected["_"].as_str(),
+                Some("photoStrippedSize" | "photoCachedSize")
+            )
+        {
             return image_content(
                 &inline_thumbnail(selected)?,
                 dimension,

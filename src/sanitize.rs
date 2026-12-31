@@ -332,6 +332,22 @@ pub(crate) fn sanitize_with_body_limit(
             } else {
                 "text"
             };
+            if let Some(raw_text) = map.get(primary).and_then(Value::as_str) {
+                let hidden_runs = crate::text_fidelity::extract_hidden_tag_runs(raw_text);
+                if !hidden_runs.is_empty() {
+                    map.insert(
+                        "hidden_tag_runs".into(),
+                        Value::Array(hidden_runs.into_iter().map(Value::String).collect()),
+                    );
+                    map.insert(
+                        "hidden_tag_warning".into(),
+                        Value::String(
+                            "Stripped hidden Unicode tag sequence (possible prompt injection)"
+                                .into(),
+                        ),
+                    );
+                }
+            }
             // Draft offsets refer to the original UTF-16 text, not its display projection.
             let draft = primary == "message"
                 && options.redactor.is_none()
@@ -353,8 +369,10 @@ pub(crate) fn sanitize_with_body_limit(
                     );
                 }
             }
-            let paired = map.get("entities").is_some_and(Value::is_array);
-            let quote_paired = map.get("quote_entities").is_some_and(Value::is_array);
+            let paired = map.get("message").is_some_and(Value::is_string)
+                && map.get("entities").is_some_and(Value::is_array);
+            let quote_paired = map.get("quote_text").is_some_and(Value::is_string)
+                && map.get("quote_entities").is_some_and(Value::is_array);
             let inline_base64_content = map
                 .get("encoding")
                 .and_then(Value::as_str)

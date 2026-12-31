@@ -8,6 +8,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "pause_secret_chat",
     "get_secret_pause_status",
     "check_secret_custody",
+    "retire_paused_secret_chat_ingress",
     "resume_secret_chat",
     "retry_pending_secret_messages",
     "set_secret_accepting_requests",
@@ -41,7 +42,23 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 "enabled must be a boolean"
             );
         }
-        "get_secret_backend_status" | "check_secret_custody" => {}
+        "get_secret_backend_status" | "check_secret_custody" => {
+            if name == "check_secret_custody" && args.get("compact").is_some_and(|v| !v.is_null()) {
+                let compact = crate::args::boolean(args, "compact", false)?;
+                payload.insert("compact".into(), json!(compact));
+            }
+        }
+        "retire_paused_secret_chat_ingress" => {
+            let id = super::secret_id(args, "secret_chat_id")?;
+            let confirm = super::secret_id(args, "confirm_chat_id")?;
+            ensure!(
+                confirm == id,
+                "confirm_chat_id must match secret_chat_id before retiring paused ingress rows"
+            );
+            payload.insert("secret_chat_id".into(), json!(id));
+            payload.insert("chat_id".into(), json!(id));
+            payload.insert("confirm_chat_id".into(), json!(confirm));
+        }
         _ => {
             let id = super::secret_id(args, "secret_chat_id")?;
             payload.insert("secret_chat_id".into(), json!(id));

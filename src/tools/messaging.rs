@@ -122,6 +122,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "send_scheduled_messages_now",
     "send_sticker",
     "send_typing",
+    "show_chat_status",
+    "send_like_human",
     "send_voice",
     "set_default_send_as",
     "unpin_all_messages",

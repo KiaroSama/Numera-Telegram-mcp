@@ -98,7 +98,7 @@ impl Directory {
             .context("Cannot hold transfer directory")?;
         let meta = file.metadata()?;
         ensure!(
-            meta.is_dir() && !meta.file_type().is_symlink(),
+            meta.is_dir() && !crate::fs_private::is_reparse_or_symlink(&meta),
             "Transfer parent is not a regular directory"
         );
         let directory = Self {
@@ -307,12 +307,42 @@ impl Upload {
                 .context("Upload staging file is unavailable")?
                 .persist_noclobber(&destination)
                 .context("Upload destination exists or publication failed")?;
+            restore_inherited_dacl(&destination);
             Ok(())
         }
         #[cfg(not(any(unix, windows)))]
         {
             anyhow::bail!("Unsupported transfer platform")
         }
+    }
+}
+
+/// Restores parent-folder inherited permissions on user-facing Windows downloads
+/// after publishing from a private temporary staging file (Chigwell #716).
+#[cfg(windows)]
+fn restore_inherited_dacl(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::{
+        Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW},
+        DACL_SECURITY_INFORMATION, UNPROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    // SAFETY: `wide` is a live NUL-terminated UTF-16 path; passing a null DACL with
+    // `UNPROTECTED_DACL_SECURITY_INFORMATION` re-enables inheritance from the parent folder.
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if status != 0 {
+        tracing::debug!(status, "Could not restore inherited DACL on published file");
     }
 }
 #[cfg(unix)]
@@ -365,7 +395,7 @@ pub(crate) fn open_download(state: &State, path: &Path) -> Result<File> {
             .open(path)?;
         let meta = file.metadata()?;
         ensure!(
-            meta.is_file() && !meta.file_type().is_symlink(),
+            meta.is_file() && !crate::fs_private::is_reparse_or_symlink(&meta),
             "Download source must be a regular file"
         );
         directory.verify(state)?;

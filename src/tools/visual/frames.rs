@@ -20,7 +20,7 @@ pub async fn extract_frames(
     count: i64,
     max_dimension: i64,
 ) -> Result<Vec<(Vec<u8>, Value)>> {
-    let state = crate::state::State::from_environment()?;
+    let state = crate::state::State::global()?;
     let path = state.resolve_file(path, crate::state::FileAccess::Read)?;
     let metadata = std::fs::metadata(&path)?;
     if metadata.len() > MAX_INPUT_BYTES {

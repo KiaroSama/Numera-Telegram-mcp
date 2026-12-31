@@ -1,6 +1,6 @@
 # Native tool catalogue
 
-The catalogue lists 418 native tools: 372 cloud tools and 46 [secret-chat tools](#secret-chat-tools).
+The catalogue lists 423 native tools: 376 cloud tools and 47 [secret-chat tools](#secret-chat-tools).
 MCP `tools/list` returns the schema for tools available to the client after exposure filters.
 Use that schema for optional fields and defaults. Account access, owner approvals,
 Telegram permissions and file-root restrictions apply regardless of tool annotations.
@@ -199,6 +199,7 @@ Check the installed binary's `--help` for CLI arguments. Both helpers bypass the
 | `get_community_link_requests` | `community` | Yes |
 | `get_contact_chats` | `contact_id` | Yes |
 | `get_contact_ids` | None | Yes |
+| `get_dialogs_snapshot` | None | Yes |
 | `get_direct_chat_by_contact` | `contact_query` | Yes |
 | `get_full_chat` | `chat_id` | Yes |
 | `get_full_user` | `username` | Yes |
@@ -252,6 +253,7 @@ Check the installed binary's `--help` for CLI arguments. Both helpers bypass the
 | `reorder_channel_usernames` | `chat_id`, `order` | No |
 | `replace_chat_photo` | `chat_id` | No |
 | `report_anti_spam_false_positive` | `chat_id`, `message_id` | No |
+| `resolve_join_requests` | `chat_id`, `user_ids` | No |
 | `resolve_phone` | `phone` | Yes |
 | `resolve_username` | `username` | Yes |
 | `revoke_invite_link` | `chat_id`, `link` | No |
@@ -433,6 +435,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `send_disappearing_media` | `chat_id`, `file_path` | No |
 | `send_file` | `chat_id`, `file_path` | No |
 | `send_inline_result` | `chat_id`, `result_id` | No |
+| `send_like_human` | `chat_id`, `message` | No |
 | `send_message` | `chat_id`, `message` | No |
 | `send_reaction` | `chat_id`, `message_id` | No |
 | `send_scheduled_message` | `chat_id`, `message` | No |
@@ -442,6 +445,7 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `send_voice` | `chat_id`, `file_path` | No |
 | `set_default_send_as` | `chat_id`, `send_as` | No |
 | `set_chat_ai_style` | `chat_id` | No |
+| `show_chat_status` | `chat_id` | No |
 | `transcribe_audio` | `file_path` | Yes |
 | `transcribe_voice` | `chat_id`, `message_id` | Yes |
 | `view_video` | `chat_id`, `message_id` | Yes |
@@ -469,7 +473,7 @@ native MTProto 2.0 secret chats on the existing account connection. On first ope
 the server makes a read-only backup and migrates supported legacy stores losslessly
 before connecting. See [secret-chat store migration](MIGRATION.md#secret-chat-store-migration).
 
-All 35 tools take an optional `account`. The backend automatically attempts the
+All 47 tools take an optional `account`. The backend automatically attempts the
 handshake when it receives an incoming `ChatRequested` update. To accept a known
 pending incoming request explicitly, call `accept_secret_chat` with its `chat_id`.
 That call is subject to owner approval. `read_secret_messages` reads local history
@@ -477,7 +481,7 @@ without sending a read receipt. `mark_secret_read` sends one and requires approv
 Sending, relaying, and destructive actions also require approval. File operations
 stay within configured roots.
 
-#### Lifecycle and status (7)
+#### Lifecycle and status (8)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
@@ -490,7 +494,7 @@ stay within configured roots.
 | `forget_secret_chat` | `secret_chat_id` | No |
 | `rekey_secret_chat` | `chat_id` | No |
 
-#### Messaging and media (5)
+#### Messaging and media (10)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
@@ -512,7 +516,7 @@ stay within configured roots.
 | `send_timed_secret_message` | `chat_id`, `message`, `seconds` | No |
 | `send_timed_secret_media` | `chat_id`, `file_path`, `seconds` | No |
 
-#### Actions and search (6)
+#### Actions and search (7)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
@@ -535,7 +539,7 @@ stay within configured roots.
 | `delete_saved_secret_messages` | `secret_chat_id` | No |
 | `export_secret_chat` | `secret_chat_id` | No |
 
-#### Custody, pause, delivery and backend control (9)
+#### Custody, pause, delivery and backend control (14)
 
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
@@ -545,6 +549,7 @@ stay within configured roots.
 | `get_secret_pause_status` | `secret_chat_id` | Yes |
 | `check_secret_custody` | None | No |
 | `resume_secret_chat` | `secret_chat_id` | No |
+| `retire_paused_secret_chat_ingress` | `secret_chat_id`, `confirm_chat_id` | No |
 | `retry_pending_secret_messages` | `secret_chat_id` | No |
 | `set_secret_accepting_requests` | `enabled` | No |
 | `list_secret_deliveries` | `secret_chat_id` | Yes |

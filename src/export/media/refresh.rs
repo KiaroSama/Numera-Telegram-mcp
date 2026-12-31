@@ -239,7 +239,7 @@ pub(super) async fn maybe_download_document_thumb(
         loc["_dc_id"] = dc.clone();
     }
     let suggested = format!("{relative_doc_path}_thumb.jpg");
-    let state = crate::state::State::from_environment()?;
+    let state = crate::state::State::global()?;
     let root = state.resolve_file(directory, crate::state::FileAccess::Write)?;
     let rel_raw =
         files::prepare_relative_path(&root, &format!("{relative_doc_path}_rawthumb.tmp"))?;

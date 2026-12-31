@@ -98,6 +98,7 @@ impl Schema {
             "double" => out.extend(
                 value
                     .as_f64()
+                    .filter(|v| v.is_finite())
                     .context("Expected a finite number")?
                     .to_le_bytes(),
             ),

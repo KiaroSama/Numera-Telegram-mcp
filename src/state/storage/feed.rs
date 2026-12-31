@@ -11,7 +11,7 @@ pub(super) fn rotated_feed_path(path: &Path) -> std::path::PathBuf {
 
 pub(super) fn repair_feed_tail(path: &Path) -> Result<u64> {
     let metadata = path.symlink_metadata()?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
         bail!("Event feed is not a regular file");
     }
     let mut file = options(true, true).open(path)?;

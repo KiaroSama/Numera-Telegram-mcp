@@ -1,7 +1,7 @@
 # Native tool exposure and chat restrictions
 
-The server validates all 418 native tools before exposing them: 372 cloud tools
-and 46 secret-chat tools. Startup fails if a configured tool name is unknown or a
+The server validates all 423 native tools before exposing them: 376 cloud tools
+and 47 secret-chat tools. Startup fails if a configured tool name is unknown or a
 catalogue entry has no native route.
 
 ## Exposure modes
@@ -10,9 +10,9 @@ catalogue entry has no native route.
 
 | Value | Result |
 | --- | --- |
-| `all` | All 418 native tools, including secret-chat tools |
+| `all` | All 423 native tools, including secret-chat tools |
 | `none+get_me,get_drafts` | Only the named tools. `none` requires at least one name and accepts no exclusions. |
-| `read-only` | The 157 tools annotated as read-only |
+| `read-only` | The 158 tools annotated as read-only |
 | `read-only+send_message,reply_to_message` | Read-only tools plus the explicitly named additions |
 | `all-delete_message,clear_secret_history` | All tools except the named exclusions |
 | `read-only+send_message-list_secret_chats` | Read-only base, explicit additions, then exclusions |
@@ -27,7 +27,7 @@ or supergroup and refuses topic-only access.
 
 ## Secret-chat groups
 
-The [secret-chat catalogue](COMMANDS.md#secret-chat-tools) lists all 46 native
+The [secret-chat catalogue](COMMANDS.md#secret-chat-tools) lists all 47 native
 MTProto 2.0 tools from the [locked `numera-grammers-secret-chat` backend](../Cargo.lock):
 
 | Group | Tools |
@@ -37,7 +37,7 @@ MTProto 2.0 tools from the [locked `numera-grammers-secret-chat` backend](../Car
 | [Timed ephemeral messaging](COMMANDS.md#timed-ephemeral-messaging-2) | 2 |
 | [Actions and search](COMMANDS.md#actions-and-search-7) | 7 |
 | [Auto-save, deletion and export](COMMANDS.md#auto-save-deletion-and-export-6) | 6 |
-| [Custody, pause, delivery and backend control](COMMANDS.md#custody-pause-delivery-and-backend-control-13) | 13 |
+| [Custody, pause, delivery and backend control](COMMANDS.md#custody-pause-delivery-and-backend-control-14) | 14 |
 
 The same exposure filters apply to these tools. `read-only` hides the explicit
 `accept_secret_chat` mutation. Hiding it does not turn off automatic incoming

@@ -26,10 +26,17 @@ impl Account {
         if let Some(&id) = self.chat_ids.get(&key) {
             return id;
         }
-        let id = self.chats.len() as u32;
+        let id = u32::try_from(self.chats.len()).unwrap_or(u32::MAX);
         self.chats.push(chat.clone());
         self.chat_ids.insert(key, id);
         id
+    }
+
+    fn clear_chats_if_idle(&mut self) {
+        if self.batches.is_empty() && !self.chats.is_empty() {
+            self.chats.clear();
+            self.chat_ids.clear();
+        }
     }
 }
 
@@ -135,6 +142,7 @@ impl Account {
                 }
             }
         }
+        self.clear_chats_if_idle();
     }
 }
 

@@ -63,6 +63,7 @@ impl Default for ApprovalDetails {
             "set_secret_chats_only_device",
             "set_authorization_secret_chats",
             "clear_secret_history",
+            "retire_paused_secret_chat_ingress",
             "delete_secret_chat",
             "delete_secret_chat_both_sides",
         ] {

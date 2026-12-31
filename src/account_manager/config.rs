@@ -208,13 +208,23 @@ pub fn bind_address() -> Result<std::net::SocketAddr> {
             .get()
             .and_then(|values| values.get(key))
             .or_else(|| snapshot.values.get(key))
-            .cloned()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
     };
-    let host = value("MCP_HOST").unwrap_or_else(|| "127.0.0.1".into());
-    let port = value("MCP_PORT").unwrap_or_else(|| "8765".into());
+    let raw_host = value("MCP_HOST").unwrap_or_else(|| "127.0.0.1".into());
+    let host = if raw_host.eq_ignore_ascii_case("localhost") {
+        "127.0.0.1".to_owned()
+    } else {
+        raw_host
+    };
+    let port: u16 = value("MCP_PORT")
+        .unwrap_or_else(|| "8765".into())
+        .parse()
+        .context("MCP_PORT must be a valid port")?;
+    anyhow::ensure!(port >= 1, "MCP_PORT must be in 1..=65535");
     Ok(std::net::SocketAddr::new(
         host.parse().context("MCP_HOST must be an IP address")?,
-        port.parse().context("MCP_PORT must be a valid port")?,
+        port,
     ))
 }
 

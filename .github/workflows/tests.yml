@@ -16,7 +16,7 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   CARGO_NET_RETRY: "5"
   CARGO_LLVM_COV_TARGET_DIR: ${{ github.workspace }}/target/coverage
-  VALIDATED_SHA: ${{ github.sha }}
+  VALIDATED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   status_begin:
@@ -55,6 +55,8 @@ jobs:
       - uses: ./.github/actions/seed-grammers-cache
       - name: Resolve only the committed dependency graph
         run: cargo metadata --locked --format-version 1 > /dev/null
+      - name: Check version and badge sync across manifests and README
+        run: cargo run --locked -p numera-telegram-ci --bin ci -- sync-version --check
       - name: Prove the manifest and lock did not change
         run: git diff --exit-code -- Cargo.toml Cargo.lock
 
@@ -742,9 +744,13 @@ jobs:
           COVERAGE_BADGE_OUT: coverage-badge/coverage-badge.json
         run: cargo run --locked -p numera-telegram-ci --bin ci -- coverage coverage-records
       - name: Disable Jekyll processing for coverage badge site
-        run: touch coverage-badge/.nojekyll
+        if: always() && github.ref == 'refs/heads/main'
+        run: |
+          if [ -f coverage-badge/coverage-badge.json ]; then
+            touch coverage-badge/.nojekyll
+          fi
       - name: Upload live coverage badge artifact for GitHub Pages
-        if: github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/main' && hashFiles('coverage-badge/coverage-badge.json') != ''
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
@@ -753,7 +759,7 @@ jobs:
   publish_coverage_badge:
     name: Publish live coverage badge
     needs: [coverage]
-    if: github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (needs.coverage.result == 'success' || needs.coverage.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

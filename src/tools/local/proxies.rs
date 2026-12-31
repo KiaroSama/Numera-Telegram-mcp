@@ -269,13 +269,18 @@ async fn dispatch(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value>
             let mut found = Vec::new();
             let mut invalid = Vec::new();
             for token in text.split_whitespace().take(10_000) {
-                if !(token.contains("://")
-                    || token.starts_with("t.me/")
-                    || token.matches(':').count() >= 2)
+                let clean = token.trim_matches(|c| matches!(c, '<' | '>' | '"' | '\''));
+                let lower = clean.to_ascii_lowercase();
+                if !(lower.contains("://")
+                    || lower.starts_with("t.me/")
+                    || lower.starts_with("telegram.me/")
+                    || lower.starts_with("www.t.me/")
+                    || lower.starts_with("www.telegram.me/")
+                    || clean.matches(':').count() >= 2)
                 {
                     continue;
                 }
-                match parse_proxy(token) {
+                match parse_proxy(clean) {
                     Ok(proxy) => found.push(proxy),
                     Err(_) => invalid.push(json!({"reason":"invalid_proxy_entry"})),
                 }

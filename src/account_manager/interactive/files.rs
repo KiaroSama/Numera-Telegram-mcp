@@ -25,7 +25,7 @@ pub(super) struct ConfiguredProfile {
 
 fn read_regular(path: &Path) -> Result<Option<String>> {
     match path.symlink_metadata() {
-        Ok(info) if info.is_file() && !info.file_type().is_symlink() => {}
+        Ok(info) if info.is_file() && !crate::fs_private::is_reparse_or_symlink(&info) => {}
         Ok(_) => bail!("Expected a regular private file"),
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),

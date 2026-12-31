@@ -80,6 +80,10 @@ async fn send(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     let mode = a["parse_mode"].as_str().unwrap_or("").to_ascii_lowercase();
     if mode.starts_with("rich_") {
         ensure!(
+            !keep_scheduled_body,
+            "rich parse_mode cannot be combined with preserving the scheduled message body"
+        );
+        ensure!(
             matches!(mode.as_str(), "rich_html" | "rich_markdown"),
             "parse_mode must be html, markdown, rich_html, rich_markdown, or omitted"
         );
@@ -252,7 +256,9 @@ async fn send(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                     let quote_units: Vec<u16> = quote.encode_utf16().collect();
                     ensure!(
                         offset >= 0
-                            && units.get(offset as usize..offset as usize + quote_units.len())
+                            && (offset as usize)
+                                .checked_add(quote_units.len())
+                                .and_then(|end| units.get(offset as usize..end))
                                 == Some(quote_units.as_slice()),
                         "quote_offset does not select quote_text in the replied message"
                     );
@@ -432,6 +438,18 @@ async fn delete_history(api: &dyn Telegram, a: &Value) -> Result<Value> {
                 json!({"channel":channel,"max_id":max_id,"for_everyone":revoke}),
             )
             .await?;
+        if let Ok(state) = crate::state::State::global() {
+            let acct = crate::state::paths::active_account().unwrap_or_default();
+            let chat = crate::server::access::marked_peer(&p).unwrap_or_default();
+            state.record_deletion_audit(
+                &acct,
+                "delete_chat_history",
+                &chat,
+                &[max_id],
+                revoke,
+                "ok",
+            );
+        }
         return Ok(json!({"deleted":true,"passes":1,"result":result}));
     }
     let request = json!({"peer":p,"max_id":max_id,"revoke":revoke,"just_clear":true});
@@ -455,6 +473,18 @@ async fn delete_history(api: &dyn Telegram, a: &Value) -> Result<Value> {
         })??;
         let offset = result["offset"].as_i64().unwrap_or(0);
         if offset <= 0 {
+            if let Ok(state) = crate::state::State::global() {
+                let acct = crate::state::paths::active_account().unwrap_or_default();
+                let chat = crate::server::access::marked_peer(&p).unwrap_or_default();
+                state.record_deletion_audit(
+                    &acct,
+                    "delete_chat_history",
+                    &chat,
+                    &[max_id],
+                    revoke,
+                    "ok",
+                );
+            }
             return Ok(json!({"deleted":true,"passes":pass,"result":result}));
         }
         ensure!(

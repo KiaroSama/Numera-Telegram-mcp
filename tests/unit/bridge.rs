@@ -81,19 +81,31 @@ fn bridge_process_identity_is_stable_and_rejects_another_image() {
         let path = copy.path().join("replaced-native-test (deleted)");
         let ready = copy.path().join("ready");
         std::fs::copy(&actual, &path).unwrap();
-        let mut child=std::process::Command::new(&path).args(["--exact","server::bridge::tests::bridge_process_identity_is_stable_and_rejects_another_image"])
+        struct ChildGuard(Option<std::process::Child>);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                if let Some(mut c) = self.0.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
+        let child = std::process::Command::new(&path).args(["--exact","server::bridge::tests::bridge_process_identity_is_stable_and_rejects_another_image"])
             .env("TEST_DELETED_BRIDGE_IMAGE","1").env("TEST_DELETED_BRIDGE_READY",&ready).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut child_guard = ChildGuard(Some(child));
+        let pid = child_guard.0.as_ref().unwrap().id();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !ready.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(ready.exists(), "deleted-image child never became ready");
         assert_eq!(
-            ownership::identity(child.id()).unwrap().image,
+            ownership::identity(pid).unwrap().image,
             path.canonicalize().unwrap()
         );
         std::fs::remove_file(&path).unwrap();
-        let error = ownership::identity(child.id()).unwrap_err();
+        let error = ownership::identity(pid).unwrap_err();
+        let mut child = child_guard.0.take().unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(error.to_string().contains("replaced binary"));

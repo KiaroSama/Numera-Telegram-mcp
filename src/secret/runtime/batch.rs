@@ -1,7 +1,7 @@
 //! Native secret-chat geo/venue/contact senders and ordered sequential batch sends.
 use super::{
     SecretRuntime,
-    arguments::{integer, required_int, string},
+    arguments::{integer, string},
 };
 use crate::secret::history::{apply_delivery_meta, row_with_kind};
 use anyhow::{Context, Result, bail, ensure};
@@ -20,12 +20,36 @@ fn require_coord(args: &Value, key: &str, min: f64, max: f64) -> Result<f64> {
 }
 
 impl SecretRuntime {
+    fn inline_media_options(
+        args: &Value,
+        reply_to: Option<i64>,
+    ) -> Result<numera_grammers_secret_chat::manager::InlineMediaOptions> {
+        let ttl_raw = integer(args, "self_destruct_seconds")?
+            .or(integer(args, "ttl")?)
+            .unwrap_or(0);
+        ensure!(
+            (0..=604800).contains(&ttl_raw),
+            "Invalid self_destruct_seconds TTL"
+        );
+        Ok(numera_grammers_secret_chat::manager::InlineMediaOptions {
+            reply_to,
+            ttl: (ttl_raw > 0).then_some(i32::try_from(ttl_raw)?),
+            silent: args["silent"].as_bool().unwrap_or(false),
+            grouped_id: integer(args, "grouped_id")?,
+        })
+    }
+
     pub(super) async fn send_location(&self, id: i32, args: &Value) -> Result<Value> {
         let lat = require_coord(args, "lat", -90.0, 90.0)?;
         let long = require_coord(args, "long", -180.0, 180.0)?;
         let reply_to = integer(args, "reply_to_message_id")?;
-        self.status(id)?;
-        let sent_id = self.manager.send_geo_point(id, lat, long, reply_to).await?;
+        let opts = Self::inline_media_options(args, reply_to)?;
+        let status = self.status(id)?;
+        let effective_ttl = opts.ttl.unwrap_or(status.ttl);
+        let sent_id = self
+            .manager
+            .send_geo_point_with_options(id, lat, long, opts)
+            .await?;
         Ok(self.record_structured_sent(
             id,
             sent_id,
@@ -33,6 +57,7 @@ impl SecretRuntime {
             "geo",
             json!({"lat": lat, "long": long}),
             reply_to,
+            effective_ttl,
         ))
     }
 
@@ -44,10 +69,23 @@ impl SecretRuntime {
         let provider = args["provider"].as_str().unwrap_or_default();
         let venue_id = args["venue_id"].as_str().unwrap_or_default();
         let reply_to = integer(args, "reply_to_message_id")?;
-        self.status(id)?;
+        let opts = Self::inline_media_options(args, reply_to)?;
+        let status = self.status(id)?;
+        let effective_ttl = opts.ttl.unwrap_or(status.ttl);
         let sent_id = self
             .manager
-            .send_venue(id, lat, long, title, address, provider, venue_id, reply_to)
+            .send_venue_with_options(
+                id,
+                numera_grammers_secret_chat::manager::Venue {
+                    lat,
+                    long,
+                    title: title.to_owned(),
+                    address: address.to_owned(),
+                    provider: provider.to_owned(),
+                    venue_id: venue_id.to_owned(),
+                },
+                opts,
+            )
             .await?;
         Ok(self.record_structured_sent(
             id,
@@ -63,6 +101,7 @@ impl SecretRuntime {
                 "venue_id": venue_id,
             }),
             reply_to,
+            effective_ttl,
         ))
     }
 
@@ -73,10 +112,12 @@ impl SecretRuntime {
         let user_id = i32::try_from(integer(args, "user_id")?.unwrap_or(0))
             .context("user_id must fit in a 32-bit integer")?;
         let reply_to = integer(args, "reply_to_message_id")?;
-        self.status(id)?;
+        let opts = Self::inline_media_options(args, reply_to)?;
+        let status = self.status(id)?;
+        let effective_ttl = opts.ttl.unwrap_or(status.ttl);
         let sent_id = self
             .manager
-            .send_contact(id, phone, first_name, last_name, user_id, reply_to)
+            .send_contact_with_options(id, phone, first_name, last_name, user_id, opts)
             .await?;
         Ok(self.record_structured_sent(
             id,
@@ -90,9 +131,11 @@ impl SecretRuntime {
                 "user_id": user_id,
             }),
             reply_to,
+            effective_ttl,
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_structured_sent(
         &self,
         id: i32,
@@ -101,6 +144,7 @@ impl SecretRuntime {
         field: &str,
         payload: Value,
         reply_to: Option<i64>,
+        effective_ttl: i32,
     ) -> Value {
         let mut result = json!({
             "chat_id": id,
@@ -114,7 +158,7 @@ impl SecretRuntime {
             result["reply_to_message_id_str"] = json!(reply_id.to_string());
         }
         let saved = (|| -> Result<()> {
-            if self.manager.status(id)?.ttl == 0 {
+            if effective_ttl == 0 {
                 let mut row = row_with_kind(random_id, true, "", 0, Some(kind));
                 row["has_encrypted_file"] = json!(false);
                 row["can_download"] = json!(false);
@@ -211,8 +255,8 @@ impl SecretRuntime {
             {
                 obj.insert("grouped_id".into(), json!(group));
             }
-            // Fast path: coalesce contiguous non-timed `media` items via `send_files_batch`.
-            if kind == "media" && stop_on_error && self.is_concurrent_batch_media(&item_args) {
+            // Fast path: coalesce contiguous non-timed `media` items via `send_files_batch_settled`.
+            if kind == "media" && self.is_concurrent_batch_media(&item_args) {
                 let run_start = index;
                 let mut run_end = index + 1;
                 while run_end < end_index {
@@ -235,23 +279,47 @@ impl SecretRuntime {
                         .send_media_run_concurrent(id, &items[run_start..run_end], shared_group)
                         .await
                     {
-                        Ok(values) => {
-                            for (offset, val) in values.into_iter().enumerate() {
-                                sent += 1;
-                                results.push(json!({
-                                    "index": run_start + offset,
-                                    "ok": true,
-                                    "result": val,
-                                }));
+                        Ok(outcomes) => {
+                            let mut stopped = false;
+                            for (offset, item_outcome) in outcomes.into_iter().enumerate() {
+                                let item_idx = run_start + offset;
+                                match item_outcome {
+                                    Ok(val) => {
+                                        sent += 1;
+                                        results.push(json!({
+                                            "index": item_idx,
+                                            "ok": true,
+                                            "result": val,
+                                        }));
+                                    }
+                                    Err(err) => {
+                                        failed += 1;
+                                        results.push(json!({
+                                            "index": item_idx,
+                                            "ok": false,
+                                            "error": err.to_string(),
+                                        }));
+                                        if stop_on_error {
+                                            index = item_idx + 1;
+                                            stopped = true;
+                                            break;
+                                        }
+                                    }
+                                }
                             }
-                            index = run_end;
+                            if !stopped {
+                                index = run_end;
+                            }
                             crate::server::request_context::report_progress(
-                                sent as f64,
+                                (index.saturating_sub(start_index)) as f64,
                                 Some(end_index.saturating_sub(start_index) as f64),
                                 "batch_sending",
                                 false,
                             )
                             .await;
+                            if stopped {
+                                break;
+                            }
                             continue;
                         }
                         Err(error) => {
@@ -261,15 +329,35 @@ impl SecretRuntime {
                                 "ok": false,
                                 "error": error.to_string(),
                             }));
-                            index = run_start;
-                            break;
+                            index = run_start + 1;
+                            if stop_on_error {
+                                break;
+                            }
+                            continue;
                         }
                     }
                 }
             }
+            let is_timed = integer(&item_args, "seconds")?.unwrap_or(0) > 0
+                || integer(&item_args, "ttl_seconds")?.unwrap_or(0) > 0
+                || integer(&item_args, "self_destruct_seconds")?.unwrap_or(0) > 0;
             let outcome = match kind.as_str() {
-                "message" | "text" => self.send(id, "send_secret_message", &item_args).await,
-                "media" => self.send(id, "send_secret_media", &item_args).await,
+                "message" | "text" => {
+                    let m = if is_timed {
+                        "send_timed_secret_message"
+                    } else {
+                        "send_secret_message"
+                    };
+                    self.send(id, m, &item_args).await
+                }
+                "media" => {
+                    let m = if is_timed {
+                        "send_timed_secret_media"
+                    } else {
+                        "send_secret_media"
+                    };
+                    self.send(id, m, &item_args).await
+                }
                 "external_document" | "sticker" => {
                     self.send_external_document(id, &item_args).await
                 }
@@ -300,7 +388,6 @@ impl SecretRuntime {
             )
             .await;
         }
-        let _ = required_int(&json!({"chat_id": id}), "chat_id");
         let mut out = json!({
             "chat_id": id,
             "total": items.len(),
@@ -333,11 +420,12 @@ impl SecretRuntime {
         id: i32,
         slice: &[Value],
         shared_group: Option<i64>,
-    ) -> Result<Vec<Value>> {
+    ) -> Result<Vec<Result<Value>>> {
         use numera_grammers_secret_chat::{manager::BatchFileItem, media::FileSource};
         let mut batch_items = Vec::with_capacity(slice.len());
         let mut _temps = Vec::with_capacity(slice.len());
         let mut meta = Vec::with_capacity(slice.len());
+        let mut total_bytes = 0u64;
         let negotiated_layer = self.status(id)?.capability_layer;
         for raw in slice {
             let mut item_args = raw.clone();
@@ -371,14 +459,29 @@ impl SecretRuntime {
                 item_args["parse_mode"].as_str(),
                 caption_entities,
             )?;
-            let dropped = super::calls::send::media_caption_dropped_formatting(
-                parsed_entities.as_deref(),
-                negotiated_layer,
-            );
             let reply_to = integer(&item_args, "reply_to_message_id")?;
-            let mut options = self.file_options(&item_args, &caption, reply_to)?;
-            let (upload_path, temp) =
-                super::media_prep::prepare_outgoing_media(&file_path, &mut options)?;
+            let silent = item_args["silent"].as_bool().unwrap_or(false);
+            let no_webpage = item_args["no_webpage"].as_bool().unwrap_or(false);
+            let mut options = self.file_options(
+                &item_args,
+                &file_path,
+                &caption,
+                reply_to,
+                parsed_entities.clone(),
+                None,
+                silent,
+                no_webpage,
+            )?;
+            total_bytes = total_bytes
+                .saturating_add(std::fs::metadata(&file_path).ok().map_or(0, |m| m.len()));
+            let fp_clone = file_path.clone();
+            let (upload_path, temp, options) = tokio::task::spawn_blocking(move || {
+                let (upload_path, temp) =
+                    super::media_prep::prepare_outgoing_media(&fp_clone, &mut options)?;
+                Ok::<_, anyhow::Error>((upload_path, temp, options))
+            })
+            .await
+            .context("Media preparation task failed")??;
             let orig_name = super::calls::send::resolve_media_upload_name(
                 &file_path,
                 options.kind,
@@ -387,6 +490,21 @@ impl SecretRuntime {
             )?;
             let kind_label = super::external::resolve_outgoing_media_kind(&file_path, &options)
                 .unwrap_or("document");
+            let effective_kind =
+                numera_grammers_secret_chat::media::MediaKind::parse(kind_label).ok();
+            let dropped = super::calls::send::media_caption_dropped_formatting(
+                parsed_entities.as_deref(),
+                negotiated_layer,
+                effective_kind,
+                &caption,
+            );
+            let mut options = options;
+            if matches!(kind_label, "sticker" | "video_note")
+                || caption.is_empty()
+                || negotiated_layer < 45
+            {
+                options.entities = None;
+            }
             let group = options.grouped_id;
             batch_items.push(BatchFileItem {
                 source: FileSource::Path {
@@ -396,41 +514,63 @@ impl SecretRuntime {
                 options,
             });
             _temps.push(temp);
-            meta.push((caption, kind_label, reply_to, group, dropped));
-        }
-        let ids = self
-            .manager
-            .send_files_batch(id, batch_items)
-            .await
-            .map_err(|err| {
-                anyhow::anyhow!(
-                    "Concurrent secret-chat batch upload failed ({err}); outcome: unconfirmed — earlier items in this run may have been delivered on the wire. Inspect history before retrying."
-                )
-            })?;
-        let mut out = Vec::with_capacity(ids.len());
-        for (msg_id, (caption, kind_label, reply_to, group, dropped)) in ids.into_iter().zip(meta) {
-            let mut val = self.sent_result(super::calls::send::SentMessageRecord {
-                id,
-                random_id: msg_id,
-                text: &caption,
-                media_kind: Some(kind_label),
+            meta.push((
+                caption,
+                kind_label,
                 reply_to,
-                entities: None,
-                grouped_id: group,
-            });
-            if let Some(g) = group {
-                val["grouped_id"] = json!(g);
-                val["grouped_id_str"] = json!(g.to_string());
+                group,
+                dropped,
+                parsed_entities,
+            ));
+        }
+        let outcomes = super::scope_secret_progress(
+            (total_bytes > 0).then_some(total_bytes),
+            self.manager.send_files_batch_settled(id, batch_items),
+        )
+        .await
+        .map_err(|err| anyhow::anyhow!("Concurrent secret-chat batch upload failed ({err})"))?;
+        let mut out = Vec::with_capacity(outcomes.len());
+        for (res, (caption, kind_label, reply_to, group, dropped, parsed_entities)) in
+            outcomes.into_iter().zip(meta)
+        {
+            match res {
+                Ok(msg_id) => {
+                    let recorded_entities = if negotiated_layer < 45
+                        || matches!(kind_label, "sticker" | "video_note")
+                    {
+                        None
+                    } else {
+                        parsed_entities.as_deref()
+                    };
+                    let mut val = self.sent_result(super::calls::send::SentMessageRecord {
+                        id,
+                        random_id: msg_id,
+                        text: &caption,
+                        media_kind: Some(kind_label),
+                        reply_to,
+                        entities: recorded_entities,
+                        grouped_id: group,
+                        negotiated_layer,
+                    });
+                    if let Some(g) = group {
+                        val["grouped_id"] = json!(g);
+                        val["grouped_id_str"] = json!(g.to_string());
+                    }
+                    if !dropped.is_empty() {
+                        val["negotiated_layer"] = json!(negotiated_layer);
+                        val["dropped_entities"] = json!(dropped);
+                        val["dropped_formatting"] = json!(dropped);
+                        val["formatting_warning"] = json!(
+                            "Some caption formatting entities were omitted for the negotiated layer or media kind"
+                        );
+                    }
+                    out.push(Ok(val));
+                }
+                Err(err) => out.push(Err(anyhow::anyhow!(
+                    "{}",
+                    super::calls::secret_error_detail(&err)
+                ))),
             }
-            if !dropped.is_empty() {
-                val["negotiated_layer"] = json!(negotiated_layer);
-                val["dropped_entities"] = json!(dropped);
-                val["dropped_formatting"] = json!(dropped);
-                val["formatting_warning"] = json!(
-                    "Secret-chat media captions carry plain text on the wire; formatting entities were omitted"
-                );
-            }
-            out.push(val);
         }
         Ok(out)
     }

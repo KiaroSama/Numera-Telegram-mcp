@@ -16,7 +16,11 @@ pub(super) async fn mine(api: &dyn Telegram, a: &Value) -> Result<Value> {
     let mut page = dialogs(api, 100, None).await?;
     let mut observed = 0;
     let mut scan = json!({"limit":100,"hash":0});
-    loop {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    for _page_num in 0..50 {
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
         let ds = page["dialogs"]
             .as_array()
             .map(Vec::as_slice)

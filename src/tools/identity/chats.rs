@@ -25,6 +25,7 @@ pub const NAMES: &[&str] = &[
     "clear_chat_history",
     "delete_chat",
     "lookup_peer",
+    "get_dialogs_snapshot",
 ];
 
 fn peer_key(p: &Value) -> String {
@@ -42,7 +43,7 @@ fn matching_entity<'a>(r: &'a Value, p: &Value) -> Option<&'a Value> {
     };
     let id = entity_id(p).ok()?;
     r.get(key)?.as_array()?.iter().find(|e| {
-        e["id"] == id
+        crate::args::same_id(&e["id"], &id)
             && match kind(p).replace("inputPeer", "peer").as_str() {
                 "peerUser" => matches!(kind(e), "user" | "userEmpty"),
                 "peerChat" => matches!(kind(e), "chat" | "chatEmpty" | "chatForbidden"),
@@ -78,7 +79,7 @@ fn chat_kind(e: &Value) -> &str {
         if e["bot"] == true { "bot" } else { "user" }
     } else if kind(e) == "chat" {
         "group"
-    } else if e["megagroup"] == true {
+    } else if e["megagroup"] == true || e["gigagroup"] == true {
         "supergroup"
     } else {
         "channel"
@@ -248,15 +249,29 @@ pub async fn dialog_list_with_policy(
     let mut consumed = 0_i64;
     let mut rows = Vec::new();
     let mut has_more = false;
+    let filtering = name != "get_chats"
+        && (!string(a, "chat_type", "")?.is_empty()
+            || boolean(a, "unread_only", false)?
+            || boolean(a, "unmuted_only", false)?
+            || archived.is_some());
     for _ in 0..1002 {
-        request["limit"] = json!((offset + size - consumed).min(100));
+        let req_limit = if filtering {
+            100
+        } else {
+            (offset + size - consumed).min(100)
+        };
+        request["limit"] = json!(req_limit);
         let result = api.invoke("messages.getDialogs", request.clone()).await?;
         let ds = result
             .get("dialogs")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        has_more = ds.len() as i64 >= int(&request, "limit", 100)?;
+        has_more = if result["_"] == "messages.dialogsSlice" {
+            !ds.is_empty()
+        } else {
+            ds.len() as i64 >= req_limit
+        };
         for d in &ds {
             let before = rows.len();
             if consumed >= offset
@@ -352,6 +367,12 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
             full(api, &p).await
         }
         "lookup_peer" => search::lookup(api, a).await,
+        "get_dialogs_snapshot" => {
+            let acct = crate::state::paths::active_account().unwrap_or_default();
+            let fp = api.cache_key();
+            super::chats_snapshot::get_dialogs_snapshot(api, &acct, fp.as_deref().unwrap_or(""), a)
+                .await
+        }
         "resolve_username" => {
             let selector = crate::server::access::peer_selector(req(a, "username")?)?;
             let username = selector.as_str().context("username must be a string")?;
@@ -502,7 +523,7 @@ async fn remove(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         let group = detail
             .get("chats")
             .and_then(Value::as_array)
-            .and_then(|xs| xs.iter().find(|e| e["id"] == id));
+            .and_then(|xs| xs.iter().find(|e| crate::args::same_id(&e["id"], &id)));
         ensure!(
             group.is_some_and(|g| g["megagroup"] == true),
             "Telegram offers no history clearing for a broadcast channel"

@@ -7,22 +7,38 @@ const MAX_FILENAME_CHARS: usize = 120;
 const MAX_WAVEFORM_BYTES: usize = 63;
 
 fn is_windows_reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name);
+    let normalized = name.replace('¹', "1").replace('²', "2").replace('³', "3");
+    let stem = normalized
+        .split('.')
+        .next()
+        .unwrap_or(&normalized)
+        .trim_end();
     const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM0", "COM1", "COM2", "COM3", "COM4",
+        "COM5", "COM6", "COM7", "COM8", "COM9", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
+        "LPT6", "LPT7", "LPT8", "LPT9",
     ];
     RESERVED.iter().any(|r| stem.eq_ignore_ascii_case(r))
 }
 
+fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 /// Sanitize a sender-provided incoming filename while preserving its original name
 /// and extension. Rejects path traversal components, control characters, Windows
-/// reserved characters/device names, and empty names.
+/// reserved characters/device names, bidi overrides, and empty names.
 pub(crate) fn sanitize_incoming_filename(raw: &str) -> Option<String> {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let mut cleaned = String::with_capacity(base.len().min(MAX_FILENAME_CHARS));
     for ch in base.chars() {
-        if !ch.is_control() && !matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+        if !ch.is_control()
+            && !is_bidi_control(ch)
+            && !matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        {
             cleaned.push(ch);
         }
     }

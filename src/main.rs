@@ -58,6 +58,9 @@ enum Command {
         /// Suppress interactive terminal echo for sensitive prompts.
         #[arg(long)]
         no_echo: bool,
+        /// Authorize a Telegram bot token (hidden prompt) instead of a user phone login.
+        #[arg(long)]
+        bot: bool,
     },
     /// Validate a legacy session read from stdin without connecting or saving it.
     SessionValidate,
@@ -224,6 +227,8 @@ fn main() -> Result<()> {
                 | Command::Bridge
                 | Command::Accounts { .. }
                 | Command::Health { .. }
+                | Command::Doctor { .. }
+                | Command::Safeguard { .. }
                 | Command::Login { .. }
                 | Command::SessionHealth { .. }
                 | Command::RenameAccount {
@@ -344,11 +349,15 @@ async fn run(
         Command::BindAddress => {
             println!("{}", numera_telegram_mcp::account_manager::bind_address()?)
         }
-        Command::Accounts { .. } => {
-            println!(
-                "{}",
-                numera_telegram_mcp::backend::public_configuration_json()?
-            )
+        Command::Accounts { json: as_json } => {
+            let value = numera_telegram_mcp::backend::public_configuration_json()?;
+            if as_json {
+                println!("{value}");
+            } else {
+                let parsed: serde_json::Value = serde_json::from_str(&value).unwrap_or_default();
+                let count = parsed["accounts"].as_array().map_or(0, Vec::len);
+                println!("Configured accounts: {count}");
+            }
         }
         Command::Login {
             account,
@@ -357,16 +366,29 @@ async fn run(
             expected_user_id,
             expected_config_digest,
             no_echo,
+            bot,
         } => {
-            let result = numera_telegram_mcp::backend::login_transaction_with_options(
-                &account,
-                &env_file.context("The selected configuration file is missing")?,
-                replace_key.as_deref(),
-                expected_config_digest.as_deref(),
-                expected_user_id,
-                no_echo,
-            )
-            .await?;
+            let env_path = env_file.context("The selected configuration file is missing")?;
+            let result = if bot {
+                numera_telegram_mcp::backend::login_bot_transaction(
+                    &account,
+                    &env_path,
+                    replace_key.as_deref(),
+                    expected_config_digest.as_deref(),
+                    expected_user_id,
+                )
+                .await?
+            } else {
+                numera_telegram_mcp::backend::login_transaction_with_options(
+                    &account,
+                    &env_path,
+                    replace_key.as_deref(),
+                    expected_config_digest.as_deref(),
+                    expected_user_id,
+                    no_echo,
+                )
+                .await?
+            };
             println!("{result}");
         }
         Command::SessionValidate => {
@@ -386,7 +408,7 @@ async fn run(
             env_file,
             key,
             probe,
-            ..
+            json: as_json,
         } => {
             let path = env_file.context("The selected configuration file is missing")?;
             let answer = if probe {
@@ -394,7 +416,12 @@ async fn run(
             } else {
                 numera_telegram_mcp::account_manager::session_health(&path, &key).await?
             };
-            println!("{answer}");
+            if as_json {
+                println!("{answer}");
+            } else {
+                let status = answer["status"].as_str().unwrap_or("unknown");
+                println!("Session health ({key}): {status}");
+            }
         }
         Command::RenameAccount {
             from,
@@ -451,11 +478,17 @@ async fn run(
             numera_telegram_mcp::safeguard::run_terminal_command(&action)?
         }
         Command::Doctor { json } => numera_telegram_mcp::doctor::run(json)?,
-        Command::Health { account, .. } => {
-            println!(
-                "{}",
-                numera_telegram_mcp::backend::health(account.as_deref())?
-            )
+        Command::Health {
+            account,
+            json: as_json,
+        } => {
+            let value = numera_telegram_mcp::backend::health(account.as_deref())?;
+            if as_json {
+                println!("{value}");
+            } else {
+                let ready = value["ready"].as_bool().unwrap_or(false);
+                println!("Health ready: {ready}");
+            }
         }
         Command::Serve { http } => numera_telegram_mcp::server::serve(http).await?,
         Command::Supervise { http, .. } => {

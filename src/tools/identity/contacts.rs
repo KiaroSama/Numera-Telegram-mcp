@@ -92,8 +92,48 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                 .await
         }
         "get_blocked_users" => {
-            api.invoke("contacts.getBlocked", json!({"offset":0,"limit":100}))
-                .await
+            let mut offset = 0usize;
+            let mut blocked = Vec::new();
+            let mut users = Vec::new();
+            let mut chats = Vec::new();
+            let mut total_count = 0usize;
+            let mut complete = false;
+            for _ in 0..100 {
+                let page = api
+                    .invoke(
+                        "contacts.getBlocked",
+                        json!({"offset": offset, "limit": 100}),
+                    )
+                    .await?;
+                let page_blocked = page["blocked"].as_array().cloned().unwrap_or_default();
+                let count_in_page = page_blocked.len();
+                blocked.extend(page_blocked);
+                if let Some(u) = page["users"].as_array() {
+                    users.extend(u.iter().cloned());
+                }
+                if let Some(c) = page["chats"].as_array() {
+                    chats.extend(c.iter().cloned());
+                }
+                if page["_"].as_str() == Some("contacts.blocked") {
+                    total_count = blocked.len();
+                    complete = true;
+                    break;
+                }
+                total_count = page["count"].as_u64().unwrap_or(0) as usize;
+                offset += count_in_page;
+                if count_in_page == 0 || (total_count > 0 && offset >= total_count) {
+                    complete = true;
+                    break;
+                }
+            }
+            Ok(json!({
+                "_": "contacts.blocked",
+                "count": total_count.max(blocked.len()),
+                "blocked": blocked,
+                "users": users,
+                "chats": chats,
+                "complete": complete,
+            }))
         }
         "get_direct_chat_by_contact" => {
             let query = text(a, "contact_query")?.to_lowercase();
@@ -139,10 +179,15 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
                     if kind(&dialog["peer"]) != "peerUser" {
                         continue;
                     }
-                    let Some(contact) = contacts
-                        .get("users")
-                        .and_then(Value::as_array)
-                        .and_then(|xs| xs.iter().find(|u| u["id"] == dialog["peer"]["user_id"]))
+                    let Some(contact) =
+                        contacts
+                            .get("users")
+                            .and_then(Value::as_array)
+                            .and_then(|xs| {
+                                xs.iter().find(|u| {
+                                    crate::args::same_id(&u["id"], &dialog["peer"]["user_id"])
+                                })
+                            })
                     else {
                         continue;
                     };

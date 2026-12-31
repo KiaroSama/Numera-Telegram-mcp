@@ -35,6 +35,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "read_secret_messages",
     "receive_secret_media",
     "rekey_secret_chat",
+    "retire_paused_secret_chat_ingress",
     "resume_secret_chat",
     "retry_pending_secret_messages",
     "save_secret_media",

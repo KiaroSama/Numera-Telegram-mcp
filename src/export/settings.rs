@@ -48,7 +48,7 @@ pub struct Settings {
 
 impl Settings {
     pub(crate) fn reserve(&mut self) -> Result<Reservation> {
-        let state = crate::state::State::from_environment()?;
+        let state = crate::state::State::global()?;
         let planned = state.resolve_file(&self.path, crate::state::FileAccess::Write)?;
         let is_auto_child = planned
             .file_name()
@@ -84,6 +84,8 @@ impl Settings {
                             )?);
                             self.path = planned;
                             return Ok(reservation);
+                        } else {
+                            let _ = std::fs::remove_dir(&planned);
                         }
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -130,7 +132,7 @@ impl Settings {
 
     fn reserve_child_under(
         &mut self,
-        state: crate::state::State,
+        state: std::sync::Arc<crate::state::State>,
         parent: &Path,
         base: &str,
     ) -> Result<Reservation> {
@@ -215,7 +217,7 @@ impl Settings {
         if until > 0 && until <= from {
             bail!("date_to must be later than date_from");
         }
-        let state = crate::state::State::from_environment()?;
+        let state = crate::state::State::global()?;
         let path = super::files::plan_destination(&state, args["destination"].as_str())?;
         Ok(Self {
             format: format.to_owned(),
@@ -234,7 +236,7 @@ impl Settings {
 
 /// Owns active reservation state; rollback removes only newly created empty folders.
 pub(crate) struct Reservation {
-    state: crate::state::State,
+    state: std::sync::Arc<crate::state::State>,
     parent: crate::transfer::files::Directory,
     directory: Option<crate::transfer::files::Directory>,
     path: PathBuf,

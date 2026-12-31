@@ -18,20 +18,27 @@ fn whisper_present() -> bool {
     let configured = std::env::var_os("TELEGRAM_TRANSCRIBE_WHISPER_CLI")
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from);
-    let candidate = match configured {
-        Some(path) => match std::fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => path,
-            _ => return false,
-        },
-        None => return tool_present_with_flag("whisper-cli", "--help"),
-    };
-    Command::new(candidate)
-        .arg("--help")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
+    match configured {
+        Some(path) => {
+            if !path.is_absolute() {
+                return false;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return false;
+            };
+            let ok = meta.is_file() && !crate::fs_private::is_reparse_or_symlink(&meta);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                ok && (meta.permissions().mode() & 0o111) != 0
+            }
+            #[cfg(not(unix))]
+            {
+                ok
+            }
+        }
+        None => tool_present_with_flag("whisper-cli", "--help"),
+    }
 }
 
 fn tool_present_with_flag(name: &str, flag: &str) -> bool {
@@ -70,8 +77,8 @@ pub(crate) fn report_for_state(state: &crate::state::State) -> Value {
     let state_exists = state.root().exists();
     let bridge_record = state.root().join("http-service.json");
     let bridge_present = bridge_record.is_file();
-    let account_count = crate::account_manager::current_config()
-        .map(|cfg| cfg.values.iter().filter(|(_, v)| !v.is_empty()).count())
+    let account_count = crate::backend::account_labels()
+        .map(|labels| labels.len())
         .unwrap_or(0);
     json!({
         "version": env!("CARGO_PKG_VERSION"),

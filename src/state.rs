@@ -1,6 +1,7 @@
 //! Private local state and file access boundaries, independent of Telegram.
 
 mod aliases;
+mod deletion_audit;
 mod events;
 mod grants;
 pub(crate) mod paths;

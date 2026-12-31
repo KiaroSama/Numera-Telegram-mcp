@@ -6,7 +6,6 @@ use anyhow::{Context, Result, bail};
 use std::{
     io::{Seek, SeekFrom},
     path::Path,
-    process::{Command, Stdio},
     time::Duration,
 };
 use tempfile::TempPath;
@@ -222,7 +221,7 @@ pub(crate) struct AudioProbeMetadata {
 }
 
 /// Sniff audio metadata (`duration`, `title`, `performer`, `cover_art`) using
-/// the crate's pure-Rust bounded ID3v2/MP3/FLAC/MP4 reader.
+/// the crate's pure-Rust bounded ID3v2/MP3/FLAC/M4A/Ogg Opus/Vorbis reader.
 pub(crate) fn sniff_audio_file_metadata(
     path: &Path,
 ) -> Option<numera_grammers_secret_chat::media::AudioMetadata> {
@@ -264,7 +263,7 @@ pub(super) fn json_tag_value(
     None
 }
 
-/// Bounded `ffprobe` JSON fallback for audio codecs outside ID3v2/FLAC (e.g. `.m4a`, `.opus`, `.wma`).
+/// Bounded `ffprobe` JSON fallback for audio codecs not covered by pure-Rust sniffing (e.g. `.wma`).
 pub(crate) fn probe_audio_metadata(path: &Path) -> Option<AudioProbeMetadata> {
     let canon = std::fs::canonicalize(path).ok()?;
     let args = vec![
@@ -350,25 +349,23 @@ pub(crate) fn extract_audio_cover_art(path: &Path) -> Option<image::DynamicImage
 }
 
 fn probe_video_dimensions(path: &Path) -> Option<(u32, u32)> {
-    let mut cmd = Command::new(FFPROBE_BIN);
-    cmd.args([
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_entries",
-        "stream=width,height",
-        "-of",
-        "csv=p=0:s=x",
-    ])
-    .arg(path)
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = std::str::from_utf8(&out.stdout).ok()?.trim();
+    let args = vec![
+        "-v".into(),
+        "error".into(),
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-max_alloc".into(),
+        "67108864".into(),
+        "-select_streams".into(),
+        "v:0".into(),
+        "-show_entries".into(),
+        "stream=width,height".into(),
+        "-of".into(),
+        "csv=p=0:s=x".into(),
+        path.display().to_string(),
+    ];
+    let out = super::run_bounded_command(FFPROBE_BIN, &args, Duration::from_secs(5), 4096).ok()?;
+    let text = std::str::from_utf8(&out).ok()?.trim();
     let (w, h) = text.split_once('x')?;
     let w = w.trim().parse::<u32>().ok()?;
     let h = h.trim().parse::<u32>().ok()?;

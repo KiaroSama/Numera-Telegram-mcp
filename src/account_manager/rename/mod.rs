@@ -94,7 +94,7 @@ pub(crate) fn cleanup_completed_rename_locked(state: &State) -> Result<bool> {
         .join(JOURNAL)
         .symlink_metadata()
         .context("Cannot verify the pending account transaction record")?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
         bail!("The pending account transaction record is not a regular file");
     }
     let journal = state.read_json_unlocked(JOURNAL, Value::Null)?;
@@ -139,7 +139,7 @@ fn local_path(state: &State, name: &str) -> Result<std::path::PathBuf> {
     let full = state.root().join(path);
     if full
         .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink())
+        .is_ok_and(|m| crate::fs_private::is_reparse_or_symlink(&m))
     {
         bail!("An account transaction path is a symlink");
     }
@@ -218,7 +218,7 @@ pub fn rename_configured_account(
         .path
         .symlink_metadata()
         .context("The account configuration is missing")?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
         bail!("Account rename requires a regular configuration file");
     }
     let snapshot = super::read_config(&config.path)?;
@@ -275,7 +275,7 @@ pub(super) fn remove_owned_configuration(
         .path
         .symlink_metadata()
         .context("The account configuration is missing")?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
         bail!("Account removal requires a regular configuration file");
     }
     let snapshot = super::read_config(&config.path)?;
@@ -339,7 +339,7 @@ fn rename_with_config(
         }
         if path
             .symlink_metadata()
-            .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+            .is_ok_and(|m| !m.is_file() || crate::fs_private::is_reparse_or_symlink(&m))
         {
             bail!("Invalid account lease file");
         }
@@ -435,6 +435,7 @@ fn rename_with_config(
         "always-approvals.json",
         "approval-messages.json",
         "folder-grants.json",
+        "sealed.json",
     ] {
         if !state.root().join(name).exists() {
             continue;

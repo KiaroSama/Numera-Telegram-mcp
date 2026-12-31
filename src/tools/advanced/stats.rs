@@ -141,7 +141,10 @@ pub(super) async fn resolve_graphs(
     for field in ["top_posters", "top_admins", "top_inviters"] {
         if let Some(rows) = value[field].as_array_mut() {
             for row in rows {
-                if let Some(user) = users.iter().find(|u| u["id"] == row["user_id"]) {
+                if let Some(user) = users
+                    .iter()
+                    .find(|u| crate::args::same_id(&u["id"], &row["user_id"]))
+                {
                     let deleted = user["deleted"].as_bool() == Some(true);
                     let name = if deleted {
                         "Deleted Account".into()

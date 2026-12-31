@@ -3,6 +3,7 @@
 mod base;
 mod channels;
 mod chats;
+mod chats_snapshot;
 mod common_chats;
 mod communities;
 mod compatibility;
@@ -56,6 +57,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "add_contact",
     "approve_community_link_request",
     "approve_join_request",
+    "resolve_join_requests",
     "archive_chat",
     "ban_community_member",
     "ban_user",
@@ -136,6 +138,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "list_my_communities",
     "list_saved_sounds",
     "lookup_peer",
+    "get_dialogs_snapshot",
     "mark_chat_unread",
     "mark_topic_as_read",
     "mute_chat",

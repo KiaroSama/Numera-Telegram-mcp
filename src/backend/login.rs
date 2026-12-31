@@ -175,6 +175,62 @@ pub async fn login_transaction_with_options(
     eprintln!("Account authorized; the native session was saved privately");
     Ok(result)
 }
+pub async fn login_bot_transaction(
+    label: &str,
+    env_file: &Path,
+    replace_key: Option<&str>,
+    expected_config_digest: Option<&str>,
+    expected_user_id: Option<i64>,
+) -> Result<Value> {
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        bail!("Bot login requires a genuine interactive terminal");
+    }
+    let transaction = crate::account_manager::begin_login(
+        State::global()?,
+        label,
+        env_file,
+        replace_key,
+        expected_config_digest,
+        expected_user_id,
+    )?;
+    let snapshot = crate::account_manager::read_config(env_file)?;
+    let hash = snapshot
+        .values
+        .get("TELEGRAM_API_HASH")
+        .context("TELEGRAM_API_HASH is required; obtain it from my.telegram.org/apps")?;
+    let native = Native::open_snapshot(
+        State::global()?,
+        transaction.stage_label(),
+        label,
+        &snapshot,
+        true,
+    )
+    .await?;
+    let bot_token = rpassword::prompt_password("Telegram bot token (hidden): ")?;
+    anyhow::ensure!(!bot_token.trim().is_empty(), "Bot token must not be empty");
+    native.0.session.check_health()?;
+    native
+        .0
+        .client
+        .bot_sign_in(bot_token.trim(), hash)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!("Telegram bot sign-in could not be completed; no session was saved")
+        })?;
+    let id = native
+        .0
+        .client
+        .get_me()
+        .await
+        .context("Could not verify the authorized bot identity")?
+        .id()
+        .bare_id_unchecked();
+    native.shutdown().await?;
+    let result = transaction.commit(id)?;
+    eprintln!("Bot account authorized; the native session was saved privately");
+    Ok(result)
+}
+
 pub(super) async fn retry_auth<T>(
     mut attempt: impl AsyncFnMut() -> Result<Option<T>>,
     exhausted: &str,

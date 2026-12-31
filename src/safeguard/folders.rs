@@ -49,6 +49,7 @@ pub struct TemporaryFolderGrant {
 
 impl FolderGrants<'_> {
     pub(crate) fn resolve_for_call(&self, path: &Path) -> Result<PathBuf> {
+        crate::state::validate_path_syntax(path)?;
         if path.is_absolute() {
             return self.resolve(path);
         }
@@ -61,6 +62,7 @@ impl FolderGrants<'_> {
     }
 
     fn resolve(&self, path: &Path) -> Result<PathBuf> {
+        crate::state::validate_path_syntax(path)?;
         ensure!(
             path.is_absolute() && !path.components().any(|p| matches!(p, Component::ParentDir)),
             "A folder decision requires an absolute path without traversal"
@@ -157,7 +159,7 @@ impl FolderGrants<'_> {
                 let path = self.state.root().join(FILE);
                 let meta = path.symlink_metadata()?;
                 ensure!(
-                    meta.is_file() && !meta.file_type().is_symlink(),
+                    meta.is_file() && !crate::fs_private::is_reparse_or_symlink(&meta),
                     "Cannot set aside a nonregular grant record"
                 );
                 let backup = self.state.root().join(format!(

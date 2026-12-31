@@ -35,12 +35,22 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         "send_secret_message" => {
             let mode = parse_mode(args)?;
             let entities = validate_entities(args, mode)?;
+            let self_destruct_seconds = args::integer(args, "self_destruct_seconds", 0)?;
+            ensure!(
+                (0..=604_800).contains(&self_destruct_seconds),
+                "self_destruct_seconds must be between 0 and 604800"
+            );
             let mut params = json!({
                 "chat_id": chat_id(args, "chat_id")?,
                 "message": nonempty_text(args, "message")?,
                 "parse_mode": mode,
                 "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "silent": args::boolean(args, "silent", false)?,
+                "no_webpage": args::boolean(args, "no_webpage", false)?,
             });
+            if self_destruct_seconds > 0 {
+                params["self_destruct_seconds"] = json!(self_destruct_seconds);
+            }
             if let Some(entities) = entities {
                 params["entities"] = entities;
             }
@@ -48,30 +58,69 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         }
         "send_secret_media" => media_payload(args)?,
         "send_secret_external_document" => external_document_payload(args)?,
-        "send_secret_location" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "lat": required_coord(args, "lat", -90.0, 90.0)?,
-            "long": required_coord(args, "long", -180.0, 180.0)?,
-            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
-        }),
-        "send_secret_venue" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "lat": required_coord(args, "lat", -90.0, 90.0)?,
-            "long": required_coord(args, "long", -180.0, 180.0)?,
-            "title": nonempty_text(args, "title")?,
-            "address": nonempty_text(args, "address")?,
-            "provider": optional_text(args, "provider")?.unwrap_or_default(),
-            "venue_id": optional_text(args, "venue_id")?.unwrap_or_default(),
-            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
-        }),
-        "send_secret_contact" => json!({
-            "chat_id": chat_id(args, "chat_id")?,
-            "phone_number": nonempty_text(args, "phone_number")?,
-            "first_name": nonempty_text(args, "first_name")?,
-            "last_name": optional_text(args, "last_name")?.unwrap_or_default(),
-            "user_id": optional_integer(args, "user_id")?.unwrap_or(0),
-            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
-        }),
+        "send_secret_location" => {
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "lat": required_coord(args, "lat", -90.0, 90.0)?,
+                "long": required_coord(args, "long", -180.0, 180.0)?,
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "silent": args::boolean(args, "silent", false)?,
+            });
+            let ttl = args::integer(args, "self_destruct_seconds", 0)?;
+            ensure!(
+                (0..=604_800).contains(&ttl),
+                "self_destruct_seconds must be between 0 and 604800"
+            );
+            if ttl > 0 {
+                params["self_destruct_seconds"] = json!(ttl);
+            }
+            params
+        }
+        "send_secret_venue" => {
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "lat": required_coord(args, "lat", -90.0, 90.0)?,
+                "long": required_coord(args, "long", -180.0, 180.0)?,
+                "title": nonempty_text(args, "title")?,
+                "address": nonempty_text(args, "address")?,
+                "provider": optional_text(args, "provider")?.unwrap_or_default(),
+                "venue_id": optional_text(args, "venue_id")?.unwrap_or_default(),
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "silent": args::boolean(args, "silent", false)?,
+            });
+            let ttl = args::integer(args, "self_destruct_seconds", 0)?;
+            ensure!(
+                (0..=604_800).contains(&ttl),
+                "self_destruct_seconds must be between 0 and 604800"
+            );
+            if ttl > 0 {
+                params["self_destruct_seconds"] = json!(ttl);
+            }
+            params
+        }
+        "send_secret_contact" => {
+            let mut params = json!({
+                "chat_id": chat_id(args, "chat_id")?,
+                "phone_number": nonempty_text(args, "phone_number")?,
+                "first_name": nonempty_text(args, "first_name")?,
+                "last_name": optional_text(args, "last_name")?.unwrap_or_default(),
+                "user_id": optional_integer(args, "user_id")?.unwrap_or(0),
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "silent": args::boolean(args, "silent", false)?,
+            });
+            let ttl = args::integer(args, "self_destruct_seconds", 0)?;
+            ensure!(
+                (0..=604_800).contains(&ttl),
+                "self_destruct_seconds must be between 0 and 604800"
+            );
+            if ttl > 0 {
+                params["self_destruct_seconds"] = json!(ttl);
+            }
+            params
+        }
         "send_secret_batch" => {
             let items = args["items"]
                 .as_array()
@@ -127,6 +176,42 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                         let cleaned = crate::secret::sanitize_incoming_filename(name)
                             .context("file_name must be a safe filename")?;
                         obj.insert("file_name".into(), json!(cleaned));
+                    }
+                    let as_voice = args::boolean(&val, "as_voice", false)?;
+                    let as_video_note = args::boolean(&val, "as_video_note", false)?;
+                    ensure!(
+                        !(as_voice && as_video_note),
+                        "A media file cannot be both a voice note and a video note"
+                    );
+                    let raw_kind = optional_text(&val, "kind")?.filter(|s| !s.is_empty());
+                    ensure!(
+                        !as_voice || raw_kind.is_none_or(|k| k == "voice_note"),
+                        "as_voice requires kind to be unset or voice_note"
+                    );
+                    ensure!(
+                        !as_video_note || raw_kind.is_none_or(|k| k == "video_note"),
+                        "as_video_note requires kind to be unset or video_note"
+                    );
+                    let effective_kind = if as_voice {
+                        Some("voice_note")
+                    } else if as_video_note {
+                        Some("video_note")
+                    } else {
+                        raw_kind
+                    };
+                    if let Some(fp) = optional_text(&val, "file_path")? {
+                        let cap = optional_text(&val, "caption")?.unwrap_or_default();
+                        validate_media_kind(fp, effective_kind, cap)?;
+                    }
+                    if let Some(wf) = val.get("waveform").filter(|v| !v.is_null()) {
+                        let samples = wf
+                            .as_array()
+                            .context("waveform must be an array of integers")?;
+                        ensure!(
+                            (1..=100).contains(&samples.len())
+                                && samples.iter().all(|s| s.as_u64().is_some_and(|n| n <= 31)),
+                            "waveform must contain 1 to 100 integers between 0 and 31"
+                        );
                     }
                 }
                 normalized.push(Value::Object(obj));
@@ -191,7 +276,9 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 params["message_id"] = json!(required_integer(args, "message_id")?);
             }
             if let Some(name) = optional_text(args, "file_name")? {
-                params["file_name"] = json!(name);
+                let cleaned = crate::secret::sanitize_incoming_filename(name)
+                    .context("file_name must be a safe filename without path separators")?;
+                params["file_name"] = json!(cleaned);
             }
             if args.get("strip_watermark").is_some_and(|v| !v.is_null()) {
                 params["strip_watermark"] = json!(args::boolean(args, "strip_watermark", false)?);
@@ -205,13 +292,41 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
             }
             params
         }
-        "forward_secret_media" => json!({
-            "from_chat_id": chat_id(args, "from_chat_id")?,
-            "message_id": required_integer(args, "message_id")?,
-            "to_chat_id": chat_id(args, "to_chat_id")?,
-            "caption": optional_text(args, "caption")?.unwrap_or_default(),
-            "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
-        }),
+        "forward_secret_media" => {
+            let mode = parse_mode(args)?;
+            let raw_ce = args
+                .get("caption_entities")
+                .filter(|v| !v.is_null())
+                .or_else(|| args.get("entities").filter(|v| !v.is_null()));
+            let caption_entities = if let Some(ce) = raw_ce {
+                validate_entities(&json!({"entities": ce}), mode)?
+            } else {
+                None
+            };
+            let ttl = args::integer(args, "self_destruct_seconds", 0)?;
+            ensure!(
+                (0..=604_800).contains(&ttl),
+                "self_destruct_seconds must be between 0 and 604800"
+            );
+            let mut params = json!({
+                "from_chat_id": chat_id(args, "from_chat_id")?,
+                "message_id": required_integer(args, "message_id")?,
+                "to_chat_id": chat_id(args, "to_chat_id")?,
+                "caption": optional_text(args, "caption")?.unwrap_or_default(),
+                "parse_mode": mode,
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "silent": args::boolean(args, "silent", false)?,
+                "no_webpage": args::boolean(args, "no_webpage", false)?,
+            });
+            if let Some(ents) = caption_entities {
+                params["caption_entities"] = ents;
+            }
+            if ttl > 0 {
+                params["self_destruct_seconds"] = json!(ttl);
+            }
+            params
+        }
         _ => bail!("Unknown secret-chat messaging tool"),
     };
     with_account(params, args)
@@ -246,12 +361,8 @@ fn media_payload(args: &Value) -> Result<Value> {
     let file_path = nonempty_text(args, "file_path")?;
     let self_destruct_seconds = args::integer(args, "self_destruct_seconds", 0)?;
     ensure!(
-        (0..=60).contains(&self_destruct_seconds),
-        "self_destruct_seconds must be between 0 and 60"
-    );
-    ensure!(
-        self_destruct_seconds == 0,
-        "Secret chats use a chat timer. Use set_secret_chat_timer or send_timed_secret_media"
+        (0..=604_800).contains(&self_destruct_seconds),
+        "self_destruct_seconds must be between 0 and 604800"
     );
     let as_voice = args::boolean(args, "as_voice", false)?;
     let as_video_note = args::boolean(args, "as_video_note", false)?;
@@ -315,7 +426,10 @@ fn media_payload(args: &Value) -> Result<Value> {
         "chat_id": chat_id,
         "file_path": file_path,
         "kind": kind,
+        "mime_type": optional_text(args, "mime_type")?,
         "self_destruct_seconds": self_destruct_seconds,
+        "silent": args::boolean(args, "silent", false)?,
+        "no_webpage": args::boolean(args, "no_webpage", false)?,
         "as_voice": as_voice,
         "as_video_note": as_video_note,
         "caption": caption,
@@ -408,9 +522,8 @@ pub(super) fn validate_media_kind(
         "jpg" | "jpeg" | "png" | "webp" | "bmp" | "heic" | "heif" => {
             &["photo", "sticker", "document"]
         }
-        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => {
-            &["video", "video_note", "animation", "document"]
-        }
+        "webm" => &["video", "video_note", "animation", "sticker", "document"],
+        "mp4" | "mov" | "mkv" | "avi" | "m4v" => &["video", "video_note", "animation", "document"],
         "mp3" | "m4a" | "flac" | "wav" | "aac" => &["audio", "voice_note", "document"],
         "ogg" | "oga" | "opus" => &["voice_note", "audio", "document"],
         "gif" => &["animation", "video", "document"],
@@ -461,15 +574,23 @@ mod tests {
     }
 
     #[test]
-    fn refuses_per_message_ttl_and_conflicting_voice_kind() {
+    fn allows_per_message_ttl_and_refuses_conflicting_voice_kind() {
+        let timed = payload(
+            "send_secret_media",
+            &json!({
+                "chat_id":7,"file_path":"message.jpg","self_destruct_seconds":10
+            }),
+        )
+        .unwrap();
+        assert_eq!(timed["self_destruct_seconds"], 10);
         assert!(
             payload(
                 "send_secret_media",
                 &json!({
-                    "chat_id":7,"file_path":"message.jpg","self_destruct_seconds":1
+                    "chat_id":7,"file_path":"sticker.webm","kind":"sticker"
                 })
             )
-            .is_err()
+            .is_ok()
         );
         assert!(
             payload(

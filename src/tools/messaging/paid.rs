@@ -87,8 +87,9 @@ pub fn parse_message_link(raw: &str) -> Result<(Value, i64)> {
             (1..=i32::MAX as i64).contains(&msg_id),
             "Message id in message_link must be a positive 32-bit integer"
         );
-        let marked = format!("-100{chan_id}")
-            .parse::<i64>()
+        let marked = (-1_000_000_000_000i64)
+            .checked_sub(chan_id)
+            .filter(|_| chan_id > 0 && chan_id < 1_000_000_000_000)
             .context("Channel id in message_link is out of range")?;
         return Ok((json!(marked), msg_id));
     }

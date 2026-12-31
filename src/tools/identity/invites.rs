@@ -14,6 +14,7 @@ pub const NAMES: &[&str] = &[
     "list_invite_links",
     "list_join_requests",
     "approve_join_request",
+    "resolve_join_requests",
     "list_invite_link_admins",
     "list_link_joins",
     "create_paid_invite_link",
@@ -23,12 +24,40 @@ pub const NAMES: &[&str] = &[
 
 fn invite_hash(link: &str) -> Result<String> {
     let trimmed = link.trim();
-    let hash = if let Some(h) = trimmed.strip_prefix("tg://join?invite=") {
-        h
-    } else if let Some((_, h)) = trimmed.split_once("/joinchat/") {
-        h
-    } else if let Some((_, h)) = trimmed.split_once("/+") {
-        h
+    let lower = trimmed.to_ascii_lowercase();
+    let hash = if let Some(rest) = lower.strip_prefix("tg://join?invite=") {
+        &trimmed[trimmed.len() - rest.len()..]
+    } else if let Some(raw_rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .map(|s| &trimmed[trimmed.len() - s.len()..])
+        .or_else(|| {
+            matches!(
+                lower.split('/').next(),
+                Some("t.me" | "telegram.me" | "www.t.me" | "www.telegram.me")
+            )
+            .then_some(trimmed)
+        })
+    {
+        let (host, path) = raw_rest
+            .split_once('/')
+            .context("Not a Telegram private invite link or hash")?;
+        ensure!(
+            matches!(
+                host.to_ascii_lowercase().as_str(),
+                "t.me" | "telegram.me" | "www.t.me" | "www.telegram.me"
+            ),
+            "Not a Telegram private invite link or hash"
+        );
+        let candidate = path
+            .strip_prefix("joinchat/")
+            .or_else(|| path.strip_prefix('+'))
+            .context("Not a Telegram private invite link or hash")?;
+        candidate
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('/')
     } else {
         trimmed
     };
@@ -220,12 +249,48 @@ pub async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         }
         "list_invite_links"=>api.invoke("messages.getExportedChatInvites",json!({"peer":p,"admin_id":admin(api,a).await?,"limit":limit(a,"limit",20,100)?,"revoked":boolean(a,"revoked",false)?})).await,
         "list_join_requests"|"list_link_joins"=>{
-            let mut request=json!({"peer":p,"offset_date":0,"offset_user":{"_":"inputUserEmpty"},"limit":limit(a,"limit",if name=="list_join_requests"{20}else{50},100)?});
+            let offset_date = a.get("offset_date").filter(|v| !v.is_null()).map(|_| crate::args::integer(a, "offset_date", 0)).transpose()?.unwrap_or(0);
+            let offset_user = if a.get("offset_user").is_some_and(|v| !v.is_null()) {
+                let u = peer(api, a, "offset_user").await?;
+                user(&u)?
+            } else {
+                json!({"_":"inputUserEmpty"})
+            };
+            let mut request=json!({"peer":p,"offset_date":offset_date,"offset_user":offset_user,"limit":limit(a,"limit",if name=="list_join_requests"{20}else{50},100)?});
             copy_present(a,&mut request,&["link"]);
             if name=="list_join_requests"{request["requested"]=true.into();}else{req(a,"link")?;request["subscription_expired"]=json!(boolean(a,"expired_subscriptions",false)?);}
-            api.invoke("messages.getChatInviteImporters",request).await
+            let mut res = api.invoke("messages.getChatInviteImporters",request).await?;
+            if let Some(last) = res["importers"].as_array().and_then(|rows| rows.last())
+                && let (Some(date), Some(uid)) = (last["date"].as_i64(), last["user_id"].as_i64())
+            {
+                res["next_offset_date"] = json!(date);
+                res["next_offset_user"] = json!(uid);
+            }
+            Ok(res)
         }
         "approve_join_request"=>{let u=peer(api,a,"user_id").await?;api.invoke("messages.hideChatJoinRequest",json!({"peer":p,"user_id":user(&u)?,"approved":boolean(a,"approved",true)?})).await}
+        "resolve_join_requests"=>{
+            let approved = boolean(a, "approved", true)?;
+            let ids = a["user_ids"].as_array().context("user_ids must be a non-empty array")?;
+            ensure!(!ids.is_empty() && ids.len() <= 50, "user_ids must contain 1..=50 entries");
+            let mut results = Vec::with_capacity(ids.len());
+            for raw in ids {
+                let holder = json!({"user_id": raw});
+                let outcome = match peer(api, &holder, "user_id").await {
+                    Ok(u) => match user(&u) {
+                        Ok(input_user) => api
+                            .invoke("messages.hideChatJoinRequest", json!({"peer": p, "user_id": input_user, "approved": approved}))
+                            .await
+                            .map(|_| json!({"user_id": raw, "ok": true, "approved": approved}))
+                            .unwrap_or_else(|e| json!({"user_id": raw, "ok": false, "error": e.to_string()})),
+                        Err(e) => json!({"user_id": raw, "ok": false, "error": e.to_string()}),
+                    },
+                    Err(e) => json!({"user_id": raw, "ok": false, "error": e.to_string()}),
+                };
+                results.push(outcome);
+            }
+            Ok(json!({"count": results.len(), "results": results}))
+        }
         "list_invite_link_admins"=>api.invoke("messages.getAdminsWithInvites",json!({"peer":p})).await,
         "delete_revoked_invite_links"=>api.invoke("messages.deleteRevokedExportedChatInvites",json!({"peer":p,"admin_id":admin(api,a).await?})).await,
         _=>unreachable!(),

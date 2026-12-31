@@ -1,5 +1,7 @@
 use super::{
-    chats::{chat_id, nonempty_text, optional_text, required_integer, with_account},
+    chats::{
+        chat_id, nonempty_text, optional_integer, optional_text, required_integer, with_account,
+    },
     messaging::{parse_mode, validate_entities, validate_media_kind},
 };
 use crate::backend::Telegram;
@@ -34,6 +36,9 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                 "message": nonempty_text(args, "message")?,
                 "seconds": seconds,
                 "parse_mode": mode,
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "silent": crate::args::boolean(args, "silent", false)?,
+                "no_webpage": crate::args::boolean(args, "no_webpage", false)?,
             });
             if let Some(entities) = entities {
                 params["entities"] = entities;
@@ -42,7 +47,28 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
         }
         "send_timed_secret_media" => {
             let file_path = nonempty_text(args, "file_path")?;
-            let kind = optional_text(args, "kind")?.filter(|kind| !kind.is_empty());
+            let as_voice = crate::args::boolean(args, "as_voice", false)?;
+            let as_video_note = crate::args::boolean(args, "as_video_note", false)?;
+            ensure!(
+                !(as_voice && as_video_note),
+                "A media file cannot be both a voice note and a video note"
+            );
+            let raw_kind = optional_text(args, "kind")?.filter(|kind| !kind.is_empty());
+            ensure!(
+                !as_voice || raw_kind.is_none_or(|k| k == "voice_note"),
+                "as_voice requires kind to be unset or voice_note"
+            );
+            ensure!(
+                !as_video_note || raw_kind.is_none_or(|k| k == "video_note"),
+                "as_video_note requires kind to be unset or video_note"
+            );
+            let kind = if as_voice {
+                Some("voice_note")
+            } else if as_video_note {
+                Some("video_note")
+            } else {
+                raw_kind
+            };
             let caption = optional_text(args, "caption")?.unwrap_or_default();
             validate_media_kind(file_path, kind, caption)?;
             let mode = parse_mode(args)?;
@@ -63,24 +89,46 @@ fn payload(name: &str, args: &Value) -> Result<Value> {
                     })
                 })
                 .transpose()?;
+            let waveform = match &args["waveform"] {
+                Value::Null => None,
+                value => {
+                    let samples = value
+                        .as_array()
+                        .ok_or_else(|| anyhow::anyhow!("waveform must be an array of integers"))?;
+                    ensure!(
+                        (1..=100).contains(&samples.len())
+                            && samples.iter().all(|s| s.as_u64().is_some_and(|n| n <= 31)),
+                        "waveform must contain 1 to 100 integers between 0 and 31"
+                    );
+                    Some(samples)
+                }
+            };
             let mut params = json!({
                 "chat_id": chat_id,
                 "file_path": file_path,
                 "seconds": seconds,
                 "kind": kind,
+                "mime_type": optional_text(args, "mime_type")?,
                 "caption": caption,
                 "parse_mode": mode,
+                "silent": crate::args::boolean(args, "silent", false)?,
+                "no_webpage": crate::args::boolean(args, "no_webpage", false)?,
+                "reply_to_message_id": optional_integer(args, "reply_to_message_id")?,
+                "grouped_id": optional_integer(args, "grouped_id")?,
+                "duration": optional_integer(args, "duration")?,
+                "width": optional_integer(args, "width")?,
+                "height": optional_integer(args, "height")?,
+                "thumbnail_path": optional_text(args, "thumbnail_path")?,
+                "title": optional_text(args, "title")?,
+                "performer": optional_text(args, "performer")?,
+                "sticker_alt": optional_text(args, "sticker_alt")?,
+                "waveform": waveform,
             });
-            if let Some(video_note) = args.get("as_video_note").and_then(Value::as_bool) {
-                if video_note && kind.is_some_and(|k| !matches!(k, "video" | "video_note")) {
-                    bail!(
-                        "as_video_note conflicts with kind={}",
-                        kind.unwrap_or_default()
-                    );
-                }
-                if video_note {
-                    params["as_video_note"] = json!(true);
-                }
+            if as_voice {
+                params["as_voice"] = json!(true);
+            }
+            if as_video_note {
+                params["as_video_note"] = json!(true);
             }
             if let Some(ents) = caption_entities {
                 params["caption_entities"] = ents;

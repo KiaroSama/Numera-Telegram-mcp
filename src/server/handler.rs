@@ -119,8 +119,8 @@ pub async fn serve(address: Option<std::net::SocketAddr>) -> Result<()> {
     let tls_enabled = address.is_some()
         && std::env::var_os("TELEGRAM_HTTP_TLS_CERT").is_some()
         && std::env::var_os("TELEGRAM_HTTP_TLS_KEY").is_some();
-    let account_count = crate::account_manager::current_config()
-        .map(|cfg| cfg.values.iter().filter(|(_, v)| !v.is_empty()).count())
+    let account_count = crate::backend::account_labels()
+        .map(|labels| labels.len())
         .unwrap_or(0);
     let file_roots_count = server.runtime.state.file_roots().len();
     tracing::info!(

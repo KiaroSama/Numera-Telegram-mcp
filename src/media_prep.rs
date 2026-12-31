@@ -258,7 +258,7 @@ pub(super) fn run_bounded_command(
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let bytes = rx
                 .recv_timeout(remaining.max(Duration::from_millis(200)))
-                .unwrap_or_default();
+                .with_context(|| format!("{program} stdout reader timed out"))?;
             if !status.success() {
                 bail!("{program} exited with status {status}");
             }
@@ -333,14 +333,9 @@ pub(crate) fn transcode_to_ogg_opus(input: &Path) -> Result<TempPath> {
 /// Transcode an ordinary video into a Telegram-compliant square 1:1 H.264 MP4
 /// video note (max 480x480, max 60 seconds, faststart) in a temporary file.
 fn preferred_h264_encoder() -> &'static str {
-    use std::sync::{
-        OnceLock,
-        atomic::{AtomicBool, Ordering},
-    };
-    static FORCE_CPU: AtomicBool = AtomicBool::new(false);
+    use std::sync::OnceLock;
     static PROBED: OnceLock<&'static str> = OnceLock::new();
-    if FORCE_CPU.load(Ordering::Relaxed)
-        || cfg!(test)
+    if cfg!(test)
         || std::env::var("TELEGRAM_MEDIA_FORCE_CPU")
             .ok()
             .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes"))
@@ -348,18 +343,15 @@ fn preferred_h264_encoder() -> &'static str {
         return "libx264";
     }
     PROBED.get_or_init(|| {
-        let Ok(out) = Command::new(FFMPEG_BIN)
-            .args(["-hide_banner", "-encoders"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-        else {
+        let Ok(out) = run_bounded_command(
+            FFMPEG_BIN,
+            &["-hide_banner".into(), "-encoders".into()],
+            Duration::from_secs(5),
+            256 * 1024,
+        ) else {
             return "libx264";
         };
-        if !out.status.success() {
-            return "libx264";
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
+        let text = String::from_utf8_lossy(&out);
         let candidates: &[&str] = if cfg!(windows) {
             &["h264_nvenc", "h264_qsv", "h264_amf"]
         } else if cfg!(target_os = "macos") {
@@ -493,15 +485,17 @@ pub(crate) fn mime_to_extension(mime: &str, is_video_note: bool, is_voice: bool)
         "video/webm" => "webm",
         "video/quicktime" => "mov",
         "video/x-matroska" => "mkv",
+        "video/x-msvideo" => "avi",
         "audio/ogg" | "audio/opus" => "ogg",
-        "audio/mpeg" => "mp3",
-        "audio/mp4" | "audio/x-m4a" => "m4a",
-        "audio/flac" => "flac",
-        "audio/wav" => "wav",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/mp4" | "audio/x-m4a" | "audio/aac" => "m4a",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/wav" | "audio/x-wav" => "wav",
         "image/jpeg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
         "image/gif" => "gif",
+        "image/bmp" => "bmp",
         "application/pdf" => "pdf",
         "application/x-tgsticker" => "tgs",
         "application/zip" => "zip",

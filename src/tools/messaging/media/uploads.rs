@@ -45,8 +45,12 @@ async fn probe(path: &Path) -> Result<Value> {
         .args([
             "-v",
             "error",
+            "-max_alloc",
+            "67108864",
+            "-protocol_whitelist",
+            "file,pipe",
             "-show_entries",
-            "format=duration:stream=codec_type,width,height,duration:stream_tags=title,artist:format_tags=title,artist",
+            "format=duration:stream=codec_type,width,height,duration:stream_tags=title,artist,performer,album_artist:format_tags=title,artist,performer,album_artist",
             "-of",
             "json",
         ])
@@ -241,20 +245,22 @@ async fn uploaded_with_name(
                     .context("Audio duration is missing")?;
                 (i64::from(d), None, None)
             };
-            if let Some(pure) = pure_audio {
+            if let Some(mut pure) = pure_audio {
                 if attr_title.is_none() {
                     attr_title = pure
                         .title
+                        .take()
                         .map(|s| s.trim().to_owned())
                         .filter(|s| !s.is_empty());
                 }
                 if attr_performer.is_none() {
                     attr_performer = pure
                         .performer
+                        .take()
                         .map(|s| s.trim().to_owned())
                         .filter(|s| !s.is_empty());
                 }
-                audio_cover_art = pure.cover_art;
+                audio_cover_art = pure.cover_art.take();
             }
             let mut attr = json!({"_":"documentAttributeAudio","duration":duration_secs,"voice":kind=="voice_note"});
             if kind == "voice_note"
@@ -340,13 +346,32 @@ async fn uploaded_with_name(
         }
         None => None,
     };
-    if let Some(bytes) = thumb_bytes
-        && let Ok(thumb_tmp) =
-            crate::media_prep::allocate_temp_path(path.parent(), ".thumb-", ".jpg")
-        && std::fs::write(&thumb_tmp, &bytes).is_ok()
-        && let Ok(uploaded_thumb) = api.upload(&thumb_tmp).await
-    {
-        media["thumb"] = uploaded_thumb;
+    if let Some(bytes) = thumb_bytes {
+        match crate::media_prep::allocate_temp_path(path.parent(), ".thumb-", ".jpg") {
+            Ok(thumb_tmp) => {
+                if let Err(err) = std::fs::write(&thumb_tmp, &bytes) {
+                    if custom_thumb.is_some() {
+                        return Err(err.into());
+                    }
+                } else {
+                    match api.upload(&thumb_tmp).await {
+                        Ok(uploaded_thumb) => {
+                            media["thumb"] = uploaded_thumb;
+                        }
+                        Err(err) => {
+                            if custom_thumb.is_some() {
+                                return Err(err);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                if custom_thumb.is_some() {
+                    return Err(err);
+                }
+            }
+        }
     }
     if let Some(ttl) = ttl {
         media["ttl_seconds"] = json!(ttl);
@@ -418,16 +443,16 @@ pub async fn run_with_state(
         )?;
         ensure_extension_allowed(name, &path)?;
         ensure_size_within_limit(name, &path)?;
-        let explicit = a
-            .get("kind")
-            .filter(|v| !v.is_null())
-            .and_then(|value| {
-                value
-                    .as_array()
-                    .map(|list| list.get(index))
-                    .unwrap_or(Some(value))
-            })
-            .and_then(Value::as_str);
+        let explicit = match a.get("kind").filter(|v| !v.is_null()).and_then(|value| {
+            value
+                .as_array()
+                .map(|list| list.get(index))
+                .unwrap_or(Some(value))
+        }) {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => bail!("kind must be a string or array of strings"),
+        };
         let force_document = matches!(name, "edit_message_media" | "send_file")
             && args::boolean(a, "force_document", false)?;
         let kind = if force_document {
@@ -512,6 +537,24 @@ pub async fn run_with_state(
                 "file_name requires one file in send_file"
             );
             let name = v.as_str().context("file_name must be a string")?;
+            let stem = name
+                .split('.')
+                .next()
+                .unwrap_or(name)
+                .trim()
+                .to_ascii_uppercase();
+            let reserved = matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+            ) || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit());
+            let bidi_unsafe = name.chars().any(|c| {
+                matches!(
+                    c,
+                    '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                )
+            });
             ensure!(
                 !name.trim().is_empty()
                     && name.len() <= 255
@@ -519,7 +562,9 @@ pub async fn run_with_state(
                     && !name.contains("..")
                     && !name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
                     && !name.ends_with(['.', ' '])
-                    && !name.chars().any(char::is_control),
+                    && !name.chars().any(char::is_control)
+                    && !bidi_unsafe
+                    && !reserved,
                 "file_name must be a safe basename"
             );
             Ok(name)
@@ -540,6 +585,14 @@ pub async fn run_with_state(
         None
     };
     let p = args::peer(api, a, "chat_id").await?;
+    let prevalidated_schedule = if matches!(name, "send_file" | "send_album") {
+        let (when, when_online) = schedule_or_when_online(a, "when")?;
+        let repeat_period = repeat(a)?;
+        validate_when_online(&p, when_online, repeat_period)?;
+        Some((when, repeat_period))
+    } else {
+        None
+    };
     let kinds: Vec<_> = paths.iter().map(|(_, kind)| kind.clone()).collect();
     let mut media = vec![];
     for (path, kind) in paths {
@@ -577,11 +630,8 @@ pub async fn run_with_state(
     if let Some(send_as) = a.get("send_as").filter(|v| !v.is_null()) {
         req["send_as"] = api.resolve_peer(send_as).await?;
     }
-    if matches!(name, "send_file" | "send_album") {
+    if let Some((when, repeat_period)) = prevalidated_schedule {
         crate::tools::messaging::paid::apply_allow_paid_stars(&mut req, a)?;
-        let (when, when_online) = schedule_or_when_online(a, "when")?;
-        let repeat_period = repeat(a)?;
-        validate_when_online(&p, when_online, repeat_period)?;
         if let Some(when) = when {
             req["schedule_date"] = json!(when);
         }

@@ -100,7 +100,7 @@ pub(in crate::account_manager) fn lock(path: &Path) -> Result<ConfigWriteGuard> 
     let lock_path = PathBuf::from(name);
     if lock_path
         .symlink_metadata()
-        .is_ok_and(|meta| !meta.is_file() || meta.file_type().is_symlink())
+        .is_ok_and(|meta| !meta.is_file() || crate::fs_private::is_reparse_or_symlink(&meta))
     {
         bail!("Account configuration lease must be a regular file");
     }

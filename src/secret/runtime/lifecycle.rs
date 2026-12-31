@@ -130,6 +130,19 @@ impl SecretRuntime {
         let mut status = super::accept::snapshot(chat);
         status["suspended"] = json!(suspended);
         status["backend_version"] = self.upgrade.json()["backend_version"].clone();
+        if let Ok(map) = self.peer_read.lock()
+            && let Some(&(max_date, read_at)) = map.get(&id)
+        {
+            status["peer_read_max_date"] = json!(max_date);
+            status["peer_read_at"] = json!(read_at);
+        }
+        let typing_recent = self
+            .peer_typing
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&id).copied())
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(6));
+        status["peer_typing_recent"] = json!(typing_recent);
         if closed {
             status["state"] = json!("closed");
             status["closed"] = json!(true);

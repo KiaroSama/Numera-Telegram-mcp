@@ -93,40 +93,66 @@ impl ApprovalBot {
         }
     }
 
-    pub(super) fn decide(
+    pub(super) async fn decide(
         &self,
         code: &str,
         action: &str,
         owner: i64,
         message_id: i64,
     ) -> Result<bool> {
+        let (fingerprint, always) = {
+            let pending = self
+                .pending
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Approval bot request lock is unavailable"))?;
+            let Some(request) = pending.get(code).filter(|request| {
+                request.reply.is_some()
+                    && request.deadline > Instant::now()
+                    && request.messages.get(&owner) == Some(&message_id)
+            }) else {
+                return Ok(false);
+            };
+            (request.fingerprint.clone(), request.always)
+        };
+        let state = Arc::clone(&self.state);
+        let action_owned = action.to_owned();
+        let fp = fingerprint.clone();
+        let outcome = tokio::task::spawn_blocking(move || -> Result<Option<Outcome>> {
+            match action_owned.as_str() {
+                "once" => {
+                    crate::safeguard::terminal::accept_bot(&state, &fp, false)?;
+                    Ok(Some(Outcome::Approved))
+                }
+                "always" if always => {
+                    crate::safeguard::terminal::accept_bot(&state, &fp, true)?;
+                    Ok(Some(Outcome::Approved))
+                }
+                "deny" => {
+                    state.update_json("approval-pending.json", json!({}), |rows| {
+                        rows.as_object_mut()
+                            .context("Approval request record is invalid")?
+                            .remove(&fp);
+                        Ok(())
+                    })?;
+                    Ok(Some(Outcome::Denied))
+                }
+                _ => Ok(None),
+            }
+        })
+        .await
+        .context("Approval decision worker stopped unexpectedly")??;
+        let Some(outcome) = outcome else {
+            return Ok(false);
+        };
         let mut pending = self
             .pending
             .lock()
             .map_err(|_| anyhow::anyhow!("Approval bot request lock is unavailable"))?;
-        let Some(request) = pending.get_mut(code).filter(|request| {
-            request.reply.is_some()
-                && request.deadline > Instant::now()
-                && request.messages.get(&owner) == Some(&message_id)
-        }) else {
-            return Ok(false);
-        };
-        let outcome = match action {
-            "once" => {
-                crate::safeguard::terminal::accept_bot(&self.state, &request.fingerprint, false)?;
-                Outcome::Approved
-            }
-            "always" if request.always => {
-                crate::safeguard::terminal::accept_bot(&self.state, &request.fingerprint, true)?;
-                Outcome::Approved
-            }
-            "deny" => {
-                self.remove_pending(&request.fingerprint)?;
-                Outcome::Denied
-            }
-            _ => return Ok(false),
-        };
-        if let Some(reply) = request.reply.take() {
+        if let Some(request) = pending
+            .get_mut(code)
+            .filter(|r| r.fingerprint == fingerprint)
+            && let Some(reply) = request.reply.take()
+        {
             let _ = reply.send(outcome);
         }
         Ok(true)

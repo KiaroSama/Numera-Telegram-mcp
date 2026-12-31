@@ -38,16 +38,37 @@ fn bounded(mut command: Command) -> std::process::Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let out_reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        let _ = stdout.take(16 * 1024 * 1024).read_to_end(&mut buf);
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        let _ = stderr.take(16 * 1024 * 1024).read_to_end(&mut buf);
+        buf
+    });
     let end = Instant::now() + Duration::from_secs(25);
-    while child.try_wait().unwrap().is_none() {
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
         if Instant::now() > end {
             let _ = child.kill();
             let _ = child.wait();
             panic!("Codec test exceeded its process deadline");
         }
         std::thread::sleep(Duration::from_millis(10));
+    };
+    std::process::Output {
+        status,
+        stdout: out_reader.join().unwrap_or_default(),
+        stderr: err_reader.join().unwrap_or_default(),
     }
-    child.wait_with_output().unwrap()
 }
 fn isolated(name: &str) -> bool {
     if std::env::var("TEST_EMOJI_VIDEO_CHILD").as_deref() == Ok(name) {

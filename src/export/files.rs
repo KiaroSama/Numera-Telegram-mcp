@@ -60,7 +60,7 @@ pub fn prepare_relative_path(export_dir: &Path, suggested: &str) -> Result<Strin
 
 /// Writes a brand-new export asset inside `export_dir` using `create_new(true)` under file-root policy.
 pub fn write_new_export_file(export_dir: &Path, suggested: &str, bytes: &[u8]) -> Result<String> {
-    let state = State::from_environment()?;
+    let state = State::global()?;
     let root = state.resolve_file(export_dir, FileAccess::Write)?;
     for _ in 0..64 {
         let rel = prepare_relative_path(&root, suggested)?;

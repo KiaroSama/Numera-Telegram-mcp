@@ -96,7 +96,10 @@ impl State {
             let meta = source
                 .symlink_metadata()
                 .context("Cannot inspect legacy alias source; existing data was preserved")?;
-            if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 16 * 1024 * 1024 {
+            if !meta.is_file()
+                || crate::fs_private::is_reparse_or_symlink(&meta)
+                || meta.len() > 16 * 1024 * 1024
+            {
                 bail!("Legacy alias source must be a bounded regular file");
             }
             let mut options = std::fs::OpenOptions::new();
@@ -123,51 +126,7 @@ impl State {
                 .context("Legacy alias source must be an object")?;
             let sole = sole_configured_account();
             for (key, record) in rows {
-                let (scoped, alias) = key
-                    .split_once('\n')
-                    .map(|(scope, alias)| (Some(scope.to_lowercase()), alias))
-                    .unwrap_or((None, key.as_str()));
-                let recorded = record["account"].as_str().map(str::to_lowercase);
-                if scoped
-                    .as_ref()
-                    .zip(recorded.as_ref())
-                    .is_some_and(|(left, right)| left != right)
-                {
-                    bail!("Legacy alias account scope conflicts; no migration was written");
-                }
-                let account = scoped.or(recorded).or_else(|| sole.clone());
-                let alias = alias_key(alias);
-                if alias.is_empty() {
-                    bail!("Legacy alias has an empty normalized key");
-                }
-                let recipient = if record.is_object() {
-                    &record["id"]
-                } else {
-                    record
-                };
-                let id = recipient
-                    .as_i64()
-                    .or_else(|| recipient.as_str().and_then(|id| id.parse::<i64>().ok()))
-                    .filter(|id| *id != 0)
-                    .context(
-                        "Legacy alias has an invalid recipient id; no migration was written",
-                    )?;
-                let migrated_record = json!({"peer":id.to_string(),"id":id.to_string(),"name":record["name"],"account":account,"needs_migration":account.is_none()});
-                if let Some(account) = account {
-                    crate::tl_peers::validate_account_label(&account)?;
-                    if migrated["accounts"][&account].is_null() {
-                        migrated["accounts"][&account] = json!({});
-                    }
-                    if !migrated["accounts"][&account][&alias].is_null() {
-                        bail!("Normalized legacy aliases collide; confirm them before migration");
-                    }
-                    migrated["accounts"][&account][&alias] = migrated_record;
-                } else {
-                    if !migrated["legacy_unscoped"][&alias].is_null() {
-                        bail!("Normalized legacy aliases collide; confirm them before migration");
-                    }
-                    migrated["legacy_unscoped"][&alias] = migrated_record;
-                }
+                insert_legacy_row(&mut migrated, key, record, sole.as_deref())?;
             }
             migrated["legacy_source_digest"] = json!(crate::lowercase_hex(&Sha256::digest(&bytes)));
         }
@@ -212,7 +171,11 @@ impl State {
             let _lock = self.state_lock()?;
             self.read_live_alias_store_unlocked(&live_path)?
         } else {
-            self.migrate_aliases()?;
+            if !self.root().join("aliases-v2.json").exists()
+                || self.root().join("aliases.json").exists()
+            {
+                self.migrate_aliases()?;
+            }
             self.read_json("aliases-v2.json", json!({"accounts":{}}))?
         };
         if !store.is_object() || !store["accounts"].is_object() {

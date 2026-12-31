@@ -21,7 +21,7 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Copy six complete skills to an explicitly chosen project/client or skills directory.
+    /// Copy ten complete skills to an explicitly chosen project/client or skills directory.
     Install {
         /// Select a project route, such as opencode, copilot, vscode, pi, gemini or openclaw.
         #[arg(long, requires = "project")]
@@ -81,7 +81,7 @@ fn execute(cli: Cli) -> Result<()> {
             };
             install::install(&cli.source, &destination)?;
             println!(
-                "Installed six complete skills. Restart the client and verify discovery; MCP setup is separate."
+                "Installed ten complete skills. Restart the client and verify discovery; MCP setup is separate."
             );
         }
         Action::Package { client, output } => {

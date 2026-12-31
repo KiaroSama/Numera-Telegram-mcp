@@ -6,13 +6,17 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub const SKILLS: [(&str, &str); 6] = [
+pub const SKILLS: [(&str, &str); 10] = [
     ("telegram-bot-reconstruction", "behavior-contract.md"),
     ("telegram-chat-migration", "migration-ledger.md"),
     ("telegram-backup-restore", "verification.md"),
     ("telegram-access-audit", "audit-matrix.md"),
     ("telegram-format-reconstruction", "fidelity.md"),
     ("bot-clone", "clone-blueprint.md"),
+    ("summarize-latest-unread", "unread-digest.md"),
+    ("draft-replies-without-sending", "draft-sheet.md"),
+    ("triage-and-action-items", "triage-matrix.md"),
+    ("search-chat-and-summarize-context", "context-brief.md"),
 ];
 const TREES: [&str; 12] = [
     "skills",

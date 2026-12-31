@@ -321,43 +321,51 @@ pub(crate) fn extract_buttons(rich: &Value) -> Vec<Value> {
 }
 
 pub(crate) fn rich_media_summary(rich: &Value) -> Vec<Value> {
+    fn walk(blocks: &[Value], rich: &Value, out: &mut Vec<Value>) {
+        for (block_index, block) in blocks.iter().enumerate() {
+            for (key, kind, table) in [
+                ("photo_id", "photo", "photos"),
+                ("video_id", "video", "documents"),
+                ("audio_id", "audio", "documents"),
+                ("document_id", "document", "documents"),
+            ] {
+                if key == "document_id" && block["_"] != "pageBlockDocument" {
+                    continue;
+                }
+                if let Some(id) = block.get(key).filter(|v| !v.is_null()) {
+                    let available = rich[table]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|item| crate::args::same_id(&item["id"], id));
+                    let mut item = json!({
+                        "block_index": block_index,
+                        "kind": kind,
+                        "id": id,
+                        "available": available,
+                    });
+                    if let Some(caption) = block
+                        .get("caption")
+                        .and_then(|c| plain(c.get("text").unwrap_or(c)).ok())
+                        .filter(|s| !s.trim().is_empty())
+                    {
+                        item["caption"] = json!(caption);
+                    }
+                    out.push(item);
+                }
+            }
+            for nested in ["blocks", "items"] {
+                if let Some(children) = block.get(nested).and_then(Value::as_array) {
+                    walk(children, rich, out);
+                }
+            }
+        }
+    }
     let Some(blocks) = rich["blocks"].as_array() else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (block_index, block) in blocks.iter().enumerate() {
-        for (key, kind, table) in [
-            ("photo_id", "photo", "photos"),
-            ("video_id", "video", "documents"),
-            ("audio_id", "audio", "documents"),
-            ("document_id", "document", "documents"),
-        ] {
-            if key == "document_id" && block["_"] != "pageBlockDocument" {
-                continue;
-            }
-            if let Some(id) = block.get(key).filter(|v| !v.is_null()) {
-                let available = rich[table]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|item| item["id"] == *id);
-                let mut item = json!({
-                    "block_index": block_index,
-                    "kind": kind,
-                    "id": id,
-                    "available": available,
-                });
-                if let Some(caption) = block
-                    .get("caption")
-                    .and_then(|c| plain(c.get("text").unwrap_or(c)).ok())
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    item["caption"] = json!(caption);
-                }
-                out.push(item);
-            }
-        }
-    }
+    walk(blocks, rich, &mut out);
     out
 }
 
@@ -392,8 +400,10 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
     let m = response["messages"]
         .as_array()
         .and_then(|ms| {
-            ms.iter()
-                .find(|m| m["id"] == mid && super::helpers::same_peer(&m["peer_id"], peer))
+            ms.iter().find(|m| {
+                crate::args::json_i64(&m["id"]) == Some(mid)
+                    && super::helpers::same_peer(&m["peer_id"], peer)
+            })
         })
         .context("Rich message was not found in the requested chat")?;
     let rich = &m["rich_message"];
@@ -456,7 +466,7 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
                             .as_array()
                             .into_iter()
                             .flatten()
-                            .any(|d| d["id"] == *id);
+                            .any(|d| crate::args::same_id(&d["id"], id));
                         media.push(json!({"kind":kind,"id":id,"available":available}));
                     }
                 }
@@ -536,7 +546,14 @@ pub(super) fn view(response: &Value, peer: &Value, mid: i64) -> Result<Value> {
                 for (row_idx, r) in cells.iter().enumerate() {
                     let line = r
                         .iter()
-                        .map(|c| c["text"].as_str().unwrap_or_default().replace('|', "\\|"))
+                        .map(|c| {
+                            c["text"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .replace('|', "\\|")
+                                .replace("\r\n", "<br>")
+                                .replace(['\r', '\n'], "<br>")
+                        })
                         .collect::<Vec<_>>()
                         .join(" | ");
                     md_lines.push(format!("| {line} |"));

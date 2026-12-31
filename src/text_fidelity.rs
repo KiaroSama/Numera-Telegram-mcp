@@ -265,6 +265,40 @@ fn sequence_starts_chars(chars: &[char]) -> Vec<usize> {
     starts
 }
 
+/// Decode non-RGI Unicode tag-character runs (`U+E0020..=U+E007E`) into ASCII
+/// strings so security tooling can surface hidden prompt-injection payloads
+/// instead of silently dropping them (Chigwell #717).
+pub fn extract_hidden_tag_runs(input: &str) -> Vec<String> {
+    const MAX_RUNS: usize = 8;
+    const MAX_RUN_CHARS: usize = 128;
+    let chars: Vec<char> = input.chars().collect();
+    let mut runs = Vec::new();
+    let mut k = 0;
+    while k < chars.len() && runs.len() < MAX_RUNS {
+        let s = k;
+        while k < chars.len() && is_tag_block(chars[k]) {
+            k += 1;
+        }
+        if k > s && !is_valid_rgi_tag_sequence(&chars, s, k) {
+            let decoded: String = chars[s..k]
+                .iter()
+                .filter_map(|&c| {
+                    let cp = c as u32;
+                    (0xE0020..=0xE007E)
+                        .contains(&cp)
+                        .then(|| (cp - 0xE0000) as u8 as char)
+                })
+                .take(MAX_RUN_CHARS)
+                .collect();
+            if !decoded.trim().is_empty() {
+                runs.push(decoded);
+            }
+        }
+        k += usize::from(k == s);
+    }
+    runs
+}
+
 /// Returns scalar-character indices where each UAX #29 + ZWNJ-bonded sequence begins.
 pub fn sequence_starts(text: &str) -> Vec<usize> {
     sequence_starts_chars(&text.chars().collect::<Vec<_>>())

@@ -55,14 +55,12 @@ fn track_entry(index: usize, doc: &Value) -> Value {
     })
 }
 
-fn extension_for_mime(mime: Option<&str>) -> &'static str {
-    match mime.unwrap_or("").to_ascii_lowercase().as_str() {
-        "audio/mpeg" | "audio/mp3" => ".mp3",
-        "audio/mp4" | "audio/x-m4a" | "audio/aac" => ".m4a",
-        "audio/ogg" | "audio/opus" => ".ogg",
-        "audio/flac" | "audio/x-flac" => ".flac",
-        "audio/wav" | "audio/x-wav" => ".wav",
-        _ => ".mp3",
+fn extension_for_mime(mime: Option<&str>) -> String {
+    let ext = crate::media_prep::mime_to_extension(mime.unwrap_or(""), false, false);
+    if ext == "bin" {
+        ".mp3".to_owned()
+    } else {
+        format!(".{ext}")
     }
 }
 
@@ -163,7 +161,7 @@ async fn find_track(
             {
                 return Ok((offset + pos, doc.clone()));
             }
-            if docs.len() < 100 || (offset + docs.len()) as i64 >= count {
+            if docs.is_empty() || (offset + docs.len()) as i64 >= count {
                 break;
             }
             offset += docs.len();

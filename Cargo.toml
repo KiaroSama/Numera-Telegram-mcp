@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "numera-telegram-mcp"
-version = "3.20.0"
+version = "3.21.0"
 edition = "2024"
 rust-version = "1.101.0"
 description = "Native Rust Numera Telegram mcp server powered by grammers"
@@ -36,12 +36,12 @@ clap = { version = "4", features = ["derive", "env"] }
 fs2 = "0.4"
 flate2 = "1"
 futures-util = "0.3"
-grammers-client = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "225bf8566cd36388343ef087ac6898e06dd1fad9", features = ["markdown", "html", "proxy"] }
-grammers-mtsender = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "225bf8566cd36388343ef087ac6898e06dd1fad9", features = ["proxy"] }
+grammers-client = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "ee045d755283761e8cb29455276da901c1bf241b", features = ["markdown", "html", "proxy"] }
+grammers-mtsender = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "ee045d755283761e8cb29455276da901c1bf241b", features = ["proxy"] }
 grammers-mtproto = { git = "https://codeberg.org/Lonami/grammers.git", rev = "24326e69044e08bd66e6eb3175f65903be6d1a10" }
-grammers-session = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "225bf8566cd36388343ef087ac6898e06dd1fad9", default-features = false }
+grammers-session = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "ee045d755283761e8cb29455276da901c1bf241b", default-features = false }
 grammers-tl-types = { git = "https://codeberg.org/Lonami/grammers.git", rev = "24326e69044e08bd66e6eb3175f65903be6d1a10" }
-numera-grammers-secret-chat = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "225bf8566cd36388343ef087ac6898e06dd1fad9", default-features = false }
+numera-grammers-secret-chat = { git = "https://github.com/KiaroSama/Numera-Grammers-Secret-Chat.git", rev = "ee045d755283761e8cb29455276da901c1bf241b", default-features = false, features = ["auto-thumbs"] }
 sha1 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 hmac = "0.13"

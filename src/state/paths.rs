@@ -37,14 +37,10 @@ where
 
 std::thread_local! {
     static BLOCKING_PATH_GRANTS: std::cell::RefCell<Vec<ScopedPathGrant>> = const { std::cell::RefCell::new(Vec::new()) };
-    static BLOCKING_ACTIVE_ACCOUNT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(crate) fn active_account() -> Option<String> {
-    ACTIVE_ACCOUNT
-        .try_with(Clone::clone)
-        .ok()
-        .or_else(|| BLOCKING_ACTIVE_ACCOUNT.with(|cell| cell.borrow().clone()))
+    ACTIVE_ACCOUNT.try_with(Clone::clone).ok()
 }
 
 pub(crate) fn with_temporary_grants_sync<F, T>(grants: Vec<ScopedPathGrant>, f: F) -> T
@@ -411,8 +407,7 @@ impl State {
                     continue;
                 }
                 if let Some(row_account) = row.get("account").and_then(serde_json::Value::as_str)
-                    && let Some(active) = active_account()
-                    && row_account != active
+                    && active_account().as_deref() != Some(row_account)
                 {
                     continue;
                 }
@@ -508,9 +503,6 @@ impl State {
         if access == FileAccess::Read && !resolved.is_file() {
             bail!("The source is not an existing regular file");
         }
-        if resolved.exists() && resolved.is_dir() && access == FileAccess::Read {
-            bail!("A regular file is required");
-        }
         Ok(resolved)
     }
 
@@ -580,7 +572,7 @@ impl State {
         let resolved = canonical_existing(&candidate)?;
         if resolved.starts_with(&self.root) {
             if let Ok(meta) = resolved.symlink_metadata()
-                && (meta.file_type().is_symlink() || meta.is_dir())
+                && (crate::fs_private::is_reparse_or_symlink(&meta) || meta.is_dir())
             {
                 bail!("Event feed path must be a regular file");
             }
@@ -606,7 +598,7 @@ impl State {
         let resolved = canonical_existing(&candidate)?;
         if resolved.starts_with(&self.root) {
             if let Ok(meta) = resolved.symlink_metadata()
-                && (meta.file_type().is_symlink() || meta.is_dir())
+                && (crate::fs_private::is_reparse_or_symlink(&meta) || meta.is_dir())
             {
                 bail!("Alias store target must be a regular file");
             }

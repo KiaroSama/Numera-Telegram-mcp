@@ -283,7 +283,7 @@ mod tests {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         std::io::Write::write_all(&mut encoder, br#"{"w":10000,"h":10000,"op":10}"#).unwrap();
         let gz = encoder.finish().unwrap();
-        let _ = parse_tgs(&gz);
+        assert!(parse_tgs(&gz).is_err());
     }
 
     #[test]

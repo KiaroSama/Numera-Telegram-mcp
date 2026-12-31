@@ -1,5 +1,4 @@
 use super::*;
-use crate::state::FileAccess;
 use grammers_client::media::Downloadable;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
@@ -535,7 +534,7 @@ impl Native {
         let raw = Arc::new(tl::enums::InputFileLocation::from_bytes(
             &Schema::global().encode_object(&location)?,
         )?);
-        let capacity = expected_size.map_or(0, |s| s.min(max_bytes) as usize);
+        let capacity = expected_size.map_or(0, |s| s.min(max_bytes).min(4 * 1024 * 1024) as usize);
         let mut bytes = Vec::with_capacity(capacity);
         if self
             .download_chunks_ordered(
@@ -570,17 +569,14 @@ impl Native {
     }
 
     pub(super) async fn upload_file(&self, path: &Path) -> Result<Value> {
-        let path = self.0.state.resolve_file(path, FileAccess::Read)?;
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let file = options.open(&path).context("Cannot open upload source")?;
+        let file = crate::transfer::files::open_download(&self.0.state, path)
+            .context("Cannot open upload source")?;
         let meta = file.metadata()?;
-        if !meta.is_file() || meta.len() == 0 || meta.len() > 4 * 1024 * 1024 * 1024 {
+        if !meta.is_file()
+            || crate::fs_private::is_reparse_or_symlink(&meta)
+            || meta.len() == 0
+            || meta.len() > 4 * 1024 * 1024 * 1024
+        {
             bail!("Upload source must be a nonempty regular file up to 4 GiB");
         }
         let size = meta.len();

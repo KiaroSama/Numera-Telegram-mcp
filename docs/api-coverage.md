@@ -1,6 +1,6 @@
 # Native API coverage
 
-The native catalogue has 418 tools: 372 cloud tools and 46 secret-chat tools.
+The native catalogue has 423 tools: 376 cloud tools and 47 secret-chat tools.
 Before startup, the server checks that every advertised tool has a native dispatch
 route. The Rust tests exercise requests, responses and failures. The route check
 alone does not establish parity.
@@ -9,11 +9,11 @@ alone does not establish parity.
 | --- | --- |
 | `advanced` | 96 |
 | `documents and upload preparation` | 2 |
-| `identity` | 155 |
+| `identity` | 157 |
 | `local` | 25 |
-| `messaging` | 86 |
+| `messaging` | 88 |
 | `visual` | 8 |
-| [Secret chats](COMMANDS.md#secret-chat-tools) | 46 |
+| [Secret chats](COMMANDS.md#secret-chat-tools) | 47 |
 
 See [COMMANDS.md](COMMANDS.md) for exact tool names and the runtime schema for current
 arguments/defaults. Telegram API layer 237 is pinned with grammers 0.12.0. Where grammers lacks a high-level helper, the native adapters validate raw
@@ -55,13 +55,13 @@ reviewing the assertions or for authorized live Telegram checks.
 
 ## Secret chats
 
-[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v1.0.3) handles
+[Numera Grammers Secret Chat](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat) (`numera-grammers-secret-chat` v1.2.0) handles
 native MTProto 2.0 secret chats over the existing account connection. The server
 commits incoming encrypted updates to durable storage before acknowledging them.
 On first open, it creates a read-only backup of a supported legacy secret-chat store
 and migrates it after verifying authorization identity and before normal update
 consumption. See the [migration notes](MIGRATION.md#secret-chat-store-migration)
-and the [46 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
+and the [47 secret-chat tools](COMMANDS.md#secret-chat-tools). The connected
 backend automatically attempts the incoming handshake on `ChatRequested`.
 `accept_secret_chat` is the owner-gated MCP tool for accepting a known pending
 incoming chat by ID. Both routes use the same handshake and confirm readiness
@@ -86,6 +86,14 @@ and server-side acceptance need real authorized credentials/inputs. Offline CI d
 claim those checks ran.
 
 ## Upstream sync
+
+### Release notes (2026-12-31, v3.21.0)
+
+- Upgrade `numera-grammers-secret-chat` and companion `grammers-{client,mtsender,session}` crates to [`Numera Grammers Secret Chat v1.2.0`](https://github.com/KiaroSama/Numera-Grammers-Secret-Chat/releases/tag/v1.2.0) (`ee045d755283761e8cb29455276da901c1bf241b`) with `features = ["auto-thumbs"]` (`FfmpegThumbnailProvider`), settled concurrent batch send/save, v2 `"b64:"` + legacy hex checkpoint decoding, peer read/typing status, ingress diagnostics, `retire_paused_secret_chat_ingress`, and rate-limited `compact_applied_batches()`.
+- Fix deep-debug core runtime, security, media, export, and Safeguard bugs: Windows reparse-point checks (`is_reparse_or_symlink`), `upload_file` streaming cap, community/folder/blocklist access-filter gaps, Windows `JobObject` frame-timeout containment, bounded `ffmpeg`/`ffprobe` invocations with `-protocol_whitelist file,pipe -max_alloc 67108864`, date-filtered `list_messages` paging, nested `pageBlock*` media handling, Stars receipt preservation on post-payment download errors, and bare-filename `create_dir_all` guards in `crates/ci`.
+- Add `show_chat_status`, `send_like_human`, `resolve_join_requests`, `get_dialogs_snapshot`, and `retire_paused_secret_chat_ingress` (423 total: 376 cloud + 47 secret-chat), paginated `get_blocked_users`, hidden Unicode tag-run reporting, size-rotated `deletion_audit.jsonl`, and `login --bot`.
+- Adapt four workflow skills from `chigwell/telegram-mcp` (`6 -> 10`): `summarize-latest-unread`, `draft-replies-without-sending`, `triage-and-action-items`, and `search-chat-and-summarize-context` (43 files portable ZIP / 23 files Antigravity ZIP).
+- Add side-by-side `grammers` (`0.12.0 | layer 237`) and `secret-chat` (`v1.2.0`) README badges and extend `crates/ci` `sync-version` to check/update `grammers`, `secret-chat`, and tool-count badges automatically in CI.
 
 ### Release notes (2026-12-30, v3.20.0)
 

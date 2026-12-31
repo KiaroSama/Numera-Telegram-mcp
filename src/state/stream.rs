@@ -172,7 +172,7 @@ impl State {
                     .message_events
                     .lock()
                     .map_err(|_| anyhow::anyhow!("Message event log lock is unavailable"))?;
-                if query.after_seq < 0 {
+                if query.after_seq < 0 || log.capacity == 0 {
                     return Ok(
                         json!({"boot":log.boot,"gap":false,"last_seq":log.sequence,"events":[],"event_log_disabled":log.capacity==0}),
                     );

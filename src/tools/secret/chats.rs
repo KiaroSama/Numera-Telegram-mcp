@@ -117,8 +117,8 @@ pub(super) fn nonempty_text<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
 pub(super) fn history_limit(args: &Value) -> Result<i64> {
     let limit = args::integer(args, "limit", 30)?;
     ensure!(
-        (1..=500).contains(&limit),
-        "limit must be between 1 and 500"
+        (1..=1000).contains(&limit),
+        "limit must be between 1 and 1000"
     );
     Ok(limit)
 }

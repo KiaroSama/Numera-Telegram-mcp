@@ -115,8 +115,8 @@ fn package_flavors_preserve_skills_and_omit_runtime_credentials() {
     let ag: serde_json::Value =
         serde_json::from_slice(&special["numera-telegram-operator/plugin.json"]).unwrap();
     assert_eq!(ag, expected);
-    assert_eq!(normal.len(), 35);
-    assert_eq!(special.len(), 15);
+    assert_eq!(normal.len(), 43);
+    assert_eq!(special.len(), 23);
     let hermes_yaml =
         String::from_utf8(normal["numera-telegram-operator/.hermes-plugin/plugin.yaml"].clone())
             .unwrap();
@@ -154,6 +154,10 @@ fn package_flavors_preserve_skills_and_omit_runtime_credentials() {
         "telegram-access-audit",
         "telegram-format-reconstruction",
         "bot-clone",
+        "summarize-latest-unread",
+        "draft-replies-without-sending",
+        "triage-and-action-items",
+        "search-chat-and-summarize-context",
     ];
     assert_eq!(muse_skills.len(), names.len());
     for (skill, name) in muse_skills.iter().zip(names) {
@@ -171,7 +175,7 @@ fn package_flavors_preserve_skills_and_omit_runtime_credentials() {
         .keys()
         .filter(|name| name.contains("/skills/"))
         .collect();
-    assert_eq!(skills.len(), 12);
+    assert_eq!(skills.len(), 20);
     for name in skills {
         assert_eq!(normal[name], special[name]);
     }
@@ -280,7 +284,7 @@ fn installer_copies_all_six_complete_skills_and_refuses_collision() {
     let (root, source) = fixture();
     let destination = root.path().join("project with spaces/.hermes/skills");
     install::install(&source, &destination).unwrap();
-    assert_eq!(fs::read_dir(&destination).unwrap().count(), 6);
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 10);
     for (name, reference) in payload::SKILLS {
         for path in ["SKILL.md".to_owned(), format!("references/{reference}")] {
             assert_eq!(
@@ -290,7 +294,7 @@ fn installer_copies_all_six_complete_skills_and_refuses_collision() {
         }
     }
     assert!(install::install(&source, &destination).is_err());
-    assert_eq!(fs::read_dir(destination).unwrap().count(), 6);
+    assert_eq!(fs::read_dir(destination).unwrap().count(), 10);
 }
 
 fn write_legacy_configs(destination: &Path) {
@@ -320,7 +324,7 @@ fn installer_removes_legacy_configs_on_install_and_upgrade() {
         for name in ["mcp.json", ".mcp.json", "mcp_config.json"] {
             assert!(!destination.join(name).exists(), "{name}");
         }
-        assert_eq!(fs::read_dir(&destination).unwrap().count(), 7);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 11);
         assert_eq!(fs::read(&keep).unwrap(), b"owner data");
     }
 }
@@ -424,7 +428,7 @@ fn outputs_cannot_poison_canonical_payload_trees() {
 }
 
 #[test]
-fn all_eight_client_routes_are_explicit_and_unknown_routes_refuse() {
+fn all_thirteen_client_routes_are_explicit_and_unknown_routes_refuse() {
     let expected = [
         ("claude", ".claude/skills"),
         ("codex", ".agents/skills"),
@@ -434,11 +438,31 @@ fn all_eight_client_routes_are_explicit_and_unknown_routes_refuse() {
         ("hermes", ".hermes/skills"),
         ("opencode", ".opencode/skills"),
         ("antigravity", ".agents/skills"),
+        ("copilot", ".github/skills"),
+        ("vscode", ".github/skills"),
+        ("pi", ".pi/skills"),
+        ("gemini", ".gemini/skills"),
+        ("openclaw", ".openclaw/skills"),
     ];
     for (client, directory) in expected {
         assert_eq!(payload::client_directory(client).unwrap(), directory);
     }
     assert!(payload::client_directory("unknown").is_err());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = env!("CARGO_PKG_VERSION");
+    let ci_cargo = fs::read_to_string(root.join("crates/ci/Cargo.toml")).unwrap();
+    assert!(
+        ci_cargo.contains(&format!("version = \"{version}\"")),
+        "crates/ci/Cargo.toml missing {version}"
+    );
+    let gemini_ext: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(
+            root.join("integrations/gemini/numera-telegram-mcp/gemini-extension.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(gemini_ext["version"].as_str(), Some(version));
 }
 
 #[test]

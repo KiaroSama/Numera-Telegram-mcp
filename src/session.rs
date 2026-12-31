@@ -122,7 +122,7 @@ fn open_lease_file(path: &std::path::Path, create: bool) -> Result<File> {
     }
     if path
         .symlink_metadata()
-        .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+        .is_ok_and(|m| !m.is_file() || crate::fs_private::is_reparse_or_symlink(&m))
     {
         bail!("Invalid session lease file");
     }

@@ -36,14 +36,28 @@ impl AccessPolicy {
         }
         scoped.secret_chats.clear();
         for &field in fields {
-            let id = args
-                .get(field)
-                .and_then(wire_secret_chat_id)
-                .with_context(|| {
-                    format!("A valid {field} is required while a chat allowlist is active")
-                })?;
+            let raw = args.get(field).filter(|v| !v.is_null());
+            let Some(raw) = raw else {
+                let is_optional = (name == "send_secret_external_document"
+                    && field == "from_chat_id")
+                    || (matches!(name, "search_secret_messages" | "secret_chat_status")
+                        && field == "chat_id");
+                if is_optional && !scoped.has_allowlist {
+                    continue;
+                }
+                bail!("A valid {field} is required while a chat allowlist is active");
+            };
+            let id = wire_secret_chat_id(raw).with_context(|| {
+                format!("A valid {field} is required while a chat allowlist is active")
+            })?;
+            let lifted = (-2_000_000_000_000i64).saturating_add(i64::from(id));
             ensure!(
-                self.secret_chats.contains(&id),
+                !scoped.blocked.contains(&id.to_string())
+                    && !scoped.blocked.contains(&lifted.to_string()),
+                "Secret chat is blocked by TELEGRAM_BLOCKED_CHAT_IDS"
+            );
+            ensure!(
+                !scoped.has_allowlist || self.secret_chats.contains(&id),
                 "Secret chat is outside TELEGRAM_ALLOWED_CHAT_IDS"
             );
             scoped.secret_chats.insert(id);

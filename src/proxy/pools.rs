@@ -108,6 +108,14 @@ fn parse_typed(snapshot: &ConfigSnapshot, scope: Option<&str>) -> Result<Proxy> 
         .parse()
         .context("Configured proxy port is invalid")?;
     ensure!(port >= 1, "Configured proxy port must be in 1..=65535");
+    let account_overrides_endpoint = scope.is_some_and(|label| {
+        account_setting(snapshot, "HOST", label).is_some()
+            || account_setting(snapshot, "TYPE", label).is_some()
+    });
+    let cred_field = |key: &str| match scope {
+        Some(label) if account_overrides_endpoint => account_setting(snapshot, key, label),
+        _ => field(snapshot, key, scope),
+    };
     let proxy = Proxy {
         kind: kind.into(),
         host: field(snapshot, "HOST", scope)
@@ -115,9 +123,9 @@ fn parse_typed(snapshot: &ConfigSnapshot, scope: Option<&str>) -> Result<Proxy> 
             .trim_matches(['[', ']'])
             .into(),
         port,
-        secret: field(snapshot, "SECRET", scope).map(str::to_owned),
-        username: field(snapshot, "USERNAME", scope).map(str::to_owned),
-        password: field(snapshot, "PASSWORD", scope).map(str::to_owned),
+        secret: cred_field("SECRET").map(str::to_owned),
+        username: cred_field("USERNAME").map(str::to_owned),
+        password: cred_field("PASSWORD").map(str::to_owned),
     };
     validate(&proxy)?;
     Ok(proxy)

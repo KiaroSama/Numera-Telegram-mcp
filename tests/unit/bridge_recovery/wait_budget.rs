@@ -114,16 +114,37 @@ fn isolated_budget_cases(test: &str, cases: &[(&str, Option<&str>)]) {
             command.env_remove("TELEGRAM_TOOL_TIMEOUT_SECONDS");
         }
         let mut child = command.spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let out_reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let _ = stdout.take(16 * 1024 * 1024).read_to_end(&mut buf);
+            buf
+        });
+        let err_reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let _ = stderr.take(16 * 1024 * 1024).read_to_end(&mut buf);
+            buf
+        });
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        while child.try_wait().unwrap().is_none() {
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
             if std::time::Instant::now() >= deadline {
                 child.kill().unwrap();
                 child.wait().unwrap();
                 panic!("Bridge budget fixture child exceeded its deadline: {case}");
             }
             std::thread::sleep(Duration::from_millis(10));
-        }
-        let output = child.wait_with_output().unwrap();
+        };
+        let output = std::process::Output {
+            status,
+            stdout: out_reader.join().unwrap_or_default(),
+            stderr: err_reader.join().unwrap_or_default(),
+        };
         if !output.status.success() {
             failures.push(format!(
                 "{case}: {}\n{}",

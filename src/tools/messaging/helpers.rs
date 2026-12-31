@@ -432,8 +432,8 @@ pub fn schedule(a: &Value, key: &str) -> Result<Option<i64>> {
         bail!("{key} must be a Unix timestamp or ISO-8601 date")
     };
     ensure!(
-        seconds > unix_time() && seconds <= i32::MAX as i64,
-        "Scheduled time must be in the future and within Telegram's date range"
+        seconds >= unix_time() + 10 && seconds <= i32::MAX as i64,
+        "Scheduled time must be at least 10 seconds in the future (Telegram delivers shorter delays immediately)"
     );
     Ok(Some(seconds))
 }

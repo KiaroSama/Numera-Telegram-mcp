@@ -1,5 +1,6 @@
 use super::super::FFMPEG_BIN;
 use super::*;
+use std::process::{Command, Stdio};
 
 fn build_ogg_opus_header(comments: &[&str]) -> Vec<u8> {
     let mut page = Vec::new();

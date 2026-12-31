@@ -235,9 +235,9 @@ async fn tls_configuration(
                 std::fs::symlink_metadata(&key).context("TLS key path is unavailable")?;
             anyhow::ensure!(
                 cert_meta.is_file()
-                    && !cert_meta.file_type().is_symlink()
+                    && !crate::fs_private::is_reparse_or_symlink(&cert_meta)
                     && key_meta.is_file()
-                    && !key_meta.file_type().is_symlink(),
+                    && !crate::fs_private::is_reparse_or_symlink(&key_meta),
                 "TLS certificate and key must be regular non-symlink files"
             );
             let mut certificate = Vec::new();

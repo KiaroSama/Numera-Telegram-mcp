@@ -202,31 +202,9 @@ pub async fn transcribe_with(api: &dyn Telegram, settings: &Settings, a: &Value)
         voice.is_some() || video.is_some(),
         "Message has no voice message or video note to transcribe"
     );
-    if let Some(topic) = a.get("topic_id").filter(|v| !v.is_null()) {
-        let wanted = args::integer(&json!({"topic":topic}), "topic", 0)?;
-        let actual = if message["id"].as_i64() == Some(wanted) {
-            Some(wanted)
-        } else if message["reply_to"]["forum_topic"]
-            .as_bool()
-            .unwrap_or(false)
-        {
-            message["reply_to"]
-                .get("reply_to_top_id")
-                .filter(|v| !v.is_null())
-                .or_else(|| {
-                    message["reply_to"]
-                        .get("reply_to_msg_id")
-                        .filter(|v| !v.is_null())
-                })
-                .and_then(Value::as_i64)
-                .or(Some(1))
-        } else {
-            Some(1)
-        };
-        ensure!(
-            wanted > 0 && actual == Some(wanted),
-            "Voice message does not belong to the selected forum topic"
-        );
+    if a.get("topic_id").is_some_and(|v| !v.is_null()) {
+        let wanted = id(a, "topic_id")?;
+        crate::documents::check_message_topic(api, &peer, &message, wanted).await?;
     }
     settings.preflight()?;
     let duration = voice

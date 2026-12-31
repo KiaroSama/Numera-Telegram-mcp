@@ -200,7 +200,7 @@ where
         let mut all = jobs()
             .lock()
             .map_err(|_| anyhow::anyhow!("Export job registry is unavailable"))?;
-        if all.len() >= 128 {
+        if all.len() >= 256 {
             if let Some(finished) = all
                 .iter()
                 .find(|(_, job)| job.record["status"] != "running")
@@ -223,7 +223,8 @@ where
         );
     }
     let job_id = id.clone();
-    tokio::spawn(async move {
+    let grants = crate::state::paths::active_temporary_grants();
+    tokio::spawn(crate::state::with_temporary_grants(grants, async move {
         let result = work(receiver).await;
         if let Ok(mut all) = jobs().lock()
             && let Some(job) = all.get_mut(&job_id)
@@ -252,6 +253,6 @@ where
                 }
             }
         }
-    });
+    }));
     Ok(record)
 }

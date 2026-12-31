@@ -357,7 +357,9 @@ pub(crate) fn reconcile_files(
     let areas: BTreeSet<String> = inventory.items.iter().map(|i| i.area.clone()).collect();
     let (sorted, summary) = reconcile_rows(&inventory, &rows, expected_sha, &areas)?;
 
-    if let Some(parent) = output_path.parent() {
+    if let Some(parent) = output_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         fs::create_dir_all(parent)?;
     }
     let file = fs::File::create(output_path)

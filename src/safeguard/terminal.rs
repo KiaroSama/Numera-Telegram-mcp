@@ -193,10 +193,20 @@ pub fn grants_summary(state: &State) -> Result<serde_json::Value> {
         .get("grants")
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
+    let folder_grants = state.read_json("folder-grants.json", json!({"folders":[]}))?;
+    let folder_grants_count = folder_grants
+        .get("folders")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, |rows| {
+            rows.iter()
+                .filter(|row| row.get("request_id").is_none_or(serde_json::Value::is_null))
+                .count()
+        });
     let folder_count = always
         .get("folders")
         .and_then(serde_json::Value::as_array)
-        .map_or(0, Vec::len);
+        .map_or(0, Vec::len)
+        + folder_grants_count;
     let once = state.read_json("approval-grants.json", json!({}))?;
     let once_count = once.as_object().map_or(0, serde_json::Map::len);
     Ok(json!({

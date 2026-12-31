@@ -38,7 +38,7 @@ impl std::error::Error for AppendUncertain {}
 pub(crate) fn private_directory(path: &Path) -> Result<()> {
     if path
         .symlink_metadata()
-        .is_ok_and(|meta| meta.file_type().is_symlink())
+        .is_ok_and(|meta| crate::fs_private::is_reparse_or_symlink(&meta))
     {
         bail!("Private state directory must not be a symlink");
     }
@@ -148,7 +148,7 @@ pub(crate) fn ensure_independent_regular_file(file: &File) -> Result<()> {
 
 pub(crate) use crate::fs_private::is_reparse_or_symlink;
 
-fn options(read: bool, write: bool) -> OpenOptions {
+pub(super) fn options(read: bool, write: bool) -> OpenOptions {
     let mut options = OpenOptions::new();
     options.read(read).write(write);
     #[cfg(unix)]
@@ -184,7 +184,8 @@ impl State {
             .truncate(false)
             .open(&path)
             .context("Cannot create event feed file")?;
-        if !file.metadata()?.is_file() {
+        let file_meta = file.metadata()?;
+        if !file_meta.is_file() || is_reparse_or_symlink(&file_meta) {
             bail!("Event feed path is not a regular file");
         }
         restrict(&path, false)?;
@@ -198,7 +199,10 @@ impl State {
             Err(_) => bail!("Cannot read private state record; existing data was preserved"),
         };
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
+        if !metadata.is_file()
+            || is_reparse_or_symlink(&metadata)
+            || metadata.len() > MAX_STATE_BYTES
+        {
             bail!("Private state record is invalid or exceeds its byte budget");
         }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
@@ -251,9 +255,9 @@ impl State {
         });
         if outcome.is_ok() {
             std::mem::forget(temp_path);
-            if let Ok(mut cache) = self.json_cache.write() {
-                cache.remove(path);
-            }
+        }
+        if let Ok(mut cache) = self.json_cache.write() {
+            cache.remove(path);
         }
         outcome
     }
@@ -300,16 +304,18 @@ impl State {
                 > max_bytes
                 || feed_expired(&path, max_age)?
             {
-                let _ = replace_and_sync(&path, &rotated, || {
+                replace_and_sync(&path, &rotated, || {
                     path.parent().map(sync_directory).transpose().map(|_| ())
-                });
+                })
+                .context("Cannot rotate event feed file")?;
             }
         }
         let mut file = options(true, true)
             .create(true)
             .truncate(false)
             .open(&path)?;
-        if !file.metadata()?.is_file() {
+        let feed_meta = file.metadata()?;
+        if !feed_meta.is_file() || is_reparse_or_symlink(&feed_meta) {
             bail!("Event feed is not a regular file");
         }
         restrict(&path, false)?;
@@ -355,7 +361,7 @@ impl State {
             Err(_) => bail!("Cannot read private state record; existing data was preserved"),
         };
         let meta = file.metadata()?;
-        if !meta.is_file() || meta.len() > MAX_STATE_BYTES {
+        if !meta.is_file() || is_reparse_or_symlink(&meta) || meta.len() > MAX_STATE_BYTES {
             bail!("Invalid or oversized private state record");
         }
         restrict(&path, false)?;
@@ -407,7 +413,8 @@ impl State {
             .truncate(false)
             .open(&path)
             .context("Cannot open private state lock")?;
-        if !lock.metadata()?.is_file() {
+        let lock_meta = lock.metadata()?;
+        if !lock_meta.is_file() || is_reparse_or_symlink(&lock_meta) {
             bail!("Private state lock is not a regular file");
         }
         restrict(&path, false)?;
@@ -469,7 +476,10 @@ impl State {
             Err(_) => bail!("Cannot read private state record; existing data was preserved"),
         };
         let open_meta = file.metadata()?;
-        if !open_meta.is_file() || open_meta.len() > MAX_STATE_BYTES {
+        if !open_meta.is_file()
+            || is_reparse_or_symlink(&open_meta)
+            || open_meta.len() > MAX_STATE_BYTES
+        {
             bail!("Invalid or oversized private state record");
         }
         let mut bytes = Vec::with_capacity(open_meta.len() as usize);
@@ -557,7 +567,7 @@ impl State {
         let destination = self.local_path(name)?;
         if destination
             .symlink_metadata()
-            .is_ok_and(|meta| !meta.is_file() || meta.file_type().is_symlink())
+            .is_ok_and(|meta| !meta.is_file() || crate::fs_private::is_reparse_or_symlink(&meta))
         {
             bail!("Refusing to replace a nonregular private state record");
         }

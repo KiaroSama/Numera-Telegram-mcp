@@ -279,6 +279,7 @@ pub(super) async fn frames(
             }
             Err(_) => {
                 tree.kill_and_disarm();
+                let _ = child.kill().await;
                 let _ = child.wait().await;
                 anyhow::bail!("Video emoji decoding exceeded its request budget");
             }

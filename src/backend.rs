@@ -3,7 +3,9 @@ mod login;
 use login::log_transport_error;
 #[cfg(test)]
 use login::retry_auth;
-pub use login::{login, login_transaction, login_transaction_with_options, parse_text};
+pub use login::{
+    login, login_bot_transaction, login_transaction, login_transaction_with_options, parse_text,
+};
 mod config;
 mod files;
 pub(crate) mod floodgate;

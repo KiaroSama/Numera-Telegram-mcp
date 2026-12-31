@@ -34,12 +34,17 @@ pub(super) fn resolve_outgoing_media_kind(
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or_default();
-    let mime = guess_mime(name);
+    let guessed = guess_mime(name);
+    let mime = options
+        .mime_type
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(&guessed);
     let mut header = Vec::new();
     if let Ok(file) = std::fs::File::open(file_path) {
         let _ = file.take(64 * 1024).read_to_end(&mut header);
     }
-    resolve_kind(None, &mime, &options.caption, &header)
+    resolve_kind(None, mime, &options.caption, &header)
         .ok()
         .map(|kind| kind.as_str())
 }
@@ -237,10 +242,12 @@ impl SecretRuntime {
         let (bytes, storage) = match stored {
             StoredSecretMedia::Encrypted(reference) => {
                 let bytes = Zeroizing::new(
-                    self.manager
-                        .receive_file_with_limit(&reference, maximum)
-                        .await
-                        .map_err(|error| map_media_error(error, maximum, false))?,
+                    super::scope_secret_progress(
+                        None,
+                        self.manager.receive_file_with_limit(&reference, maximum),
+                    )
+                    .await
+                    .map_err(|error| map_media_error(error, maximum, false))?,
                 );
                 (bytes, "encrypted")
             }
@@ -275,185 +282,6 @@ impl SecretRuntime {
             out["can_be_saved"] = json!(false);
         }
         Ok(out)
-    }
-
-    pub(super) async fn save_media_concurrent(&self, id: i32, args: &Value) -> Result<Value> {
-        let raw_ids = args["message_ids"]
-            .as_array()
-            .context("message_ids must be a non-empty array")?;
-        ensure!(
-            !raw_ids.is_empty() && raw_ids.len() <= 50,
-            "message_ids must contain between 1 and 50 entries"
-        );
-        let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
-        let dest = path(args, "destination");
-        let mut pairs = Vec::with_capacity(raw_ids.len());
-        let mut meta = Vec::with_capacity(raw_ids.len());
-        let mut ext_items = Vec::new();
-        let mut ordered_slots: Vec<Result<(usize, bool)>> = Vec::with_capacity(raw_ids.len());
-        let mut seen_ids = std::collections::HashSet::with_capacity(raw_ids.len());
-        let mut reserved = std::collections::HashSet::with_capacity(raw_ids.len());
-        for raw in raw_ids {
-            let msg_id = raw
-                .as_i64()
-                .or_else(|| raw.as_str()?.parse::<i64>().ok())
-                .context("Invalid message_id in message_ids")?;
-            if !seen_ids.insert(msg_id) {
-                continue;
-            }
-            let (stored, ttl) = match self.history.stored_media_with_ttl(id, msg_id, honour) {
-                Ok(found) => found,
-                Err(history_err) => self
-                    .pending_stored_media(id, msg_id, honour)?
-                    .ok_or(history_err)?,
-            };
-            let reserve_key = |p: &Path| {
-                let s = p.to_string_lossy();
-                if cfg!(windows) {
-                    s.to_ascii_lowercase()
-                } else {
-                    s.into_owned()
-                }
-            };
-            match stored {
-                StoredSecretMedia::Encrypted(reference) => {
-                    let media = {
-                        use grammers_tl_types::Deserializable;
-                        numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
-                            reference.media_bytes(),
-                        )
-                        .ok()
-                    };
-                    let fname = super::super::history::format::media_filename(
-                        id,
-                        msg_id,
-                        media.as_ref(),
-                        None,
-                    );
-                    let mut target = export::output(&self.state, dest, &fname)?;
-                    let mut attempt = 0u32;
-                    while crate::secret::plain_file(&target)?
-                        || reserved.contains(&reserve_key(&target))
-                    {
-                        let suffix = if attempt == 0 {
-                            msg_id.to_string()
-                        } else {
-                            format!("{msg_id}-{attempt}")
-                        };
-                        let unique =
-                            super::super::history::meta::disambiguate_filename(&fname, &suffix);
-                        target = export::output(&self.state, dest, &unique)?;
-                        attempt += 1;
-                    }
-                    reserved.insert(reserve_key(&target));
-                    let slot_idx = pairs.len();
-                    pairs.push((reference, target));
-                    meta.push((msg_id, ttl));
-                    ordered_slots.push(Ok((slot_idx, false)));
-                }
-                StoredSecretMedia::ExternalDocument(document) => {
-                    let fname = external_document_filename(id, msg_id, &document);
-                    let mut target = export::output(&self.state, dest, &fname)?;
-                    let mut attempt = 0u32;
-                    while crate::secret::plain_file(&target)?
-                        || reserved.contains(&reserve_key(&target))
-                    {
-                        let suffix = if attempt == 0 {
-                            msg_id.to_string()
-                        } else {
-                            format!("{msg_id}-{attempt}")
-                        };
-                        let unique =
-                            super::super::history::meta::disambiguate_filename(&fname, &suffix);
-                        target = export::output(&self.state, dest, &unique)?;
-                        attempt += 1;
-                    }
-                    reserved.insert(reserve_key(&target));
-                    let slot_idx = ext_items.len();
-                    ext_items.push((document, target, msg_id, ttl));
-                    ordered_slots.push(Ok((slot_idx, true)));
-                }
-            }
-        }
-        let strip_watermark = args["strip_watermark"].as_bool().unwrap_or(false);
-        let saved_encrypted = if pairs.is_empty() {
-            Vec::new()
-        } else {
-            self.manager
-                .save_files_concurrent(pairs)
-                .await
-                .map_err(|error| map_media_error(error, MAX_BYTES, true))?
-        };
-        let mut ext_results = Vec::with_capacity(ext_items.len());
-        for (document, target, msg_id, ttl) in ext_items {
-            let saved_path = self
-                .manager
-                .save_external_document(id, &document, &target, MAX_BYTES)
-                .await
-                .map_err(|error| map_media_error(error, MAX_BYTES, true))?;
-            let mut item = json!({
-                "message_id": msg_id,
-                "message_id_str": msg_id.to_string(),
-                "saved": true,
-                "path": saved_path,
-                "external_document": true,
-            });
-            if ttl > 0 {
-                item["self_destructs_after_seconds"] = json!(ttl);
-                item["timed_media"] = json!(true);
-                item["can_be_saved"] = json!(false);
-            }
-            ext_results.push(item);
-        }
-        let enc_results: Vec<Value> = meta
-            .into_iter()
-            .zip(saved_encrypted)
-            .map(|((msg_id, ttl), saved_path)| {
-                let mut item = json!({
-                    "message_id": msg_id,
-                    "message_id_str": msg_id.to_string(),
-                    "saved": true,
-                    "path": saved_path,
-                });
-                if strip_watermark
-                    && saved_path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| {
-                            matches!(
-                                e.to_ascii_lowercase().as_str(),
-                                "mp4" | "mov" | "mkv" | "webm"
-                            )
-                        })
-                {
-                    match crate::media_prep::strip_video_note_corner_watermark(&saved_path) {
-                        Ok(()) => item["watermark_stripped"] = json!(true),
-                        Err(err) => item["watermark_warning"] = json!(err.to_string()),
-                    }
-                }
-                if ttl > 0 {
-                    item["self_destructs_after_seconds"] = json!(ttl);
-                    item["timed_media"] = json!(true);
-                    item["can_be_saved"] = json!(false);
-                }
-                item
-            })
-            .collect();
-        let mut results = Vec::with_capacity(ordered_slots.len());
-        for slot in ordered_slots {
-            let (idx, is_ext) = slot?;
-            if is_ext {
-                results.push(ext_results[idx].clone());
-            } else {
-                results.push(enc_results[idx].clone());
-            }
-        }
-        Ok(json!({
-            "chat_id": super::arguments::lifted(id),
-            "secret_chat_id": id,
-            "count": results.len(),
-            "results": results,
-        }))
     }
 
     pub(super) async fn save_media_to_disk(
@@ -502,14 +330,33 @@ impl SecretRuntime {
                     );
                 }
                 let filename = match name_override {
-                    Some(custom) if !custom.trim().is_empty() => custom.trim().to_owned(),
+                    Some(custom) if !custom.trim().is_empty() => {
+                        super::super::history::meta::sanitize_incoming_filename(custom)
+                            .context("file_name must be a safe filename without path separators")?
+                    }
                     _ => external_document_filename(id, message, &document),
                 };
-                let target = export::output(&self.state, path(args, "destination"), &filename)?;
-                ensure!(
-                    !crate::secret::plain_file(&target)?,
-                    "Secret-chat media destination already exists"
-                );
+                let dest = path(args, "destination");
+                let mut target = export::output(&self.state, dest, &filename)?;
+                if dest.is_some_and(Path::is_dir) && crate::secret::plain_file(&target)? {
+                    let mut attempt = 0u32;
+                    while crate::secret::plain_file(&target)? {
+                        let suffix = if attempt == 0 {
+                            message.to_string()
+                        } else {
+                            format!("{message}-{attempt}")
+                        };
+                        let unique =
+                            super::super::history::meta::disambiguate_filename(&filename, &suffix);
+                        target = export::output(&self.state, dest, &unique)?;
+                        attempt += 1;
+                    }
+                } else {
+                    ensure!(
+                        !crate::secret::plain_file(&target)?,
+                        "Secret-chat media destination already exists"
+                    );
+                }
                 let saved = self
                     .manager
                     .save_external_document(id, &document, &target, maximum)
@@ -562,31 +409,97 @@ impl SecretRuntime {
         let to = chat_id(args, "to_chat_id")?;
         let message_id = required_int(args, "message_id")?;
         let reply_to = integer(args, "reply_to_message_id")?;
-        let caption = args["caption"].as_str().unwrap_or_default();
-        let stored = self.history.stored_media(from, message_id, true)?;
+        let raw_caption = args["caption"].as_str().unwrap_or_default();
+        let caption_entities = args
+            .get("caption_entities")
+            .filter(|v| !v.is_null())
+            .or_else(|| args.get("entities"));
+        let (caption, parsed_entities) = super::arguments::format_message(
+            raw_caption,
+            args["parse_mode"].as_str(),
+            caption_entities,
+        )?;
+        let grouped_id = integer(args, "grouped_id")?;
+        let silent = args["silent"].as_bool().unwrap_or(false);
+        let no_webpage = args["no_webpage"].as_bool().unwrap_or(false);
+        let ttl_opt = integer(args, "self_destruct_seconds")?
+            .or(integer(args, "ttl")?)
+            .filter(|&v| v > 0)
+            .map(i32::try_from)
+            .transpose()?;
+        let status = self.status(to)?;
+        let effective_ttl = ttl_opt.unwrap_or(status.ttl);
+        let negotiated_layer = status.capability_layer;
+        let stored = match self.history.stored_media(from, message_id, true) {
+            Ok(found) => found,
+            Err(history_err) => self
+                .pending_stored_media(from, message_id, true)?
+                .map(|(s, _)| s)
+                .ok_or(history_err)?,
+        };
         let kind = stored.kind_label().unwrap_or("document");
+        let entities = if caption.is_empty()
+            || negotiated_layer < 45
+            || matches!(kind, "sticker" | "video_note")
+        {
+            None
+        } else {
+            parsed_entities
+        };
         match stored {
             StoredSecretMedia::Encrypted(reference) => {
                 let sent_id = self
                     .manager
-                    .forward_file(to, &reference, caption, reply_to)
+                    .forward_file_with_options(
+                        to,
+                        &reference,
+                        numera_grammers_secret_chat::manager::ForwardFileOptions {
+                            caption: caption.clone(),
+                            entities: entities.clone(),
+                            reply_to,
+                            grouped_id,
+                            ttl: ttl_opt,
+                            silent,
+                            no_webpage,
+                        },
+                    )
                     .await?;
-                Ok(self.sent_result(super::calls::send::SentMessageRecord {
-                    id: to,
-                    random_id: sent_id,
-                    text: caption,
-                    media_kind: Some(kind),
-                    reply_to,
-                    entities: None,
-                    grouped_id: None,
-                }))
+                if effective_ttl == 0 {
+                    Ok(self.sent_result(super::calls::send::SentMessageRecord {
+                        id: to,
+                        random_id: sent_id,
+                        text: &caption,
+                        media_kind: Some(kind),
+                        reply_to,
+                        entities: entities.as_deref(),
+                        grouped_id,
+                        negotiated_layer,
+                    }))
+                } else {
+                    Ok(json!({
+                        "chat_id": to,
+                        "message_id": sent_id,
+                        "message_id_str": sent_id.to_string(),
+                        "type": kind,
+                        "ttl_seconds": effective_ttl,
+                    }))
+                }
             }
             StoredSecretMedia::ExternalDocument(document) => {
                 let sent_id = self
                     .manager
-                    .send_external_document(to, document.clone(), reply_to)
+                    .send_external_document_with_options(
+                        to,
+                        document.clone(),
+                        numera_grammers_secret_chat::manager::InlineMediaOptions {
+                            reply_to,
+                            ttl: ttl_opt,
+                            silent,
+                            grouped_id,
+                        },
+                    )
                     .await?;
-                Ok(self.record_external_sent(to, sent_id, &document, reply_to))
+                Ok(self.record_external_sent(to, sent_id, &document, reply_to, effective_ttl))
             }
         }
     }
@@ -594,12 +507,29 @@ impl SecretRuntime {
     pub(super) async fn send_external_document(&self, id: i32, args: &Value) -> Result<Value> {
         let document = parse_external_document_args(args, &self.history)?;
         let reply_to = integer(args, "reply_to_message_id")?;
-        self.status(id)?;
+        let grouped_id = integer(args, "grouped_id")?;
+        let silent = args["silent"].as_bool().unwrap_or(false);
+        let ttl_opt = integer(args, "self_destruct_seconds")?
+            .or(integer(args, "ttl")?)
+            .filter(|&v| v > 0)
+            .map(i32::try_from)
+            .transpose()?;
+        let status = self.status(id)?;
+        let effective_ttl = ttl_opt.unwrap_or(status.ttl);
         let sent_id = self
             .manager
-            .send_external_document(id, document.clone(), reply_to)
+            .send_external_document_with_options(
+                id,
+                document.clone(),
+                numera_grammers_secret_chat::manager::InlineMediaOptions {
+                    reply_to,
+                    ttl: ttl_opt,
+                    silent,
+                    grouped_id,
+                },
+            )
             .await?;
-        Ok(self.record_external_sent(id, sent_id, &document, reply_to))
+        Ok(self.record_external_sent(id, sent_id, &document, reply_to, effective_ttl))
     }
 
     fn record_external_sent(
@@ -608,6 +538,7 @@ impl SecretRuntime {
         random_id: i64,
         document: &types::DecryptedMessageMediaExternalDocument,
         reply_to: Option<i64>,
+        effective_ttl: i32,
     ) -> Value {
         let kind = document_kind(&document.attributes);
         let mut result = json!({
@@ -622,7 +553,7 @@ impl SecretRuntime {
             result["reply_to_message_id_str"] = json!(reply_id.to_string());
         }
         let saved = (|| -> Result<()> {
-            if self.manager.status(id)?.ttl == 0 {
+            if effective_ttl == 0 {
                 let mut row = row_with_kind(random_id, true, "", 0, Some(kind));
                 row["has_encrypted_file"] = json!(false);
                 row["can_download"] = json!(true);
@@ -650,51 +581,5 @@ impl SecretRuntime {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use numera_grammers_secret_chat::media::{MediaKind, Metadata};
-
-    #[test]
-    fn capacity_error_reports_limit_not_paused_and_protected_mode_explained() {
-        let cap = map_media_error(SecretError::Capacity, 4096, false).to_string();
-        assert!(cap.contains("4096"));
-        assert!(cap.contains("max_bytes"));
-        assert!(!cap.to_ascii_lowercase().contains("paused"));
-
-        let protected = map_media_error(SecretError::Paused, 4096, true).to_string();
-        assert!(protected.contains("protected mode"));
-    }
-
-    #[test]
-    fn outgoing_media_kind_resolves_photo_video_animation_and_document() {
-        let mut opts = SendFileOptions {
-            kind: Some(MediaKind::Photo),
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_outgoing_media_kind(Path::new("pic.png"), &opts),
-            Some("photo")
-        );
-
-        opts.kind = Some(MediaKind::Animation);
-        opts.metadata = Metadata {
-            duration: Some(4),
-            ..Default::default()
-        };
-        assert_eq!(opts.metadata.validate(MediaKind::Animation).ok(), Some(()));
-        assert_eq!(
-            resolve_outgoing_media_kind(Path::new("clip.mp4"), &opts),
-            Some("animation")
-        );
-
-        opts.kind = None;
-        assert_eq!(
-            resolve_outgoing_media_kind(Path::new("movie.mp4"), &opts),
-            Some("video")
-        );
-        assert_eq!(
-            resolve_outgoing_media_kind(Path::new("report.pdf"), &opts),
-            Some("document")
-        );
-    }
-}
+#[path = "../../../tests/unit/secret_external_inline.rs"]
+mod tests;

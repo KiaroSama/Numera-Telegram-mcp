@@ -62,7 +62,7 @@ fn prepare_env_key_rename(
     label_for(key)?;
     label_for(target)?;
     let metadata = guard.path.symlink_metadata()?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || crate::fs_private::is_reparse_or_symlink(&metadata) {
         bail!("Refusing to rename nonregular account configuration");
     }
     let (bytes, _) = read_bytes(&guard.path)?;
@@ -199,7 +199,7 @@ fn rewrite_env_locked(
     }
     if path
         .symlink_metadata()
-        .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
+        .is_ok_and(|m| !m.is_file() || crate::fs_private::is_reparse_or_symlink(&m))
     {
         bail!("Refusing to replace nonregular account configuration");
     }

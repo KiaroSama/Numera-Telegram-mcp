@@ -47,7 +47,7 @@ pub fn row_identity(row: &Value) -> Option<String> {
                 .checked_sub(id()?)
                 .map(|id| id.to_string())
         }
-        "dialog" => marked_peer(&row["peer"]),
+        "dialog" | "savedDialog" | "monoForumDialog" => marked_peer(&row["peer"]),
         "message" | "messageService" => marked_peer(&row["peer_id"]),
         _ => None,
     }
