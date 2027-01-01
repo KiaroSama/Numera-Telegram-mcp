@@ -157,4 +157,98 @@ async fn completion_uses_peer_display_name() {
         .await
         .unwrap();
     assert_eq!(result["records"][0]["completed_by"], "Example Reader");
+
+    let basic = json!({"_":"chat","id":42,"title":"Basic Group"});
+    let channel = json!({"_":"channel","id":"42","title":"Channel"});
+    let actor_cases = [
+        (
+            json!({"_":"peerChannel","channel_id":"42"}),
+            json!([basic.clone(), channel.clone()]),
+            Some("Channel"),
+        ),
+        (
+            json!({"_":"peerChannel","channel_id":42}),
+            json!([channel.clone(), basic.clone()]),
+            Some("Channel"),
+        ),
+        (
+            json!({"_":"peerChat","chat_id":"42"}),
+            json!([channel.clone(), basic.clone()]),
+            Some("Basic Group"),
+        ),
+        (
+            json!({"_":"peerChat","chat_id":42}),
+            json!([basic.clone(), channel.clone()]),
+            Some("Basic Group"),
+        ),
+        (
+            json!({"_":"peerChannel","channel_id":"42"}),
+            json!([basic.clone()]),
+            None,
+        ),
+        (
+            json!({"_":"peerChat","chat_id":42}),
+            json!([channel.clone()]),
+            None,
+        ),
+        (
+            json!({"_":"peerUser","user_id":42}),
+            json!([basic.clone(), channel.clone()]),
+            Some("Example Reader"),
+        ),
+        (
+            json!({"_":"peerUser","user_id":"43"}),
+            json!([basic.clone(), channel.clone()]),
+            None,
+        ),
+        (
+            json!({"_":"unknownPeer","channel_id":42}),
+            json!([channel.clone()]),
+            None,
+        ),
+        (
+            json!({"_":"peerChat","chat_id":0}),
+            json!([{"_":"chat","id":0,"title":"Invalid"}]),
+            None,
+        ),
+        (
+            json!({"_":"peerChannel"}),
+            json!([{"_":"channel","title":"Invalid"}]),
+            None,
+        ),
+        (
+            json!({"_":"peerChannel","channel_id":"42"}),
+            json!([{"_":"unknownRow","id":42,"title":"Invalid"}]),
+            None,
+        ),
+        (
+            json!({"_":"peerChannel","channel_id":"42"}),
+            json!([{"_":"communityForbidden","id":42,"title":"Unavailable Channel"}]),
+            Some("Unavailable Channel"),
+        ),
+        (
+            json!({"_":"peerChat","chat_id":"42"}),
+            json!([{"_":"chatForbidden","id":"42","title":"Unavailable Group"}]),
+            Some("Unavailable Group"),
+        ),
+    ];
+    for (peer, chats, expected) in actor_cases {
+        let mut response = checklist();
+        response["messages"][0]["media"]["completions"][0]["completed_by"] = peer.clone();
+        response["chats"] = chats;
+        response["users"] = json!([{"_":"user","id":"42","first_name":"Example","last_name":"Reader"}]);
+        let m = Mock::new().respond("channels.getMessages", response);
+        let result = run(&m, "get_checklist", json!({"chat_id":7,"message_id":20}))
+            .await
+            .unwrap();
+        assert_eq!(result["records"][0]["completed_by"], json!(expected));
+        assert_eq!(result["records"][0]["completed_by_peer"], peer);
+        assert_eq!(result["records"][0]["completed_at"], 123);
+        assert_eq!(result["records"][0]["done"], true);
+        assert_eq!(result["records"][1]["done"], false);
+        assert_eq!(result["done_count"], 1);
+        assert_eq!(result["task_count"], 2);
+        assert_eq!(m.count("channels.getMessages"), 1);
+        assert_eq!(m.all().len(), 1);
+    }
 }
