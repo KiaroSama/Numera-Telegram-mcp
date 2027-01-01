@@ -69,6 +69,28 @@ pub(super) fn map_media_error(
     }
 }
 
+pub(super) fn save_maximum(args: &Value) -> Result<usize> {
+    let maximum = match integer(args, "max_bytes")? {
+        Some(raw) => usize::try_from(raw)?,
+        None => MAX_BYTES,
+    };
+    ensure!(
+        (1..=MAX_BYTES).contains(&maximum),
+        "Secret media byte budget must be between 1 byte and 64 MiB"
+    );
+    Ok(maximum)
+}
+
+pub(super) fn check_encrypted_save_limit(
+    reference: &numera_grammers_secret_chat::media::MediaReference,
+    maximum: usize,
+) -> Result<()> {
+    if reference.size()? > maximum as u64 {
+        return Err(map_media_error(SecretError::Capacity, maximum, true));
+    }
+    Ok(())
+}
+
 pub(super) fn parse_external_document_args(
     args: &Value,
     history: &crate::secret::history::SecretHistory,
@@ -129,7 +151,7 @@ impl SecretRuntime {
                 .is_none()
             {
                 let (saved, _) = self
-                    .write_media(reference, message.random_id, Some(&folder), None)
+                    .write_media(reference, message.random_id, Some(&folder), None, MAX_BYTES)
                     .await
                     .map_err(|_| {
                         tracing::warn!(
@@ -294,6 +316,7 @@ impl SecretRuntime {
         let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
         let _ = method;
         let name_override = args["file_name"].as_str().filter(|s| !s.is_empty());
+        let maximum = save_maximum(args)?;
         let (stored, ttl) = match self.history.stored_media_with_ttl(id, message, honour) {
             Ok(found) => found,
             Err(history_err) => self
@@ -308,22 +331,12 @@ impl SecretRuntime {
                         message,
                         path(args, "destination"),
                         name_override,
+                        maximum,
                     )
                     .await?;
                 (saved_path, durable, "encrypted")
             }
             StoredSecretMedia::ExternalDocument(document) => {
-                let maximum = match integer(args, "max_bytes")? {
-                    Some(raw) => {
-                        let parsed = usize::try_from(raw)?;
-                        ensure!(
-                            (1..=MAX_BYTES).contains(&parsed),
-                            "Secret media byte budget must be between 1 byte and 64 MiB"
-                        );
-                        parsed
-                    }
-                    None => MAX_BYTES,
-                };
                 if (document.size as u64) > maximum as u64 {
                     bail!(
                         "Secret media exceeds max_bytes ({maximum} bytes); increase max_bytes and retry"

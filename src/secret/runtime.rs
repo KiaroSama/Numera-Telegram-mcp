@@ -265,7 +265,10 @@ impl SecretRuntime {
         destination: Option<&Path>,
     ) -> Result<PathBuf> {
         let reference = self.history.media(chat_id, id)?;
-        Ok(self.write_media(&reference, id, destination, None).await?.0)
+        Ok(self
+            .write_media(&reference, id, destination, None, MAX_BYTES)
+            .await?
+            .0)
     }
 
     async fn write_media(
@@ -274,14 +277,16 @@ impl SecretRuntime {
         id: i64,
         destination: Option<&Path>,
         file_name_override: Option<&str>,
+        maximum: usize,
     ) -> Result<(PathBuf, bool)> {
+        external::check_encrypted_save_limit(reference, maximum)?;
         let bytes = Zeroizing::new(
             scope_secret_progress(
                 None,
-                self.manager.receive_file_with_limit(reference, MAX_BYTES),
+                self.manager.receive_file_with_limit(reference, maximum),
             )
             .await
-            .map_err(|error| external::map_media_error(error, MAX_BYTES, true))?,
+            .map_err(|error| external::map_media_error(error, maximum, true))?,
         );
         let media = {
             use grammers_tl_types::Deserializable;
