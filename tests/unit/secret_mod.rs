@@ -68,6 +68,62 @@ fn received_media(
 }
 
 #[test]
+fn history_rejects_unknown_or_contradictory_media_timers_without_rewriting_receipts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hist = SecretHistory::open(tmp.path(), "acc", &BTreeMap::new()).unwrap();
+    let reference = sample_media_ref(10, 501);
+    let ordinary = json!({"message_id": 100, "date": "2026-01-12T00:00:00Z"});
+    hist.append(10, ordinary, Some(&reference)).unwrap();
+    assert_eq!(hist.media(10, 100).unwrap().file_id, 501);
+    let timed = history::row(101, false, "", 15, true);
+    hist.append(10, timed, Some(&reference)).unwrap();
+    assert!(hist.media(10, 101).is_err());
+    let registry = tmp.path().join("acc.media.v1.json");
+    let original = fs::read(&registry).unwrap();
+    let recorded: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(recorded["10"]["100"]["ttl"], 0);
+    assert_eq!(recorded["10"]["101"]["ttl"], 15);
+
+    for flags in [
+        json!({"self_destructs_after_seconds": -1}),
+        json!({"self_destructs_after_seconds": "15"}),
+        json!({"self_destructs_after_seconds": null}),
+        json!({"can_be_saved": false}),
+        json!({"timed_media": true}),
+        json!({"can_be_saved": true, "self_destructs_after_seconds": 15}),
+        json!({"timed_media": false, "self_destructs_after_seconds": 15}),
+        json!({"expired": true}),
+        json!({"expires_at": "2026-01-12T00:00:01Z"}),
+    ] {
+        let mut row = json!({"message_id": 102, "date": "2026-01-12T00:00:00Z"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(flags.as_object().unwrap().clone());
+        assert!(hist.append(10, row, Some(&reference)).is_err());
+        assert!(hist.media(10, 102).is_err());
+        assert_eq!(fs::read(&registry).unwrap(), original);
+    }
+
+    // The durable format always writes an explicit integer TTL. Missing or
+    // malformed fields must not be interpreted as ordinary unrestricted media.
+    for invalid in [None, Some(json!(null)), Some(json!(-1)), Some(json!("0"))] {
+        let mut fixture = recorded.clone();
+        let entry = fixture["10"]["100"].as_object_mut().unwrap();
+        if let Some(value) = invalid {
+            entry.insert("ttl".into(), value);
+        } else {
+            entry.remove("ttl");
+        }
+        let bytes = serde_json::to_vec(&fixture).unwrap();
+        write_atomic(&registry, &bytes, true).unwrap();
+        assert!(hist.media(10, 100).is_err());
+        assert_eq!(fs::read(&registry).unwrap(), bytes);
+    }
+    write_atomic(&registry, &original, true).unwrap();
+    assert_eq!(hist.media(10, 100).unwrap().file_id, 501);
+}
+
+#[test]
 fn history_received_media_captions_survive_restart_and_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let (state, files_dir) = test_state(&tmp);

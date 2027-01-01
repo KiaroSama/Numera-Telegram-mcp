@@ -31,6 +31,26 @@ pub struct SecretHistory {
     lock: Mutex<()>,
 }
 
+/// Media receipts may enter from older ordinary history rows with no timer
+/// fields, but persisted media records always carry an explicit integer TTL.
+fn checked_media_ttl(row: &Value, field: &str, allow_missing: bool) -> Result<u64> {
+    let ttl = match row.get(field) {
+        None if allow_missing => 0,
+        Some(value) => value.as_u64().context("Invalid secret-chat media timer")?,
+        None => anyhow::bail!("Missing secret-chat media timer"),
+    };
+    ensure!(ttl <= i32::MAX as u64, "Invalid secret-chat media timer");
+    ensure!(
+        row.get("can_be_saved")
+            .is_none_or(|v| v.as_bool() == Some(ttl == 0))
+            && row.get("timed_media").is_none_or(|v| v.as_bool() == Some(ttl > 0))
+            && row.get("expired").is_none_or(|v| v == false)
+            && row.get("expires_at").is_none_or(Value::is_null),
+        "Inconsistent or expired secret-chat media timer"
+    );
+    Ok(ttl)
+}
+
 impl SecretHistory {
     pub fn open(
         directory: &Path,
@@ -102,8 +122,8 @@ impl SecretHistory {
         media_entry: Option<&StoredSecretMedia>,
     ) -> Result<()> {
         let id = message_id(&row);
-        let ttl = row["self_destructs_after_seconds"].as_u64().unwrap_or(0);
         if let Some(media_entry) = media_entry {
+            let ttl = checked_media_ttl(&row, "self_destructs_after_seconds", true)?;
             let id = id.context("Secret-chat media entry needs a message ID")?;
             let mut media = load(&self.media)?;
             let records = media.entry(&key).or_insert_with(|| json!({}));
@@ -253,7 +273,7 @@ impl SecretHistory {
             .get(&key)
             .and_then(|rows| rows.get(message_id.to_string()))
             .context("No secret-chat media is saved for this message")?;
-        let ttl = record["ttl"].as_u64().unwrap_or(0);
+        let ttl = checked_media_ttl(record, "ttl", false)?;
         ensure!(
             !honour || ttl == 0,
             "This message arrived under a self-destruct timer"
