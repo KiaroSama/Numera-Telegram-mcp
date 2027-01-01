@@ -19,6 +19,31 @@ fn require_coord(args: &Value, key: &str, min: f64, max: f64) -> Result<f64> {
     Ok(val)
 }
 
+// Resolve all timer spellings before selecting the upload path. The concurrent
+// uploader deliberately has no per-message TTL override, so errors must not
+// be interpreted as an absent timer.
+const BATCH_TTL_KEYS: [&str; 4] = ["seconds", "ttl_seconds", "self_destruct_seconds", "ttl"];
+
+fn batch_ttl(item: &Value) -> Result<i64> {
+    let mut timer = None;
+    for key in BATCH_TTL_KEYS {
+        if let Some(value) = integer(item, key)? {
+            ensure!((0..=604800).contains(&value), "Invalid {key} TTL");
+            ensure!(
+                timer.is_none_or(|prior| prior == value),
+                "Conflicting batch TTL fields"
+            );
+            timer = Some(value);
+        }
+    }
+    Ok(timer.unwrap_or(0))
+}
+
+fn is_concurrent_batch_media(item: &Value) -> bool {
+    matches!(batch_ttl(item), Ok(0))
+        && item["file_path"].as_str().is_some_and(|s| !s.is_empty())
+}
+
 impl SecretRuntime {
     fn inline_media_options(
         args: &Value,
@@ -209,6 +234,11 @@ impl SecretRuntime {
             None => items.len() - start_index,
         };
         let end_index = start_index.saturating_add(max_items).min(items.len());
+        // Reject invalid or conflicting timer fields before sending any item in this chunk.
+        for (offset, item) in items[start_index..end_index].iter().enumerate() {
+            batch_ttl(item)
+                .with_context(|| format!("Invalid batch timer at item {}", start_index + offset))?;
+        }
         let stop_on_error = args["stop_on_error"].as_bool().unwrap_or(true);
         let group_media = args["group_media"].as_bool().unwrap_or(false);
         let shared_group = integer(args, "grouped_id")?.or_else(|| {
@@ -223,10 +253,17 @@ impl SecretRuntime {
         let mut index = start_index;
         while index < end_index {
             let mut item_args = items[index].clone();
+            let ttl = batch_ttl(&item_args)?;
             let Some(obj) = item_args.as_object_mut() else {
                 bail!("Batch item {index} must be an object");
             };
             obj.insert("chat_id".into(), json!(id));
+            for key in BATCH_TTL_KEYS {
+                obj.remove(key);
+            }
+            if ttl > 0 {
+                obj.insert("self_destruct_seconds".into(), json!(ttl));
+            }
             let kind = obj
                 .get("action")
                 .or_else(|| obj.get("type"))
@@ -256,7 +293,7 @@ impl SecretRuntime {
                 obj.insert("grouped_id".into(), json!(group));
             }
             // Fast path: coalesce contiguous non-timed `media` items via `send_files_batch_settled`.
-            if kind == "media" && self.is_concurrent_batch_media(&item_args) {
+            if kind == "media" && is_concurrent_batch_media(&item_args) {
                 let run_start = index;
                 let mut run_end = index + 1;
                 while run_end < end_index {
@@ -268,7 +305,7 @@ impl SecretRuntime {
                         .or_else(|| next_obj.get("type"))
                         .and_then(Value::as_str)
                         .unwrap_or("message");
-                    if next_kind == "media" && self.is_concurrent_batch_media(&items[run_end]) {
+                    if next_kind == "media" && is_concurrent_batch_media(&items[run_end]) {
                         run_end += 1;
                     } else {
                         break;
@@ -338,9 +375,7 @@ impl SecretRuntime {
                     }
                 }
             }
-            let is_timed = integer(&item_args, "seconds")?.unwrap_or(0) > 0
-                || integer(&item_args, "ttl_seconds")?.unwrap_or(0) > 0
-                || integer(&item_args, "self_destruct_seconds")?.unwrap_or(0) > 0;
+            let is_timed = ttl > 0;
             let outcome = match kind.as_str() {
                 "message" | "text" => {
                     let m = if is_timed {
@@ -403,16 +438,6 @@ impl SecretRuntime {
             out["grouped_id_str"] = json!(group.to_string());
         }
         Ok(out)
-    }
-
-    fn is_concurrent_batch_media(&self, item: &Value) -> bool {
-        integer(item, "self_destruct_seconds")
-            .ok()
-            .flatten()
-            .unwrap_or(0)
-            == 0
-            && integer(item, "seconds").ok().flatten().unwrap_or(0) == 0
-            && item["file_path"].as_str().is_some_and(|s| !s.is_empty())
     }
 
     async fn send_media_run_concurrent(
@@ -579,6 +604,29 @@ impl SecretRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_batch_media_never_enters_untimed_fast_path() {
+        for key in ["seconds", "ttl_seconds", "self_destruct_seconds", "ttl"] {
+            let mut item = json!({"action": "media", "file_path": "fixture.png"});
+            item[key] = json!(30);
+            assert_eq!(batch_ttl(&item).unwrap(), 30);
+            assert!(!is_concurrent_batch_media(&item));
+            for invalid in [json!(-1), json!(604801), json!(true), json!("bad")] {
+                item[key] = invalid;
+                assert!(batch_ttl(&item).is_err());
+                assert!(!is_concurrent_batch_media(&item));
+            }
+        }
+        let plain = json!({"action": "media", "file_path": "fixture.png"});
+        assert!(is_concurrent_batch_media(&plain));
+        assert_eq!(batch_ttl(&plain).unwrap(), 0);
+        let conflicting = json!({"seconds": 20, "ttl_seconds": 30, "file_path": "fixture.png"});
+        assert!(batch_ttl(&conflicting).is_err());
+        assert!(!is_concurrent_batch_media(&conflicting));
+        let matching = json!({"seconds": "30", "ttl_seconds": 30});
+        assert_eq!(batch_ttl(&matching).unwrap(), 30);
+    }
 
     #[test]
     fn validates_geo_coordinate_bounds() {
