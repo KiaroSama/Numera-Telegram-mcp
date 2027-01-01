@@ -12,6 +12,86 @@ async fn story_listing_never_marks_seen() {
     assert_eq!(r["marked_read"], false);
     assert_eq!(m.count("stories.readStories"), 0);
     assert_eq!(m.count("stories.incrementStoryViews"), 0);
+
+    for server_has_more in [false, true] {
+        for limit in [1_i32, 2, 3, 4] {
+            let page = json!({
+                "_": "stories.allStories",
+                "count": 45,
+                "has_more": server_has_more,
+                "state": "server-next",
+                "peer_stories": [
+                    {"peer":{"_":"peerUser","user_id":"7"},"max_read_id":1,"stories":[
+                        {"_":"storyItem","id":1},
+                        {"_":"storyItemSkipped","id":2}
+                    ]},
+                    {"peer":{"_":"peerUser","user_id":"8"},"max_read_id":0,"stories":[
+                        {"_":"storyItem","id":3}
+                    ]}
+                ]
+            });
+            let m = Mock::new()
+                .respond("stories.getAllStories", page.clone())
+                .respond("stories.getAllStories", page.clone());
+            let original = json!({"next":true,"hidden":true,"state":"original-page"});
+            let r = run(
+                &m,
+                "list_stories",
+                json!({"next":true,"hidden":true,"state":"original-page","limit":limit}),
+            )
+            .await
+            .unwrap();
+            let returned = limit.min(3);
+            assert_eq!(r["marked_read"], false);
+            assert_eq!(r["count"], 45);
+            assert_eq!(r["returned"], returned);
+            assert_eq!(r["omitted_from_server_page"], 3 - returned);
+            assert_eq!(r["truncated"], returned < 3);
+            let records = r["records"].as_array().unwrap();
+            assert_eq!(records.len(), returned as usize);
+            assert_eq!(records[0]["id"], 1);
+            assert_eq!(records[0]["seen_by_you"], true);
+            assert_eq!(records[0]["peer_id"]["user_id"], "7");
+            if returned >= 2 {
+                assert_eq!(records[1]["id"], 2);
+                assert_eq!(records[1]["state"], "not_fetched");
+                assert_eq!(records[1]["seen_by_you"], false);
+            }
+            if returned == 3 {
+                assert_eq!(records[2]["id"], 3);
+                assert_eq!(records[2]["peer_id"]["user_id"], "8");
+                assert_eq!(r["has_more"], server_has_more);
+                assert_eq!(r["state"], "server-next");
+                assert!(r.get("recovery").is_none());
+            } else {
+                assert_eq!(r["has_more"], true);
+                assert!(r["state"].is_null());
+                assert_eq!(r["continuation_available"], false);
+                assert_eq!(r["server_has_more"], server_has_more);
+                assert_eq!(r["server_state"], "server-next");
+                assert_eq!(r["recovery"]["tool"], "get_stories_feed");
+                assert_eq!(r["recovery"]["arguments"], original);
+                let feed = run(&m, "get_stories_feed", r["recovery"]["arguments"].clone())
+                    .await
+                    .unwrap();
+                assert_eq!(feed["feed"], page["peer_stories"]);
+                assert_eq!(feed["state"], "server-next");
+                assert_eq!(feed["has_more"], server_has_more);
+                assert_eq!(feed["marked_read"], false);
+                assert_eq!(
+                    m.all()[1],
+                    ("stories.getAllStories".to_string(), original.clone())
+                );
+            }
+            assert_eq!(m.request("stories.getAllStories"), original);
+            assert_eq!(
+                m.count("stories.getAllStories"),
+                if returned < 3 { 2 } else { 1 }
+            );
+            assert_eq!(m.count("stories.readStories"), 0);
+            assert_eq!(m.count("stories.incrementStoryViews"), 0);
+        }
+    }
 }
 
 #[tokio::test]
