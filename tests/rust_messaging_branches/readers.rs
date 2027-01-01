@@ -462,6 +462,78 @@ async fn sender_media_scans_preserve_media_classes_and_ignore_another_peer_or_to
         assert_eq!(result["messages"][0]["id"], 9);
         assert_eq!(result["scanned"], 2);
     }
+
+    // Poll-only searches use Telegram's native filter. The fake backend
+    // schema-encodes the request before returning the synthetic reply.
+    let mut poll = message(9, "");
+    poll["media"] = json!({"_":"messageMediaPoll","poll":{"_":"poll","id":"55","question":{"_":"textWithEntities","text":"Choose","entities":[]},"answers":[{"_":"pollAnswer","text":{"_":"textWithEntities","text":"A","entities":[]},"option":[1]},{"_":"pollAnswer","text":{"_":"textWithEntities","text":"B","entities":[]},"option":[2]}],"hash":"0"},"results":{"_":"pollResults","total_voters":0}});
+    poll["from_id"] = json!({"_":"peerUser","user_id":"9"});
+    let api = Api::new(vec![("messages.search", messages(vec![poll.clone()]))]);
+    let result = run(
+        &api,
+        "search_messages",
+        json!({"chat_id":7,"media_type":"polls","query":"","limit":2}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["messages"][0]["id"], 9);
+    let calls = api.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "messages.search");
+    assert_eq!(calls[0].1["filter"], json!({"_":"inputMessagesFilterPoll"}));
+    assert_eq!(calls[0].1["peer"]["user_id"], "7");
+    assert!(calls[0].1.get("from_id").is_none());
+
+    // Empty-query sender+media uses the existing bounded history matcher,
+    // and must not accept a poll from another peer/sender or a non-poll.
+    let mut wrong_peer = poll.clone();
+    wrong_peer["id"] = json!(12);
+    wrong_peer["peer_id"]["user_id"] = json!("8");
+    let mut wrong_sender = poll.clone();
+    wrong_sender["id"] = json!(11);
+    wrong_sender["from_id"]["user_id"] = json!("8");
+    let mut other_media = poll.clone();
+    other_media["id"] = json!(10);
+    other_media["media"] = json!({"_":"messageMediaDice","poll":{}});
+    let api = Api::new(vec![(
+        "messages.getHistory",
+        messages(vec![wrong_peer, wrong_sender, other_media, poll]),
+    )])
+    .identity(
+        json!(9),
+        json!({"_":"inputPeerUser","user_id":"9","access_hash":"14"}),
+    );
+    let result = run(
+        &api,
+        "search_messages",
+        json!({"chat_id":7,"from_user":9,"media_type":"polls","query":"","limit":2}),
+    )
+    .await
+    .unwrap();
+    let selected = result["messages"].as_array().unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0]["id"], 9);
+    assert_eq!(selected[0]["media"]["_"], "messageMediaPoll");
+    assert_eq!(selected[0]["from_id"]["user_id"], "9");
+    assert_eq!(result["scanned"], 4);
+    assert_eq!(result["scan_limit"], 2500);
+    let calls = api.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "messages.getHistory");
+    assert_eq!(calls[0].1["peer"]["user_id"], "7");
+
+    let api = Api::new(vec![]);
+    assert!(
+        run(
+            &api,
+            "search_messages",
+            json!({"chat_id":7,"media_type":"not-a-media-type","query":""}),
+        )
+        .await
+        .is_err()
+    );
+    assert!(api.calls().is_empty());
+    assert!(api.resolved.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
