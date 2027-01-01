@@ -62,6 +62,42 @@ fn items(values: &[String], first: i64) -> Vec<Value> {
         .map(|(i, s)| json!({"_":"todoItem","id":first+i as i64,"title":txt(s)}))
         .collect()
 }
+// Telegram's bare user, basic-chat and channel IDs can overlap. A
+// completion's Peer constructor selects its namespace, including send-as actors.
+fn completion_display_name(peer: &Value, peers: &Value) -> Option<String> {
+    let (key, table, constructors): (&str, &str, &[&str]) = match peer["_"].as_str()? {
+        "peerUser" => ("user_id", "users", &["user", "userEmpty"]),
+        "peerChat" => (
+            "chat_id",
+            "chats",
+            &["chat", "chatForbidden", "chatEmpty"],
+        ),
+        "peerChannel" => (
+            "channel_id",
+            "chats",
+            &["channel", "channelForbidden", "community", "communityForbidden"],
+        ),
+        _ => return None,
+    };
+    let target = positive(&peer[key]).ok()?;
+    let entity = peers[table].as_array()?.iter().find(|entity| {
+        entity["_"]
+            .as_str()
+            .is_some_and(|kind| constructors.contains(&kind))
+            && positive(&entity["id"]).ok() == Some(target)
+    })?;
+    if let Some(title) = entity["title"].as_str() {
+        Some(title.to_owned())
+    } else {
+        let name = [entity["first_name"].as_str(), entity["last_name"].as_str()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        (!name.is_empty()).then_some(name)
+    }
+}
+
 async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     if name == "send_checklist" {
         let title = a::text(args, "title")?;
@@ -84,7 +120,22 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     match name {
         "get_checklist" => {
             let completed = media["completions"].as_array().cloned().unwrap_or_default();
-            let rows:Vec<_>=list.iter().map(|v|{let c=completed.iter().find(|c|c["id"]==v["id"]);let who=c.map(|c|&c["completed_by"]);let resolved=who.and_then(|p|{let (key,table)=if p.get("user_id").is_some(){("user_id","users")}else if p.get("channel_id").is_some(){("channel_id","chats")}else{("chat_id","chats")};let target=id(&p[key]).ok()?;let e=peers[table].as_array()?.iter().find(|e|id(&e["id"]).ok()==Some(target))?;if let Some(title)=e["title"].as_str(){Some(title.to_owned())}else{let name=[e["first_name"].as_str(),e["last_name"].as_str()].into_iter().flatten().collect::<Vec<_>>().join(" ");(!name.is_empty()).then_some(name)}});json!({"id":v["id"],"text":v["title"]["text"],"done":c.is_some(),"completed_by":resolved,"completed_by_peer":who,"completed_at":c.map(|c|c["date"].clone())})}).collect();
+            let rows: Vec<_> = list
+                .iter()
+                .map(|v| {
+                    let completion = completed.iter().find(|c| c["id"] == v["id"]);
+                    let who = completion.map(|c| &c["completed_by"]);
+                    let resolved = who.and_then(|p| completion_display_name(p, &peers));
+                    json!({
+                        "id": v["id"],
+                        "text": v["title"]["text"],
+                        "done": completion.is_some(),
+                        "completed_by": resolved,
+                        "completed_by_peer": who,
+                        "completed_at": completion.map(|c| c["date"].clone())
+                    })
+                })
+                .collect();
             Ok(
                 json!({"records":rows,"title":todo["title"]["text"],"message_id":mid,"others_can_add":todo["others_can_append"].as_bool().unwrap_or(false),"others_can_complete":todo["others_can_complete"].as_bool().unwrap_or(false),"done_count":completed.len(),"task_count":rows.len()}),
             )
