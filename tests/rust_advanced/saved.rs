@@ -360,3 +360,110 @@ async fn combined_sticker_catalogue_includes_custom_emoji_sets() {
     assert_eq!(m.count("messages.getAllStickers"), 1);
     assert_eq!(m.count("messages.getEmojiStickers"), 1);
 }
+
+fn gif_page(ids: &[&str], next: Value, cache_time: i64) -> Value {
+    let results: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"id":id,"title":format!("GIF {id}"),"type":"gif","document":{"access_hash":"synthetic-not-public"}}))
+        .collect();
+    let mut page = json!({"query_id":"17","cache_time":cache_time,"results":results});
+    if !next.is_null() {
+        page["next_offset"] = next;
+    }
+    page
+}
+
+fn gif_mock(key: Option<&str>) -> Mock {
+    let mut m = key.map_or_else(Mock::new, |k| Mock::new().cached(k));
+    m.peer = json!({"_":"inputPeerUser","user_id":"7","access_hash":"99"});
+    m
+}
+
+#[tokio::test]
+async fn gif_search_drains_local_page_before_advancing_upstream_offset() {
+    let m = gif_mock(Some("gif-pagination-one"))
+        .respond("messages.getInlineBotResults", gif_page(&["A", "B", "C", "D"], json!("server-next"), 60))
+        .respond("messages.getInlineBotResults", gif_page(&["E"], Value::Null, 60));
+    let first = run(&m, "get_gif_search", json!({"query":"cat","account":"Main","limit":2})).await.unwrap();
+    assert_eq!(first["records"].as_array().unwrap().len(), 2);
+    assert!(first["records"][0]["gif_id"].as_str().unwrap().ends_with(":17:A"));
+    assert!(first["records"][1]["gif_id"].as_str().unwrap().ends_with(":17:B"));
+    let cursor = first["next_offset"].as_str().unwrap();
+    assert!(cursor.len() > 64);
+    assert!(!first.to_string().contains("access_hash"));
+    let second = run(&m, "get_gif_search", json!({"query":"cat","account":"main","limit":1,"offset":cursor})).await.unwrap();
+    assert_eq!(second["expires_at"], first["expires_at"]);
+    assert_eq!(second["records"][0]["index"], 0);
+    assert!(second["records"][0]["gif_id"].as_str().unwrap().ends_with(":17:C"));
+    let third = run(&m, "get_gif_search", json!({"query":"cat","account":"main","limit":3,"offset":second["next_offset"]})).await.unwrap();
+    assert_eq!(third["records"].as_array().unwrap().len(), 1);
+    assert!(third["records"][0]["gif_id"].as_str().unwrap().ends_with(":17:D"));
+    assert_eq!(third["next_offset"], "server-next");
+    assert_eq!(third["expires_at"], first["expires_at"]);
+    assert_eq!(m.count("messages.getInlineBotResults"), 1);
+    let fourth = run(&m, "get_gif_search", json!({"query":"cat","account":"main","limit":3,"offset":third["next_offset"]})).await.unwrap();
+    assert!(fourth["records"][0]["gif_id"].as_str().unwrap().ends_with(":17:E"));
+    assert!(fourth["next_offset"].is_null());
+    assert_eq!(m.count("messages.getInlineBotResults"), 2);
+    assert_eq!(m.all().last().unwrap().1["offset"], "server-next");
+}
+
+#[tokio::test(start_paused = true)]
+async fn gif_local_cursor_refuses_wrong_scope_and_expiry_without_rpc() {
+    let m = gif_mock(Some("gif-pagination-expiry"))
+        .respond("messages.getInlineBotResults", gif_page(&["A", "B", "C"], Value::Null, 1));
+    let first = run(&m, "get_gif_search", json!({"query":"cat","account":"main","limit":1})).await.unwrap();
+    let cursor = first["next_offset"].as_str().unwrap();
+    for (query, account) in [("dog", "main"), ("cat", "other")] {
+        assert!(run(&m, "get_gif_search", json!({"query":query,"account":account,"offset":cursor})).await.is_err());
+    }
+    for other in [gif_mock(Some("gif-pagination-other")), gif_mock(None)] {
+        assert!(run(&other, "get_gif_search", json!({"query":"cat","account":"main","offset":cursor})).await.is_err());
+        assert!(other.all().is_empty());
+    }
+    let last = run(&m, "get_gif_search", json!({"query":"cat","account":"main","limit":2,"offset":cursor})).await.unwrap();
+    assert_eq!(last["records"].as_array().unwrap().len(), 2);
+    assert!(last["next_offset"].is_null());
+    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    assert!(run(&m, "get_gif_search", json!({"query":"cat","account":"main","offset":cursor})).await.is_err());
+    assert!(run(&m, "get_gif_search", json!({"query":"cat","account":"main","offset":"x".repeat(65)})).await.is_err());
+    assert_eq!(m.count("messages.getInlineBotResults"), 1);
+}
+
+#[tokio::test]
+async fn gif_search_never_discards_unretainable_remainders_or_changes_raw_offsets() {
+    for (key, cache_time) in [(None, 60), (Some("gif-pagination-zero"), 0)] {
+        let m = gif_mock(key)
+            .respond("messages.getInlineBotResults", gif_page(&["A", "B"], json!("raw-next"), cache_time))
+            .respond("messages.getInlineBotResults", gif_page(&["A", "B"], json!("raw-next"), cache_time));
+        assert!(run(&m, "get_gif_search", json!({"query":"cat","limit":1})).await.is_err());
+        let intact = run(&m, "get_gif_search", json!({"query":"cat","limit":2,"offset":"legacy"})).await.unwrap();
+        assert_eq!(intact["records"].as_array().unwrap().len(), 2);
+        assert_eq!(intact["next_offset"], "raw-next");
+        assert_eq!(m.all().last().unwrap().1["offset"], "legacy");
+    }
+}
+
+#[tokio::test]
+async fn gif_continuation_storage_is_bounded_without_retaining_raw_results() {
+    let huge = "x".repeat(256 * 1024 + 1);
+    let mut oversized = gif_page(&["A", "B"], Value::Null, 60);
+    oversized["results"][1]["title"] = json!(huge);
+    let m = gif_mock(Some("gif-pagination-bounds"))
+        .respond("messages.getInlineBotResults", oversized);
+    assert!(run(&m, "get_gif_search", json!({"query":"cat","limit":1})).await.is_err());
+    let mut m = gif_mock(Some("gif-pagination-eviction"));
+    for _ in 0..65 {
+        m = m.respond("messages.getInlineBotResults", gif_page(&["A", "B"], Value::Null, 60));
+    }
+    let mut offsets = Vec::new();
+    for _ in 0..65 {
+        let first = run(&m, "get_gif_search", json!({"query":"cat","limit":1})).await.unwrap();
+        offsets.push(first["next_offset"].clone());
+    }
+    assert!(run(&m, "get_gif_search", json!({"query":"cat","offset":offsets[0]})).await.is_err());
+    let latest = run(&m, "get_gif_search", json!({"query":"cat","offset":offsets[64]})).await.unwrap();
+    assert_eq!(latest["records"].as_array().unwrap().len(), 1);
+    assert!(!latest.to_string().contains("access_hash"));
+    assert_eq!(m.count("messages.getInlineBotResults"), 65);
+}

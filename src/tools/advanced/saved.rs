@@ -1,7 +1,14 @@
 use super::common::*;
 use crate::{args as a, backend::Telegram};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::VecDeque,
+    sync::{LazyLock, Mutex},
+    time::Duration,
+};
+use tokio::time::Instant;
 
 pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result<Value>> {
     if !matches!(
@@ -181,18 +188,213 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
         _=>bail!("Unknown saved-media operation"),
     }
 }
+// Telegram's inline bot offset is at most 64 bytes; local continuations
+// occupy a separate namespace and never leave this process.
+const GIF_UPSTREAM_OFFSET_BYTES: usize = 64;
+const GIF_LOCAL_PREFIX: &str = "numera-gif-page-v1:";
+const GIF_STORE_ENTRIES: usize = 64;
+const GIF_REMAINDER_ROWS: usize = 128;
+const GIF_REMAINDER_BYTES: usize = 256 * 1024;
+const GIF_CURSOR_TTL: u64 = 900;
+
+#[derive(Clone)]
+struct GifRemainder {
+    scope: String,
+    rows: Vec<Value>,
+    next_offset: Value,
+    expires_at: i64,
+    deadline: Instant,
+}
+struct GifCursor {
+    token: String,
+    page: GifRemainder,
+}
+static GIF_CURSORS: LazyLock<Mutex<VecDeque<GifCursor>>> = LazyLock::new(Default::default);
+
+fn gif_scope(api: &dyn Telegram, account: &str, query: &str) -> Option<String> {
+    let key = api.cache_key().filter(|key| !key.is_empty())?;
+    // Only the fixed-sized scope digest is retained, not account/search strings.
+    let mut hash = Sha256::new();
+    for value in [key.as_str(), account, query] {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value.as_bytes());
+    }
+    Some(crate::lowercase_hex(&hash.finalize()))
+}
+fn gif_cursor_live(page: &GifRemainder) -> bool {
+    page.deadline > Instant::now() && page.expires_at > crate::time::now_unix_seconds()
+}
+fn gif_save(page: GifRemainder) -> Result<String> {
+    ensure!(
+        gif_cursor_live(&page)
+            && page.rows.len() <= GIF_REMAINDER_ROWS
+            && serde_json::to_vec(&page.rows)?.len() <= GIF_REMAINDER_BYTES,
+        "GIF page remainder cannot be retained; search again with a larger limit"
+    );
+    let mut store = GIF_CURSORS
+        .lock()
+        .map_err(|_| anyhow::anyhow!("GIF continuation store unavailable"))?;
+    store.retain(|entry| gif_cursor_live(&entry.page));
+    let token = format!(
+        "{GIF_LOCAL_PREFIX}{:032x}{:032x}",
+        rand::random::<u128>(),
+        rand::random::<u128>()
+    );
+    ensure!(
+        !store.iter().any(|entry| entry.token == token),
+        "GIF continuation unavailable; search again"
+    );
+    if store.len() >= GIF_STORE_ENTRIES {
+        store.pop_front();
+    }
+    store.push_back(GifCursor {
+        token: token.clone(),
+        page,
+    });
+    Ok(token)
+}
+fn gif_load(token: &str, scope: Option<&str>) -> Result<GifRemainder> {
+    ensure!(
+        token.strip_prefix(GIF_LOCAL_PREFIX).is_some_and(|value| {
+            value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+        }),
+        "Invalid GIF continuation; search again"
+    );
+    let scope =
+        scope.context("GIF continuation requires the original account/session; search again")?;
+    let mut store = GIF_CURSORS
+        .lock()
+        .map_err(|_| anyhow::anyhow!("GIF continuation store unavailable"))?;
+    store.retain(|entry| gif_cursor_live(&entry.page));
+    store
+        .iter()
+        .find(|entry| entry.token == token && entry.page.scope == scope)
+        .map(|entry| entry.page.clone())
+        .context("Unknown, expired or wrong-scope GIF continuation; search again")
+}
+
+fn gif_page(rows: Vec<Value>, next_offset: Value, expires_at: i64) -> Value {
+    let rows: Vec<_> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut row)| {
+            row["index"] = json!(index);
+            row
+        })
+        .collect();
+    json!({"records":rows,"next_offset":next_offset,"expires_at":expires_at})
+}
+fn gif_continue(mut page: GifRemainder, limit: usize) -> Result<Value> {
+    ensure!(
+        gif_cursor_live(&page),
+        "Expired GIF continuation; search again"
+    );
+    let remaining = page.rows.split_off(limit.min(page.rows.len()));
+    let records = std::mem::replace(&mut page.rows, remaining);
+    let expires_at = page.expires_at;
+    let offset = if page.rows.is_empty() {
+        page.next_offset
+    } else {
+        json!(gif_save(page)?)
+    };
+    Ok(gif_page(records, offset, expires_at))
+}
+async fn gif_search(api: &dyn Telegram, account: &str, args: &Value) -> Result<Value> {
+    let limit = a::limit(args, "limit", 10, 50)? as usize;
+    let text = a::text(args, "query")?;
+    let offset = string(args, "offset", "")?;
+    let scope = gif_scope(api, account, text);
+    if offset.len() > GIF_UPSTREAM_OFFSET_BYTES {
+        return gif_continue(gif_load(offset, scope.as_deref())?, limit);
+    }
+    let bot = user(&api.resolve_peer(&json!("gif")).await?)?;
+    let result = api
+        .invoke(
+            "messages.getInlineBotResults",
+            json!({"bot":bot,"peer":{"_":"inputPeerSelf"},"query":text,"offset":offset}),
+        )
+        .await?;
+    let query = id(&result["query_id"])?;
+    let cache_time = result["cache_time"].as_i64().unwrap_or(0);
+    let expires_at = crate::time::now_unix_seconds()
+        .checked_add(cache_time)
+        .context("Invalid GIF result expiry; search again")?;
+    let next_offset = result["next_offset"].clone();
+    ensure!(
+        next_offset.is_null()
+            || next_offset
+                .as_str()
+                .is_some_and(|value| value.len() <= GIF_UPSTREAM_OFFSET_BYTES),
+        "Invalid Telegram GIF offset; search again"
+    );
+    let results = result["results"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let project = |r: &Value| {
+        json!({"gif_id":format!("gif:{account}:{expires_at}:{query}:{}",r["id"].as_str().unwrap_or("")),"title":r["title"],"type":r["type"]})
+    };
+    // Preserve the previous no-remainder result, including a raw next_offset
+    // or null and a zero cache time. Never retain such a result locally.
+    if results.len() <= limit {
+        return Ok(gif_page(
+            results.iter().map(project).collect(),
+            next_offset,
+            expires_at,
+        ));
+    }
+    let scope = scope
+        .filter(|before| gif_scope(api, account, text).as_ref() == Some(before))
+        .context("GIF page exceeds the requested limit without a stable session; search again with a larger limit")?;
+    ensure!(
+        cache_time > 0 && results.len() - limit <= GIF_REMAINDER_ROWS,
+        "GIF page remainder cannot be retained; search again with a larger limit"
+    );
+    // Store only the same projected scalar fields returned to the caller, never
+    // raw BotInlineResult objects, document attributes, access hashes or chats.
+    ensure!(
+        results[limit..].iter().all(|r| ["id", "title", "type"]
+            .iter()
+            .all(|k| r[*k].is_null() || r[*k].is_string())),
+        "GIF page contains invalid result fields; search again"
+    );
+    let mut rows = Vec::with_capacity(results.len() - limit);
+    let mut byte_count = 0usize;
+    for row in &results[limit..] {
+        let size = ["id", "title", "type"]
+            .iter()
+            .map(|key| row[*key].as_str().map_or(0, str::len))
+            .try_fold(account.len(), usize::checked_add)
+            .context("GIF page remainder is too large; search again with a larger limit")?;
+        byte_count = byte_count
+            .checked_add(size)
+            .context("GIF page remainder is too large; search again with a larger limit")?;
+        ensure!(
+            byte_count <= GIF_REMAINDER_BYTES,
+            "GIF page remainder is too large; search again with a larger limit"
+        );
+        rows.push(project(row));
+    }
+    let page = GifRemainder {
+        scope,
+        rows,
+        next_offset,
+        expires_at,
+        deadline: Instant::now()
+            + Duration::from_secs((cache_time as u64).min(GIF_CURSOR_TTL)),
+    };
+    let next = gif_save(page)?;
+    Ok(gif_page(
+        results[..limit].iter().map(project).collect(),
+        json!(next),
+        expires_at,
+    ))
+}
+
 async fn gif(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     let account = string(args, "account", "default")?.to_lowercase();
     if name == "get_gif_search" {
-        let n = a::limit(args, "limit", 10, 50)?;
-        let bot = user(&api.resolve_peer(&json!("gif")).await?)?;
-        let result=api.invoke("messages.getInlineBotResults",json!({"bot":bot,"peer":{"_":"inputPeerSelf"},"query":a::text(args,"query")?,"offset":string(args,"offset","")?})).await?;
-        let query = id(&result["query_id"])?;
-        let expires = crate::time::now_unix_seconds() + result["cache_time"].as_i64().unwrap_or(0);
-        let rows:Vec<_>=result["results"].as_array().into_iter().flatten().take(n as usize).enumerate().map(|(i,r)|json!({"index":i,"gif_id":format!("gif:{account}:{expires}:{query}:{}",r["id"].as_str().unwrap_or("")),"title":r["title"],"type":r["type"]})).collect();
-        return Ok(
-            json!({"records":rows,"next_offset":result["next_offset"],"expires_at":expires}),
-        );
+        return gif_search(api, &account, args).await;
     }
     let raw = a::text(args, "gif_id")?;
     let parts: Vec<_> = raw.splitn(5, ':').collect();
