@@ -125,6 +125,8 @@ The server has 423 native tools: 376 cloud tools, including stories feed (`list_
 
 `view_video` returns sampled frames with an optional local Whisper transcript. The stdio bridge reconnects after owner restart or session expiry. If the owner may have executed a mutation but its reply was lost, inspect the result before retrying.
 
+For feed-wide `list_stories` (without `chat_id`), `returned`, `omitted_from_server_page`, and `truncated` describe the local limit on the current server page. When truncated, `has_more` is true but `state` is null and `continuation_available` is false: the diagnostic `server_state` and `server_has_more` describe the full server page, not the returned subset. Re-fetch the complete page with `get_stories_feed` using `recovery.arguments` before advancing with the state returned by that call. A complete feed page retains the original `state` and `has_more`.
+
 Fetching content and marking it read are separate operations. The server returns integers that JavaScript cannot represent exactly as decimal strings. Message entity offsets use UTF-16. File tools stay within configured roots.
 
 ### Owner approvals

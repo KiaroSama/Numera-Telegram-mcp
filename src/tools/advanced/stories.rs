@@ -81,15 +81,17 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
         let mut req = json!({});
         copy_optional(args, &mut req, &["next", "hidden", "state"]);
         let limit = a::limit(args, "limit", 50, 100)? as usize;
-        let result = api.invoke("stories.getAllStories", req).await?;
+        let result = api.invoke("stories.getAllStories", req.clone()).await?;
         let mut records = Vec::new();
+        let mut page_total = 0;
         for peer_group in result["peer_stories"].as_array().into_iter().flatten() {
             let max = peer_group["max_read_id"].as_i64().unwrap_or(0);
             let peer_id = &peer_group["peer"];
-            for story in peer_group["stories"].as_array().into_iter().flatten() {
-                if records.len() >= limit {
-                    break;
-                }
+            let Some(stories) = peer_group["stories"].as_array() else {
+                continue;
+            };
+            page_total += stories.len();
+            for story in stories.iter().take(limit.saturating_sub(records.len())) {
                 let mut item = describe(story, max);
                 if !peer_id.is_null() {
                     item["peer_id"] = peer_id.clone();
@@ -97,13 +99,32 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
                 records.push(item);
             }
         }
-        return Ok(json!({
+        let returned = records.len();
+        let omitted = page_total - returned;
+        let mut response = json!({
             "records": records,
             "count": result["count"],
             "has_more": result["has_more"],
             "state": result["state"],
+            "returned": returned,
+            "omitted_from_server_page": omitted,
+            "truncated": omitted != 0,
             "marked_read": false
-        }));
+        });
+        if omitted != 0 {
+            // The server cursor advances past the entire page, not just these records.
+            response["has_more"] = json!(true);
+            response["state"] = Value::Null;
+            response["continuation_available"] = json!(false);
+            response["server_has_more"] = result["has_more"].clone();
+            response["server_state"] = result["state"].clone();
+            response["recovery"] = json!({
+                "tool": "get_stories_feed",
+                "arguments": req,
+                "instruction": "Re-fetch the untruncated page with these original arguments; use its returned state only after consuming that page. server_state is not a safe continuation cursor for this truncated list."
+            });
+        }
+        return Ok(response);
     }
     if name == "get_stories_feed" {
         let mut req = json!({"hidden": a::boolean(args, "hidden", false)?});
