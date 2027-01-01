@@ -1,10 +1,10 @@
 //! Concurrent batch saving for incoming secret-chat encrypted media and
 //! cloud `ExternalDocument` attachments using `save_files_concurrent_settled`.
 use super::{
-    MAX_BYTES, SecretRuntime,
-    arguments::{integer, path},
+    SecretRuntime,
+    arguments::path,
     export,
-    external::map_media_error,
+    external::{check_encrypted_save_limit, map_media_error, save_maximum},
 };
 use crate::secret::history::{StoredSecretMedia, external::external_document_filename};
 use anyhow::{Context, Result, ensure};
@@ -20,6 +20,22 @@ fn reserve_key(p: &Path) -> String {
     }
 }
 
+enum SaveSlot {
+    Encrypted(usize),
+    External(usize),
+    Rejected(Value),
+}
+
+impl SaveSlot {
+    fn resolve(self, encrypted: &[Value], external: &[Value]) -> Value {
+        match self {
+            Self::Encrypted(idx) => encrypted[idx].clone(),
+            Self::External(idx) => external[idx].clone(),
+            Self::Rejected(item) => item,
+        }
+    }
+}
+
 impl SecretRuntime {
     pub(super) async fn save_media_concurrent(&self, id: i32, args: &Value) -> Result<Value> {
         let raw_ids = args["message_ids"]
@@ -30,11 +46,12 @@ impl SecretRuntime {
             "message_ids must contain between 1 and 50 entries"
         );
         let honour = args["honour_sender_restriction"].as_bool().unwrap_or(false);
+        let maximum = save_maximum(args)?;
         let dest = path(args, "destination");
         let mut pairs = Vec::with_capacity(raw_ids.len());
         let mut meta = Vec::with_capacity(raw_ids.len());
         let mut ext_items = Vec::new();
-        let mut ordered_slots: Vec<Result<(usize, bool)>> = Vec::with_capacity(raw_ids.len());
+        let mut ordered_slots = Vec::with_capacity(raw_ids.len());
         let mut seen_ids = HashSet::with_capacity(raw_ids.len());
         let mut reserved = HashSet::with_capacity(raw_ids.len());
         for raw in raw_ids {
@@ -53,6 +70,15 @@ impl SecretRuntime {
             };
             match stored {
                 StoredSecretMedia::Encrypted(reference) => {
+                    if let Err(error) = check_encrypted_save_limit(&reference, maximum) {
+                        ordered_slots.push(SaveSlot::Rejected(json!({
+                            "message_id": msg_id,
+                            "message_id_str": msg_id.to_string(),
+                            "saved": false,
+                            "error": error.to_string(),
+                        })));
+                        continue;
+                    }
                     let media = {
                         use grammers_tl_types::Deserializable;
                         numera_grammers_secret_chat::enums::DecryptedMessageMedia::from_bytes(
@@ -85,7 +111,7 @@ impl SecretRuntime {
                     let slot_idx = pairs.len();
                     pairs.push((reference, target));
                     meta.push((msg_id, ttl));
-                    ordered_slots.push(Ok((slot_idx, false)));
+                    ordered_slots.push(SaveSlot::Encrypted(slot_idx));
                 }
                 StoredSecretMedia::ExternalDocument(document) => {
                     let fname = external_document_filename(id, msg_id, &document);
@@ -107,21 +133,10 @@ impl SecretRuntime {
                     reserved.insert(reserve_key(&target));
                     let slot_idx = ext_items.len();
                     ext_items.push((document, target, msg_id, ttl));
-                    ordered_slots.push(Ok((slot_idx, true)));
+                    ordered_slots.push(SaveSlot::External(slot_idx));
                 }
             }
         }
-        let maximum = match integer(args, "max_bytes")? {
-            Some(raw) => {
-                let parsed = usize::try_from(raw)?;
-                ensure!(
-                    (1..=MAX_BYTES).contains(&parsed),
-                    "Secret media byte budget must be between 1 byte and 64 MiB"
-                );
-                parsed
-            }
-            None => MAX_BYTES,
-        };
         let strip_watermark = args["strip_watermark"].as_bool().unwrap_or(false);
         let saved_encrypted = if pairs.is_empty() {
             Vec::new()
@@ -222,12 +237,7 @@ impl SecretRuntime {
         let mut saved_count = 0usize;
         let mut failed_count = 0usize;
         for slot in ordered_slots {
-            let (idx, is_ext) = slot?;
-            let item = if is_ext {
-                ext_results[idx].clone()
-            } else {
-                enc_results[idx].clone()
-            };
+            let item = slot.resolve(&enc_results, &ext_results);
             if item["saved"] == true {
                 saved_count += 1;
             } else {
@@ -243,5 +253,37 @@ impl SecretRuntime {
             "failed_count": failed_count,
             "results": results,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capped_batch_slots_preserve_order_after_preflight_failure() {
+        let enc_results = [
+            json!({"message_id": 1, "saved": true}),
+            json!({"message_id": 4, "saved": true}),
+        ];
+        let ext_results = [json!({"message_id": 3, "saved": true})];
+        let slots = [
+            SaveSlot::Encrypted(0),
+            SaveSlot::Rejected(json!({"message_id": 2, "saved": false})),
+            SaveSlot::External(0),
+            SaveSlot::Encrypted(1),
+        ];
+        let rows: Vec<_> = slots
+            .into_iter()
+            .map(|slot| slot.resolve(&enc_results, &ext_results))
+            .collect();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row["message_id"].as_i64().unwrap())
+                .collect::<Vec<_>>(),
+            [1, 2, 3, 4]
+        );
+        assert_eq!(rows.iter().filter(|row| row["saved"] == true).count(), 3);
+        assert_eq!(rows[1]["saved"], false);
     }
 }
