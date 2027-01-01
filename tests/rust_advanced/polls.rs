@@ -187,13 +187,154 @@ async fn anonymous_poll_does_not_fetch_voter_identities() {
 #[tokio::test]
 async fn minimal_poll_results_are_refetched() {
     let mut msg = message(poll());
-    msg["messages"][0]["media"]["results"]["min"] = json!(true);
-    let m=Mock::new().respond("channels.getMessages",msg).respond("messages.getPollResults",json!({"updates":[{"results":{"results":[{"option":[241,2],"chosen":true,"voters":2}],"total_voters":2}}]}));
+    let original = &mut msg["messages"][0]["media"]["results"];
+    original["min"] = json!(true);
+    original["results"][0]["chosen"] = json!(false);
+    let full = |id: Value, total: i64| {
+        json!({
+            "_":"updateMessagePoll","poll_id":id,"peer":null,"msg_id":null,
+            "results":{"_":"pollResults","min":false,"total_voters":total,
+                "results":[{"_":"pollAnswerVoters","option":[241,2],"chosen":true,"voters":total}]}
+        })
+    };
+    let bound = |mut update: Value, peer: Value, mid: Value| {
+        update["peer"] = peer;
+        update["msg_id"] = mid;
+        update
+    };
+    let batch = |updates: Value| {
+        json!({"_":"updates","updates":updates,"users":[],"chats":[],"date":1,"seq":1})
+    };
+    let matching = bound(
+        full(json!(12), 2),
+        json!({"_":"peerChannel","channel_id":7}),
+        json!(20),
+    );
+    let wrong_namespace = bound(
+        full(json!("12"), 99),
+        json!({"_":"peerChat","chat_id":7}),
+        json!(20),
+    );
+    let wrong_message = bound(
+        full(json!("12"), 66),
+        json!({"_":"peerChannel","channel_id":"7"}),
+        json!(21),
+    );
+    let incomplete_binding = bound(
+        full(json!("12"), 88),
+        json!({"_":"peerChannel","channel_id":7}),
+        Value::Null,
+    );
+    let mut wrong_update_type = full(json!("12"), 77);
+    wrong_update_type["_"] = json!("updateReadMessagesContents");
+    let mut minimal = full(json!("12"), 55);
+    minimal["results"]["min"] = json!(true);
+    let mut wrong_results_type = full(json!("12"), 44);
+    wrong_results_type["results"]["_"] = json!("messages.votesList");
+    let mut no_tallies = full(json!("12"), 6);
+    no_tallies["results"]["results"] = Value::Null;
+    let mut invalid_poll_id = full(Value::Null, 33);
+    invalid_poll_id["poll_id"] = json!("not an id");
+    for (fresh, total, chosen) in [
+        (batch(json!([full(json!(13), 9), matching])), 2, true),
+        (
+            json!({"_":"updateShort","update":matching,"date":1}),
+            2,
+            true,
+        ),
+        (batch(json!([wrong_namespace, matching])), 2, true),
+        (batch(json!([wrong_message, matching])), 2, true),
+        (batch(json!([full(json!(13), 9)])), 4, false),
+        (batch(json!([full(json!("12"), 5)])), 5, true),
+        (batch(json!([wrong_update_type, matching])), 2, true),
+        (batch(json!([no_tallies])), 6, false),
+        (batch(json!([incomplete_binding, matching])), 2, true),
+        (batch(json!([minimal, matching])), 2, true),
+        (batch(json!([wrong_results_type, matching])), 2, true),
+        (batch(json!([invalid_poll_id, matching])), 2, true),
+        (
+            json!({"_":"updatesCombined","updates":[matching],"users":[],"chats":[],
+                "date":1,"seq_start":1,"seq":1}),
+            2,
+            true,
+        ),
+        (json!({"updates":[matching]}), 4, false),
+    ] {
+        let m = Mock::new()
+            .respond("channels.getMessages", msg.clone())
+            .respond("messages.getPollResults", fresh);
+        let r = run(&m, "get_poll_results", json!({"chat_id":7,"message_id":20}))
+            .await
+            .unwrap();
+        assert_eq!(m.request("messages.getPollResults")["poll_hash"], "0");
+        assert_eq!(m.request("messages.getPollResults")["msg_id"], 20);
+        assert_eq!(m.count("channels.getMessages"), 1);
+        assert_eq!(m.count("messages.getPollResults"), 1);
+        assert_eq!(m.all().len(), 2);
+        assert_eq!(r["total_voters"], total);
+        assert_eq!(r["options"][1]["chosen_by_this_account"], chosen);
+    }
+
+    // The original poll must also have a parseable ID; matching two missing or
+    // malformed IDs cannot constitute an identity.
+    let mut no_id = msg.clone();
+    no_id["messages"][0]["media"]["poll"]["id"] = Value::Null;
+    let m = Mock::new()
+        .respond("channels.getMessages", no_id)
+        .respond("messages.getPollResults", batch(json!([full(Value::Null, 9)])));
     let r = run(&m, "get_poll_results", json!({"chat_id":7,"message_id":20}))
         .await
         .unwrap();
-    assert_eq!(m.request("messages.getPollResults")["poll_hash"], "0");
-    assert_eq!(r["options"][1]["chosen_by_this_account"], true);
+    assert_eq!(r["total_voters"], 4);
+    assert_eq!(r["your_votes"], json!([]));
+    assert_eq!(m.all().len(), 2);
+
+    // Non-channel peers and Self also require the exact peer constructor and
+    // identifier; Self reuses the message validated by its existing lookup.
+    for (input, peer, self_lookup) in [
+        (
+            json!({"_":"inputPeerChat","chat_id":"7"}),
+            json!({"_":"peerChat","chat_id":7}),
+            false,
+        ),
+        (
+            json!({"_":"inputPeerUser","user_id":"7","access_hash":"99"}),
+            json!({"_":"peerUser","user_id":7}),
+            false,
+        ),
+        (
+            json!({"_":"inputPeerSelf"}),
+            json!({"_":"peerUser","user_id":7}),
+            true,
+        ),
+    ] {
+        let mut direct = msg.clone();
+        direct["messages"][0]["peer_id"] = peer.clone();
+        let bound_result = bound(full(json!("12"), 2), peer, json!(20));
+        let other_peer = bound(
+            full(json!("12"), 99),
+            json!({"_":"peerChannel","channel_id":7}),
+            json!(20),
+        );
+        let fresh = batch(json!([other_peer, bound_result]));
+        let mut m = Mock::new()
+            .respond("messages.getMessages", direct)
+            .respond("messages.getPollResults", fresh);
+        m.peer = input;
+        if self_lookup {
+            m = m.respond("users.getUsers", json!([{"_":"user","id":"7"}]));
+        }
+        let r = run(&m, "get_poll_results", json!({"chat_id":7,"message_id":20}))
+            .await
+            .unwrap();
+        assert_eq!(r["total_voters"], 2);
+        assert_eq!(r["your_votes"], json!([1]));
+        assert_eq!(m.count("messages.getMessages"), 1);
+        assert_eq!(m.count("messages.getPollResults"), 1);
+        let lookup_count = if self_lookup { 1 } else { 0 };
+        assert_eq!(m.count("users.getUsers"), lookup_count);
+        assert_eq!(m.all().len(), 2 + lookup_count);
+    }
 }
 
 #[tokio::test]

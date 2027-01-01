@@ -330,6 +330,65 @@ async fn create(api: &dyn Telegram, args: &Value) -> Result<Value> {
         response, &random_id,
     ))
 }
+// A poll update can arrive alongside unrelated updates, including polls whose
+// option bytes happen to overlap. Match the protocol identity before consuming it.
+fn poll_peer_matches(requested: &Value, message: &Value, peer: &Value) -> bool {
+    let (expected, kind, field) = match requested["_"].as_str() {
+        Some("inputPeerChannel") => (requested, "peerChannel", "channel_id"),
+        Some("inputPeerChat") => (requested, "peerChat", "chat_id"),
+        Some("inputPeerUser") => (requested, "peerUser", "user_id"),
+        // message() has already validated the concrete account peer for Self.
+        Some("inputPeerSelf") if message["peer_id"]["_"] == "peerUser" => {
+            (&message["peer_id"], "peerUser", "user_id")
+        }
+        _ => return false,
+    };
+    peer["_"] == kind
+        && positive(&expected[field])
+            .ok()
+            .is_some_and(|n| positive(&peer[field]).ok() == Some(n))
+}
+
+fn refreshed_poll_results<'a>(
+    response: &'a Value,
+    poll: &Value,
+    requested: &Value,
+    message: &Value,
+    message_id: i64,
+) -> Option<&'a Value> {
+    let poll_id = id(&poll["id"]).ok()?;
+    let updates: &[Value] = match response["_"].as_str()? {
+        "updates" | "updatesCombined" => response["updates"].as_array()?,
+        "updateShort" => std::slice::from_ref(response.get("update")?),
+        _ => return None,
+    };
+    updates.iter().find_map(|update| {
+        if update["_"] != "updateMessagePoll" || id(&update["poll_id"]).ok() != Some(poll_id) {
+            return None;
+        }
+        let peer = &update["peer"];
+        let mid = &update["msg_id"];
+        // Both fields share one TL flag. The decoder emits null when that flag
+        // is absent; if either is supplied, require the complete matching pair.
+        match (peer.is_null(), mid.is_null()) {
+            (true, true) => {}
+            (false, false)
+                if id(mid).ok() == Some(message_id)
+                    && poll_peer_matches(requested, message, peer) => {}
+            _ => return None,
+        }
+        let results = update.get("results")?;
+        // A non-minimal PollResults can legitimately omit its tally vector.
+        if results["_"] != "pollResults"
+            || !matches!(results.get("min"), None | Some(Value::Bool(false)))
+            || !(results["results"].is_null() || results["results"].is_array())
+        {
+            return None;
+        }
+        Some(results)
+    })
+}
+
 async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     let added_option = if name == "add_poll_option" {
         let text = parsed(a::text(args, "text")?, args)?;
@@ -366,10 +425,7 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
                 json!({"peer":p,"msg_id":mid,"poll_hash":"0"}),
             )
             .await?;
-        if let Some(r) = fresh["updates"].as_array().and_then(|v| {
-            v.iter()
-                .find_map(|v| v.get("results").filter(|r| r["results"].is_array()))
-        }) {
+        if let Some(r) = refreshed_poll_results(&fresh, poll, &p, &msg, mid) {
             full_results = r.clone();
         }
     }
