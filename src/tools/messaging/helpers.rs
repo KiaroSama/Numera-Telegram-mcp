@@ -559,6 +559,7 @@ pub fn media_filter(a: &Value) -> Result<Value> {
         "gifs" => "inputMessagesFilterGif",
         "geo" => "inputMessagesFilterGeo",
         "contacts" => "inputMessagesFilterContacts",
+        "polls" => "inputMessagesFilterPoll",
         "phone_calls" => "inputMessagesFilterPhoneCalls",
         "chat_photos" => "inputMessagesFilterChatPhotos",
         "pinned" => "inputMessagesFilterPinned",

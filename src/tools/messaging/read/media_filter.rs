@@ -169,6 +169,7 @@ fn matches_media(message: &Value, kind: &str) -> bool {
             Some("messageMediaGeo" | "messageMediaGeoLive" | "messageMediaVenue")
         ),
         "contacts" => media["_"] == "messageMediaContact",
+        "polls" => media["_"] == "messageMediaPoll",
         "phone_calls" => message["action"]["_"] == "messageActionPhoneCall",
         "chat_photos" => matches!(
             message["action"]["_"].as_str(),
