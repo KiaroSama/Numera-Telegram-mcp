@@ -8814,7 +8814,7 @@
   },
   {
     "name": "get_message_reactions",
-    "description": "Get the list of reactions on a message, one page at a time.\n\nArgs:\n    chat_id: The chat ID or username\n    message_id: The message ID to get reactions from\n    limit: How many reactors this page returns in total, across every emoji\n        (default 50, max 200). It is not a per-emoji limit.\n    offset: The `next_offset` from a previous call, to continue where it\n        stopped. Omitted starts at the newest reactor; a page answering with\n        `next_offset: null` was the last one.",
+    "description": "Get the list of reactions on a message, one page at a time.\n\nArgs:\n    chat_id: The chat ID or username\n    message_id: The message ID to get reactions from\n    limit: How many reactors this page returns in total (default 50, max 100).\n    emoji: Optional standard emoji reaction to filter on the server.\n    custom_emoji_id: Optional positive 64-bit custom emoji document ID\n        (integer or decimal string). Supply at most one reaction selector;\n        omit both (or use null) to list all reaction types. Paid reactions\n        are not supported as a filter.\n    offset: The `next_offset` from a previous call with the same reaction\n        filter, to continue where it stopped. Omitted starts at the newest\n        reactor; a page answering with `next_offset: null` was the last one.\n        Telegram enforces its existing channel anonymity restrictions.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8834,6 +8834,34 @@
         "limit": {
           "type": "integer",
           "default": 50
+        },
+        "emoji": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "custom_emoji_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "offset": {
           "anyOf": [
