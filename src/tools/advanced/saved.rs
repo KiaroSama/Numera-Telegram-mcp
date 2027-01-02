@@ -81,7 +81,13 @@ async fn reply_messages(api: &dyn Telegram, sid: i64) -> Result<Value> {
 async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     match name {
         "list_saved_dialogs"=>api.invoke("messages.getSavedDialogs",json!({"offset_date":0,"offset_id":0,"offset_peer":{"_":"inputPeerSelf"},"limit":a::limit(args,"limit",50,100)?,"hash":0})).await,
-        "get_saved_history"=>api.invoke("messages.getSavedHistory",json!({"peer":a::peer(api,args,"peer_id").await?,"offset_id":0,"offset_date":0,"add_offset":0,"limit":a::limit(args,"limit",30,100)?,"max_id":0,"min_id":0,"hash":0})).await,
+        "get_saved_history"=>{
+            let offset = match args.get("offset_id") {
+                None => 0,
+                Some(value) => value.as_i64().filter(|n| (0..=i64::from(i32::MAX)).contains(n)).ok_or_else(|| anyhow::anyhow!("offset_id must be an integer between 0 and 2147483647"))?,
+            };
+            api.invoke("messages.getSavedHistory",json!({"peer":a::peer(api,args,"peer_id").await?,"offset_id":offset,"offset_date":0,"add_offset":0,"limit":a::limit(args,"limit",30,100)?,"max_id":0,"min_id":0,"hash":0})).await
+        },
         "list_saved_tags"=>api.invoke("messages.getSavedReactionTags",json!({"hash":0})).await,
         "name_saved_tag"=>{let mut p=json!({"reaction":reaction(args,false)?});if let Some(title)=args.get("title").and_then(Value::as_str).filter(|s|!s.is_empty()){p["title"]=json!(title);}api.invoke("messages.updateSavedReactionTag",p).await},
         "list_quick_replies"=>replies(api).await,
