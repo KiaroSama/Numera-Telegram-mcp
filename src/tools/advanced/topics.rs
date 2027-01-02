@@ -43,6 +43,41 @@ async fn forum(api: &dyn Telegram, args: &Value, enabled: bool) -> Result<(Value
     }
     Ok((p, e.clone()))
 }
+fn topic_cursor(
+    topics: &[Value],
+    result: &Value,
+    peer: &Value,
+    requested: (i64, i64, i64),
+) -> Option<(i64, i64, i64)> {
+    let valid = |value: &Value| id(value).ok().filter(|n| (1..=i32::MAX as i64).contains(n));
+    let peer = crate::server::access::marked_peer(peer);
+    topics
+        .iter()
+        .rev()
+        .find_map(|topic| {
+            if topic["_"] != "forumTopic" {
+                return None;
+            }
+            let topic_id = valid(&topic["id"])?;
+            let message_id = valid(&topic["top_message"])?;
+            let date = if result["order_by_create_date"] == true {
+                valid(&topic["date"])
+            } else {
+                result["messages"].as_array()?.iter().find_map(|message| {
+                    if peer.is_some()
+                        && valid(&message["id"]) == Some(message_id)
+                        && crate::server::access::marked_peer(&message["peer_id"]) == peer
+                    {
+                        valid(&message["date"])
+                    } else {
+                        None
+                    }
+                })
+            }?;
+            Some((topic_id, message_id, date))
+        })
+        .filter(|cursor| *cursor != requested)
+}
 async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
     if name == "list_forum_topic_icons" {
         return api
@@ -127,18 +162,21 @@ async fn run(api: &dyn Telegram, name: &str, args: &Value) -> Result<Value> {
             }
             let mut result=api.invoke("messages.getForumTopics",params).await?;
             let topics=result["topics"].as_array().cloned().unwrap_or_default();
-            let last=topics.last();
-            let next_topic=last.and_then(|v|id(&v["id"]).ok());
-            let next_id=last.and_then(|v|id(&v["top_message"]).ok());
-            let next_date=if result["order_by_create_date"]==true{last.and_then(|v|id(&v["date"]).ok())}else{
-                result["messages"].as_array().and_then(|messages|messages.iter().find(|m|id(&m["id"]).ok()==next_id
-                    && crate::server::access::marked_peer(&m["peer_id"])==crate::server::access::marked_peer(&p)))
-                    .and_then(|m|id(&m["date"]).ok())
+            let next = topic_cursor(&topics, &result, &p, (offset, mid, date));
+            let (next_topic, next_id, next_date) = next.map_or((None, None, None), |(topic, id, date)| {
+                (Some(topic), Some(id), Some(date))
+            });
+            let cursor = next.map(|(topic,id,date)|json!({"offset_topic":topic,"offset_id":id,"offset_date":date}));
+            let note = if cursor.is_some() {
+                "Continue with all three cursor fields. A short page can have more results; a final nonempty page may require one empty confirmation page."
+            } else if topics.is_empty() {
+                "No topics returned."
+            } else {
+                "Telegram returned no advancing cursor; this page may be incomplete. Do not repeat the same cursor automatically."
             };
-            let cursor=next_topic.zip(next_id).zip(next_date).map(|((topic,id),date)|json!({"offset_topic":topic,"offset_id":id,"offset_date":date}));
             result["pagination"]=json!({"limit":n,"returned":topics.len(),"has_more":!topics.is_empty()&&result["count"].as_u64().is_none_or(|total|(topics.len()as u64)<total),
                 "next_offset_topic":next_topic,"next_offset_id":next_id,"next_offset_date":next_date,"next_cursor":cursor,
-                "note":"Continue with all three cursor fields. A short page can have more results; a final nonempty page may require one empty confirmation page."});
+                "note":note});
             Ok(result)
         }
         "enable_forum_topics"|"disable_forum_topics"=> {

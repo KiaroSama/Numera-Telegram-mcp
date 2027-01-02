@@ -129,7 +129,7 @@ async fn non_forum_refuses_topic_mutation() {
 async fn topic_list_caps_page_and_reports_continuation() {
     let m = Mock::new().forum().respond(
         "messages.getForumTopics",
-        json!({"topics":[{"id":3},{"id":4}],"top_icons":["9223372036854775807"]}),
+        json!({"order_by_create_date":true,"topics":[{"_":"forumTopic","id":3,"top_message":30,"date":300},{"_":"forumTopic","id":4,"top_message":40,"date":400}],"top_icons":["9223372036854775807"]}),
     );
     let r = run(
         &m,
@@ -145,4 +145,82 @@ async fn topic_list_caps_page_and_reports_continuation() {
     assert_eq!(request["closed"], false);
     assert_eq!(request["icon_emoji_id"], "9223372036854775807");
     assert_eq!(r["top_icons"], json!(["9223372036854775807"]));
+    let topic = json!({"_":"forumTopic","id":3,"top_message":30,"date":300});
+    let deleted = json!({"_":"forumTopicDeleted","id":4});
+    let incomplete = json!({"_":"forumTopic","id":5,"top_message":50});
+    let out_of_range = json!({"_":"forumTopic","id":6,"top_message":2147483648i64,"date":600});
+    let unknown = json!({"id":7,"top_message":70,"date":700});
+    for (order_by_create_date, expected_date) in [(true, 300), (false, 450)] {
+        let raw = json!({
+            "count":6,
+            "order_by_create_date":order_by_create_date,
+            "topics":[topic.clone(),incomplete.clone(),out_of_range.clone(),unknown.clone(),deleted.clone()],
+            "messages":[
+                {"_":"message","id":30,"date":999,"peer_id":{"_":"peerChannel","channel_id":"8"}},
+                {"_":"message","id":30,"date":450,"peer_id":{"_":"peerChannel","channel_id":"7"}}
+            ]
+        });
+        let cursor = json!({"offset_topic":3,"offset_id":30,"offset_date":expected_date});
+        let m = Mock::new().forum().respond("messages.getForumTopics", raw.clone());
+        let r = run(&m, "list_topics", json!({"chat_id":7,"limit":6}))
+            .await
+            .unwrap();
+        assert_eq!(r["topics"], raw["topics"]);
+        assert_eq!(r["pagination"]["returned"], 5);
+        assert_eq!(r["pagination"]["has_more"], true);
+        assert_eq!(r["pagination"]["next_cursor"], cursor);
+        assert_eq!(r["pagination"]["next_offset_topic"], 3);
+        assert_eq!(r["pagination"]["next_offset_id"], 30);
+        assert_eq!(r["pagination"]["next_offset_date"], expected_date);
+
+        let m = Mock::new().forum().respond("messages.getForumTopics", raw);
+        let r = run(
+            &m,
+            "list_topics",
+            json!({"chat_id":7,"limit":6,"offset_topic":3,"offset_id":30,"offset_date":expected_date}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r["pagination"]["has_more"], true);
+        assert!(r["pagination"]["next_cursor"].is_null());
+        assert!(r["pagination"]["next_offset_topic"].is_null());
+        assert!(r["pagination"]["next_offset_id"].is_null());
+        assert!(r["pagination"]["next_offset_date"].is_null());
+        assert!(
+            r["pagination"]["note"]
+                .as_str()
+                .unwrap()
+                .contains("no advancing cursor")
+        );
+    }
+
+    let raw = json!({"count":5,"topics":[deleted],"messages":[]});
+    let m = Mock::new().forum().respond("messages.getForumTopics", raw.clone());
+    let r = run(&m, "list_topics", json!({"chat_id":7,"limit":6}))
+        .await
+        .unwrap();
+    assert_eq!(r["topics"], raw["topics"]);
+    assert_eq!(r["pagination"]["has_more"], true);
+    assert!(r["pagination"]["next_cursor"].is_null());
+    assert!(r["pagination"]["next_offset_topic"].is_null());
+    assert!(
+        r["pagination"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("no advancing cursor")
+    );
+    for raw in [
+        json!({"count":0,"topics":[],"messages":[]}),
+        json!({"count":2,"topics":[topic.clone()],"messages":[{"_":"message","id":30,"date":999,"peer_id":{"_":"peerChannel","channel_id":"8"}}]}),
+    ] {
+        let empty = raw["topics"].as_array().unwrap().is_empty();
+        let m = Mock::new().forum().respond("messages.getForumTopics", raw);
+        let r = run(&m, "list_topics", json!({"chat_id":7,"limit":6}))
+            .await
+            .unwrap();
+        assert_eq!(r["pagination"]["has_more"], !empty);
+        assert!(r["pagination"]["next_cursor"].is_null());
+        assert!(r["pagination"]["next_offset_id"].is_null());
+        assert!(r["pagination"]["next_offset_date"].is_null());
+    }
 }
