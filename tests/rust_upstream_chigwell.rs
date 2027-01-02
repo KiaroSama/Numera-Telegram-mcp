@@ -374,4 +374,80 @@ async fn chigwell_tools_repeat_periods_and_when_online_constraints() {
     .unwrap();
     assert_eq!(comments_res["post_id"], 42);
     assert_eq!(comments_res["count"], 1);
+    assert_eq!(comments_res["has_more"], false);
+    assert_eq!(comments_res["total"], Value::Null);
+    assert_eq!(comments_res["next_offset_id"], Value::Null);
+
+    // Telegram's sliced result count is the total, not the page length.
+    let message = |id: i64| {
+        json!({"_":"message","id":id,"peer_id":{"_":"peerChannel","channel_id":"7"},"message":"Fixture"})
+    };
+    let slice = "messages.messagesSlice";
+    let channel = "messages.channelMessages";
+    for (kind, total, inexact, ids, offset, limit, has_more, next) in [
+        (channel, 5, false, vec![100, 90], 0, 20, true, Some(90)),
+        (slice, 2, false, vec![100, 90], 0, 2, false, None),
+        (slice, 5, false, vec![80], 90, 20, true, Some(80)),
+        (slice, 5, false, vec![], 80, 20, false, None),
+        (channel, 5, false, vec![90], 90, 20, false, None),
+        (channel, 2, true, vec![100, 90], 0, 20, true, Some(90)),
+        (slice, 5, false, vec![0], 0, 20, false, None),
+        (
+            slice,
+            5,
+            false,
+            vec![i64::from(i32::MAX) + 1],
+            0,
+            20,
+            false,
+            None,
+        ),
+        (slice, -1, false, vec![100], 0, 20, true, Some(100)),
+    ] {
+        let fixture = Fixture::with([(
+            "messages.getReplies",
+            json!({"_":kind,"count":total,"inexact":inexact,"messages":ids.iter().copied().map(message).collect::<Vec<_>>(),"chats":[],"users":[]}),
+        )]);
+        let result = tools::call(
+            &fixture,
+            "get_post_comments",
+            &json!({"chat_id":"7","message_id":42,"offset_id":offset,"limit":limit}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["_"], kind);
+        assert_eq!(result["count"], json!(ids.len()));
+        assert_eq!(result["total"], json!((total >= 0).then_some(total)));
+        assert_eq!(result["comments"], result["messages"]);
+        assert_eq!(result["has_more"], has_more);
+        assert_eq!(result["metadata"]["has_more"], has_more);
+        assert_eq!(result["next_offset_id"], json!(next));
+        let calls = fixture.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "messages.getReplies");
+        assert_eq!(calls[0].1["offset_id"], offset);
+        assert_eq!(calls[0].1["limit"], limit);
+    }
+
+    // A full typed list is terminal; a legacy untyped fixture keeps its
+    // original full-page heuristic.
+    for (kind, has_more, next) in [
+        (Some("messages.messages"), false, None),
+        (None, true, Some(100)),
+    ] {
+        let reply = json!({"_":kind,"messages":[message(100)],"chats":[],"users":[]});
+        let fixture = Fixture::with([("messages.getReplies", reply)]);
+        let result = tools::call(
+            &fixture,
+            "get_post_comments",
+            &json!({"chat_id":"7","message_id":42,"limit":1}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["count"], 1);
+        assert_eq!(result["total"], Value::Null);
+        assert_eq!(result["has_more"], has_more);
+        assert_eq!(result["next_offset_id"], json!(next));
+        assert_eq!(fixture.calls.lock().unwrap().len(), 1);
+    }
 }

@@ -620,13 +620,41 @@ async fn post_comments(api: &dyn Telegram, a: &Value) -> Result<Value> {
                 err
             }
         })?;
+    // Sliced Telegram responses report the total result count, not the page size.
+    let sliced = matches!(
+        raw["_"].as_str(),
+        Some("messages.channelMessages" | "messages.messagesSlice")
+    );
+    let total = raw["count"]
+        .as_i64()
+        .filter(|&n| sliced && (0..=i64::from(i32::MAX)).contains(&n));
+    let exact = raw["inexact"].is_null() || raw["inexact"] == false;
     let mut linked = projection::link_page(raw);
     let comments = linked["messages"].as_array().cloned().unwrap_or_default();
     let count = comments.len();
+    // offset_id pagination advances toward older IDs. Refuse a nonadvancing
+    // cursor rather than suggesting that the caller repeat the same page.
+    let cursor = comments
+        .last()
+        .and_then(|message| message["id"].as_i64())
+        .filter(|&id| (1..=i64::from(i32::MAX)).contains(&id))
+        .filter(|&id| offset_id == 0 || id < offset_id);
+    let has_more = if sliced {
+        // The total is not the number remaining on later pages. A valid
+        // continuation may produce an empty final page when position is unknown.
+        cursor.is_some()
+            && (offset_id != 0 || !exact || total.is_none_or(|n| n as u64 > count as u64))
+    } else if linked["_"] == "messages.messages" {
+        false
+    } else {
+        count >= limit as usize
+    };
     linked["post_id"] = json!(post_id);
     linked["comments"] = json!(comments);
     linked["count"] = json!(count);
-    linked["has_more"] = json!(count >= limit as usize);
+    linked["total"] = json!(total);
+    linked["has_more"] = json!(has_more);
+    linked["next_offset_id"] = json!(cursor.filter(|_| has_more));
     linked["untrusted_content"] = json!(true);
     Ok(linked)
 }
