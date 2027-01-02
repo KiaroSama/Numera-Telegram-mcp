@@ -453,6 +453,12 @@ list contains distinct entity kinds and leaves the original text and UTF-16 offs
 | `unpin_message` | `chat_id`, `message_id` | No |
 | `upload_file` | `file_path` | No |
 
+For `get_post_comments`, `count` is the returned page length; `total` is the
+Telegram-reported total for sliced responses (or null when unavailable). A
+non-null `next_offset_id` can be passed as `offset_id` to request older comments.
+When the absolute position is unknown or the server marks its count inexact,
+a continuation can return an empty final page. No automatic paging is performed.
+
 ### Visual
 
 | Tool | Required arguments | Read only |
