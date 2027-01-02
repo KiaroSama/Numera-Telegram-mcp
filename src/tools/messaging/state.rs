@@ -85,10 +85,42 @@ async fn set_ai_style(api: &dyn Telegram, a: &Value) -> Result<Value> {
     Ok(json!({"ok":ok,"chat_id":a["chat_id"],"cleared":clear && ok}))
 }
 
+fn reaction_filter(a: &Value) -> Result<Option<Value>> {
+    let emoji = a.get("emoji").filter(|v| !v.is_null());
+    let custom = a.get("custom_emoji_id").filter(|v| !v.is_null());
+    ensure!(
+        !(emoji.is_some() && custom.is_some()),
+        "Supply either emoji or custom_emoji_id, not both"
+    );
+    if let Some(emoji) = emoji {
+        let emoji = emoji
+            .as_str()
+            .filter(|value| !value.trim().is_empty() && value.len() <= 128)
+            .ok_or_else(|| anyhow::anyhow!("emoji must be a nonempty bounded string"))?;
+        return Ok(Some(json!({"_":"reactionEmoji","emoticon":emoji})));
+    }
+    if custom.is_some() {
+        let document_id = args::integer(a, "custom_emoji_id", 0)?;
+        ensure!(
+            document_id > 0,
+            "custom_emoji_id must be a positive 64-bit id"
+        );
+        return Ok(Some(
+            json!({"_":"reactionCustomEmoji","document_id":document_id.to_string()}),
+        ));
+    }
+    Ok(None)
+}
+
 async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
     if name == "list_calls" {
         return calls(api, a).await;
     }
+    let reaction = if name == "get_message_reactions" {
+        reaction_filter(a)?
+    } else {
+        None
+    };
     let p = args::peer(api, a, "chat_id").await?;
     let mid = if matches!(
         name,
@@ -138,6 +170,7 @@ async fn run(api: &dyn Telegram, name: &str, a: &Value) -> Result<Value> {
         "get_message_reactions"=>{
             let mut req=json!({"peer":p,"id":mid,"limit":args::limit(a,"limit",50,100)?});
             copy_optional(&mut req,a,&[("offset","offset")]);
+            if let Some(reaction)=reaction {req["reaction"]=reaction;}
             api.invoke("messages.getMessageReactionsList",req).await
         },
         "get_message_read_by"=>api.invoke("messages.getMessageReadParticipants",json!({"peer":p,"msg_id":mid})).await,

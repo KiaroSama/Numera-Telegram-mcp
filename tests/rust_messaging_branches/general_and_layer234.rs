@@ -19,6 +19,94 @@ fn row(id: i64, thread: Option<i64>) -> Value {
 }
 
 #[tokio::test]
+async fn message_reactions_filter_preserves_single_page_and_exact_reaction_type() {
+    let catalogue: Value =
+        serde_json::from_str(include_str!("../../resources/tool-catalogue.json")).unwrap();
+    let tool = catalogue
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "get_message_reactions")
+        .unwrap();
+    let schema = tool["inputSchema"].as_object().unwrap();
+    let peer = json!({"_":"inputPeerUser","user_id":"7","access_hash":"13"});
+    let page = json!({"_":"messages.messageReactionsList","count":1,"reactions":[],"chats":[],"users":[],"next_offset":"next:page"});
+    for (extra, reaction) in [
+        (json!({}), None),
+        (json!({"emoji":null,"custom_emoji_id":null}), None),
+        (
+            json!({"emoji":"👍","custom_emoji_id":null}),
+            Some(json!({"_":"reactionEmoji","emoticon":"👍"})),
+        ),
+        (
+            json!({"emoji":null,"custom_emoji_id":"9223372036854775807"}),
+            Some(json!({"_":"reactionCustomEmoji","document_id":"9223372036854775807"})),
+        ),
+        (
+            json!({"custom_emoji_id":5934007978150595964i64}),
+            Some(json!({"_":"reactionCustomEmoji","document_id":"5934007978150595964"})),
+        ),
+    ] {
+        let api = Api::new(vec![("messages.getMessageReactionsList", page.clone())]);
+        let mut args = json!({"chat_id":"fixture","message_id":4,"offset":"previous:page","limit":200});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        numera_telegram_mcp::server::validate_arguments(&mut args, schema).unwrap();
+        let result = tools::call(&api, "get_message_reactions", &args)
+            .await
+            .unwrap();
+        assert_eq!(result, page);
+        let mut expected = json!({"peer":peer,"id":4,"limit":100,"offset":"previous:page"});
+        if let Some(reaction) = reaction {
+            expected["reaction"] = reaction;
+        }
+        assert_eq!(
+            api.calls(),
+            vec![("messages.getMessageReactionsList".to_owned(), expected)]
+        );
+        assert_eq!(*api.resolved.lock().unwrap(), vec![json!("fixture")]);
+    }
+    let api = Api::new(vec![("messages.getMessageReactionsList", page.clone())]);
+    let mut args = json!({"chat_id":"fixture","message_id":4});
+    numera_telegram_mcp::server::validate_arguments(&mut args, schema).unwrap();
+    assert_eq!(
+        tools::call(&api, "get_message_reactions", &args)
+            .await
+            .unwrap(),
+        page
+    );
+    assert_eq!(api.calls()[0].1, json!({"peer":peer,"id":4,"limit":50}));
+
+    for extra in [
+        json!({"emoji":""}),
+        json!({"emoji":"  "}),
+        json!({"emoji":7}),
+        json!({"emoji":"👍".repeat(33)}),
+        json!({"emoji":"👍","custom_emoji_id":"1"}),
+        json!({"custom_emoji_id":0}),
+        json!({"custom_emoji_id":-1}),
+        json!({"custom_emoji_id":"9223372036854775808"}),
+        json!({"custom_emoji_id":[1]}),
+        json!({"custom_emoji_id":true}),
+        json!({"custom_emoji_id":"1.5"}),
+    ] {
+        let api = Api::new(vec![]);
+        let mut args = json!({"chat_id":"fixture","message_id":4});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert!(
+            tools::call(&api, "get_message_reactions", &args)
+                .await
+                .is_err()
+        );
+        assert!(api.resolved.lock().unwrap().is_empty());
+        assert!(api.calls().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn general_pagination_counts_only_general_messages_after_filtering() {
     let api = forum(vec![
         ("channels.getChannels", peers(true)),

@@ -31,6 +31,7 @@
       "send_keeps_topic_and_reply_id_distinct",
       "unchanged_edit_is_reported_without_retry",
       "general_history_validates_the_forum_and_filters_the_chat_history",
+      "message_reactions_filter_preserves_single_page_and_exact_reaction_type",
       "message_reads_only_link_channel_messages_when_usernames_overlap",
       "permalinks::tests::marked_channel_permalinks_reverse_bot_api_id_arithmetic",
       "get_drafts_projects_account_wide_drafts_with_fidelity_and_skips_empty",
