@@ -39,6 +39,13 @@ pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result
         return None;
     }
     Some(match name {
+        "list_saved_dialogs"
+            if ["offset_date", "offset_id", "offset_peer_id", "exclude_pinned"]
+                .iter()
+                .any(|key| args.get(*key).is_some()) =>
+        {
+            list_saved_dialogs(api, args).await
+        }
         "get_gif_search" | "send_gif" => gif(api, name, args).await,
         "open_mini_app" => mini_app(api, args).await,
         "translate" => translate(api, args).await,
@@ -46,6 +53,44 @@ pub async fn call(api: &dyn Telegram, name: &str, args: &Value) -> Option<Result
         "list_message_effects" | "get_message_effect" => super::effects::run(api, name, args).await,
         _ => run(api, name, args).await,
     })
+}
+async fn list_saved_dialogs(api: &dyn Telegram, args: &Value) -> Result<Value> {
+    let limit = a::limit(args, "limit", 50, 100)?;
+    let exclude_pinned = a::boolean(args, "exclude_pinned", false)?;
+    let cursor_fields = ["offset_date", "offset_id", "offset_peer_id"];
+    let present = cursor_fields
+        .iter()
+        .filter(|key| args.get(**key).is_some())
+        .count();
+    ensure!(
+        present == 0 || present == cursor_fields.len(),
+        "Supply offset_date, offset_id and offset_peer_id together"
+    );
+    let (date, id, peer) = if present == 0 {
+        (0, 0, json!({"_":"inputPeerSelf"}))
+    } else {
+        let cursor_int = |key: &str| {
+            args[key]
+                .as_i64()
+                .filter(|n| (0..=i64::from(i32::MAX)).contains(n))
+                .ok_or_else(|| anyhow::anyhow!("{key} must be a nonnegative 32-bit integer"))
+        };
+        let date = cursor_int("offset_date")?;
+        let id = cursor_int("offset_id")?;
+        let input = a::required(args, "offset_peer_id")?;
+        ensure!(
+            input.as_i64().is_some()
+                || input.as_str().is_some_and(|s| !s.trim().is_empty()),
+            "offset_peer_id must be an integer or nonempty peer string"
+        );
+        (date, id, a::peer(api, args, "offset_peer_id").await?)
+    };
+    let mut params =
+        json!({"offset_date":date,"offset_id":id,"offset_peer":peer,"limit":limit,"hash":0});
+    if exclude_pinned {
+        params["exclude_pinned"] = json!(true);
+    }
+    api.invoke("messages.getSavedDialogs", params).await
 }
 fn sticker_ref(args: &Value) -> Result<Value> {
     if let Some(s) = args
