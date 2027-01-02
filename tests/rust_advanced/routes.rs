@@ -127,3 +127,86 @@ request!(business_link_resolve_calls_visible_view_counter_route,"resolve_busines
 request!(fact_check_query_sends_message_ids,"get_fact_check",{"chat_id":7,"message_ids":[20,21]},"messages.getFactCheck",{"msg_id":[20,21]});
 request!(fact_check_edit_uses_text_with_entities,"set_fact_check",{"chat_id":7,"message_id":20,"text":"Context"},"messages.editFactCheck",{"msg_id":20,"text":{"_":"textWithEntities","text":"Context","entities":[]}});
 request!(fact_check_deletion_targets_exact_message,"delete_fact_check",{"chat_id":7,"message_id":20},"messages.deleteFactCheck",{"msg_id":20});
+
+#[tokio::test]
+async fn saved_dialog_list_accepts_explicit_cursor_and_rejects_invalid_fields() {
+    struct CursorMock {
+        mock: Mock,
+        resolved: std::sync::Mutex<Vec<Value>>,
+    }
+    #[async_trait]
+    impl Telegram for CursorMock {
+        async fn invoke(&self, method: &str, params: Value) -> Result<Value> {
+            self.mock.invoke(method, params).await
+        }
+        async fn resolve_peer(&self, input: &Value) -> Result<Value> {
+            self.resolved.lock().unwrap().push(input.clone());
+            self.mock.resolve_peer(input).await
+        }
+    }
+
+    let catalogue: Vec<Value> =
+        serde_json::from_str(include_str!("../../resources/tool-catalogue.json")).unwrap();
+    let tool = catalogue
+        .iter()
+        .find(|v| v["name"] == "list_saved_dialogs")
+        .unwrap();
+    let schema = tool["inputSchema"].as_object().unwrap();
+    let first = json!({"_":"messages.savedDialogsSlice","count":2,"dialogs":[{"top_message":10}]});
+    let next = json!({"_":"messages.savedDialogs","dialogs":[{"top_message":9}]});
+    let m = CursorMock {
+        mock: Mock::new()
+            .respond("messages.getSavedDialogs", first.clone())
+            .respond("messages.getSavedDialogs", next.clone()),
+        resolved: std::sync::Mutex::new(Vec::new()),
+    };
+    let mut initial = json!({});
+    numera_telegram_mcp::server::validate_arguments(&mut initial, schema).unwrap();
+    assert_eq!(initial["exclude_pinned"], false);
+    let start = advanced::call(&m, "list_saved_dialogs", &initial)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(start, first);
+    assert_eq!(
+        m.mock.request("messages.getSavedDialogs"),
+        json!({"offset_date":0,"offset_id":0,"offset_peer":{"_":"inputPeerSelf"},"limit":50,"hash":0})
+    );
+    assert!(m.resolved.lock().unwrap().is_empty());
+    let mut cursor = json!({"offset_date":123,"offset_id":10,"offset_peer_id":"7","exclude_pinned":true,"limit":3});
+    numera_telegram_mcp::server::validate_arguments(&mut cursor, schema).unwrap();
+    let result = advanced::call(&m, "list_saved_dialogs", &cursor)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result, next);
+    assert_eq!(
+        m.mock.all()[1].1,
+        json!({"offset_date":123,"offset_id":10,"offset_peer":{"_":"inputPeerChannel","channel_id":"7","access_hash":"99"},"exclude_pinned":true,"limit":3,"hash":0})
+    );
+    assert_eq!(*m.resolved.lock().unwrap(), vec![json!("7")]);
+    for invalid in [
+        json!({"offset_id":10}),
+        json!({"offset_date":123,"offset_id":10}),
+        json!({"offset_date":-1,"offset_id":10,"offset_peer_id":7}),
+        json!({"offset_date":2147483648_i64,"offset_id":10,"offset_peer_id":7}),
+        json!({"offset_date":123,"offset_id":2147483648_i64,"offset_peer_id":7}),
+        json!({"offset_date":123,"offset_id":-1,"offset_peer_id":7}),
+        json!({"offset_date":123,"offset_id":1.5,"offset_peer_id":7}),
+        json!({"offset_date":123,"offset_id":10,"offset_peer_id":null}),
+        json!({"offset_date":123,"offset_id":10,"offset_peer_id":{}}),
+        json!({"offset_date":123,"offset_id":"10","offset_peer_id":7}),
+        json!({"offset_date":123,"offset_id":10,"offset_peer_id":" "}),
+        json!({"offset_date":123,"offset_id":10,"offset_peer_id":7,"limit":0}),
+        json!({"offset_date":123,"offset_id":10,"offset_peer_id":7,"exclude_pinned":"true"}),
+    ] {
+        assert!(
+            advanced::call(&m, "list_saved_dialogs", &invalid)
+                .await
+                .unwrap()
+                .is_err()
+        );
+    }
+    assert_eq!(m.mock.count("messages.getSavedDialogs"), 2);
+    assert_eq!(*m.resolved.lock().unwrap(), vec![json!("7")]);
+}
