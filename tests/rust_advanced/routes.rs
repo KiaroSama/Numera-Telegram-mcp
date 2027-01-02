@@ -64,7 +64,67 @@ request!(folder_creation_allocates_unused_id,"create_folder",{"title":"New"},"me
 request!(folder_reorder_sends_complete_order,"reorder_folders",{"folder_ids":[2]},"messages.updateDialogFiltersOrder",{"order":[2]});
 request!(pinned_chat_order_uses_dialog_peers,"reorder_pinned_chats",{"order":[7],"folder_id":0,"force":true},"messages.reorderPinnedDialogs",{"folder_id":0,"force":true,"order":[{"_":"inputDialogPeer","peer":{"_":"inputPeerChannel","channel_id":"7","access_hash":"99"}}]});
 request!(saved_dialog_list_is_zero_hash_query,"list_saved_dialogs",{},"messages.getSavedDialogs",{"offset_date":0,"offset_id":0,"offset_peer":{"_":"inputPeerSelf"},"limit":50,"hash":0});
-request!(saved_history_addresses_sender_bucket,"get_saved_history",{"peer_id":7,"limit":20},"messages.getSavedHistory",{"peer":{"_":"inputPeerChannel","channel_id":"7","access_hash":"99"},"limit":20,"add_offset":0,"max_id":0,"min_id":0});
+#[tokio::test]
+async fn saved_history_addresses_sender_bucket() {
+    let schema: Vec<Value> =
+        serde_json::from_str(include_str!("../../resources/tool-catalogue.json")).unwrap();
+    let tool = schema.iter().find(|v| v["name"] == "get_saved_history").unwrap();
+    let schema = tool["inputSchema"].as_object().unwrap();
+    let m = standard()
+        .respond(
+            "messages.getSavedHistory",
+            json!({"messages":[{"id":5},{"id":4}]}),
+        )
+        .respond(
+            "messages.getSavedHistory",
+            json!({"messages":[{"id":3},{"id":2}]}),
+        );
+    let mut first = json!({"peer_id":7,"limit":2});
+    numera_telegram_mcp::server::validate_arguments(&mut first, schema).unwrap();
+    assert_eq!(first["offset_id"], 0);
+    let page = run(&m, "get_saved_history", first).await.unwrap();
+    assert_eq!(page, json!({"messages":[{"id":5},{"id":4}]}));
+    let mut next = json!({"peer_id":7,"limit":2,"offset_id":page["messages"][1]["id"]});
+    numera_telegram_mcp::server::validate_arguments(&mut next, schema).unwrap();
+    assert_eq!(
+        run(&m, "get_saved_history", next).await.unwrap(),
+        json!({"messages":[{"id":3},{"id":2}]})
+    );
+    let calls = m.all();
+    let expected_peer = json!({"_":"inputPeerChannel","channel_id":"7","access_hash":"99"});
+    for (index, offset) in [0, 4].into_iter().enumerate() {
+        assert_eq!(calls[index].0, "messages.getSavedHistory");
+        assert_eq!(
+            calls[index].1,
+            json!({
+                "peer":expected_peer,"limit":2,"offset_id":offset,"offset_date":0,
+                "add_offset":0,"max_id":0,"min_id":0,"hash":0
+            })
+        );
+    }
+    assert_eq!(calls.len(), 2);
+    // Direct native dispatch also validates (even without schema normalization).
+    let direct = standard();
+    run(&direct, "get_saved_history", json!({"peer_id":7,"limit":200}))
+        .await
+        .unwrap();
+    assert_eq!(direct.request("messages.getSavedHistory")["offset_id"], 0);
+    assert_eq!(direct.request("messages.getSavedHistory")["limit"], 100);
+    for invalid in [
+        json!(-1),
+        json!(2147483648_i64),
+        json!("4"),
+        json!(null),
+        json!(1.5),
+        json!(true),
+    ] {
+        let refused = standard();
+        let mut args = json!({"peer_id":7,"offset_id":invalid});
+        assert!(numera_telegram_mcp::server::validate_arguments(&mut args, schema).is_err());
+        assert!(run(&refused, "get_saved_history", args).await.is_err());
+        assert!(refused.all().is_empty());
+    }
+}
 request!(saved_tag_list_is_zero_hash_query,"list_saved_tags",{},"messages.getSavedReactionTags",{"hash":0});
 request!(saved_tag_name_uses_custom_document_id,"name_saved_tag",{"custom_emoji_id":"1234567890123456789","title":"Work"},"messages.updateSavedReactionTag",{"reaction":{"_":"reactionCustomEmoji","document_id":"1234567890123456789"},"title":"Work"});
 request!(quick_reply_catalogue_is_zero_hash_query,"list_quick_replies",{},"messages.getQuickReplies",{"hash":0});

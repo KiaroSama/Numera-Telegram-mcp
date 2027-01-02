@@ -40,6 +40,11 @@ Check the installed binary's `--help` for CLI arguments. Both helpers bypass the
 
 ### Advanced
 
+For `get_saved_history`, use optional `offset_id` (0 by default) to request one
+bounded page of up to 100 messages from the selected sender bucket. Pass the
+last returned message ID as the next offset to request older messages; the
+offset message is excluded. The account and sender bucket remain unchanged.
+
 | Tool | Required arguments | Read only |
 | --- | --- | --- |
 | `add_chat_to_folder` | `folder_id`, `chat_id` | No |
